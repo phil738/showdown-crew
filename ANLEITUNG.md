@@ -70,3 +70,16 @@ ORDIO_AUTH_PREFIX=Bearer
 ```
 Header-Name und Präfix stehen in Make unter Verbindungen → „Ordio API“. Test: `cd /opt/crew && set -a && . /etc/crew.env && set +a && sudo -E -u crew node server.js ordiotest`
 Die App holt dann alle 30 Minuten die Schichten von heute bis in 7 Tagen. Gezählt werden Einsätze mit Kandidat-Status 2 (änderbar mit ORDIO_STATUS).
+
+## Fotos aus dem Feedback-Tool
+
+Reihenfolge: 1. selbst in der App hochgeladenes Foto, 2. Foto aus dem Feedback-Tool, 3. Initialen.
+Das Feedback-Tool stellt eine Liste bereit (Header `x-key` = FEEDBACK_KEY), Antwort als JSON:
+`[{"nr":"1234","email":"…","name":"Vorname Nachname","ort":"Berlin","foto":"https://…/bild.jpg","stand":"2026-12-12T10:00"}]`.
+In `/etc/crew.env`: `FEEDBACK_FOTOS_URL=https://feedback.yourshowdown.com/api/crew/fotos`, dann `systemctl restart crew`.
+Test: `cd /opt/crew && sudo -u crew node server.js feedbackfotos` (mit den Variablen aus crew.env). Abgleich läuft stündlich.
+
+## KI-Assistent
+
+Das Funkel-Symbol oben öffnet „Frag die Crew-KI“. Sie antwortet nur aus Kursen, Wiki, Standortinfos und Preisen, die die Person sehen darf.
+Der COO sieht unter „KI-Fragen“, was gefragt wurde und wo die App keine Antwort hatte.

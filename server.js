@@ -28,6 +28,9 @@ try { db.exec('ALTER TABLE people ADD COLUMN vorab INTEGER'); } catch {}
 try { db.exec('ALTER TABLE people ADD COLUMN eingeladen INTEGER'); } catch {}
 try { db.exec('ALTER TABLE schichten ADD COLUMN name TEXT'); } catch {}
 try { db.exec('ALTER TABLE people ADD COLUMN telefon TEXT'); } catch {}
+try { db.exec('ALTER TABLE people ADD COLUMN fb_photo TEXT'); } catch {}
+db.exec('CREATE TABLE IF NOT EXISTS ki_fragen(id INTEGER PRIMARY KEY AUTOINCREMENT,pid TEXT,ort TEXT,frage TEXT,antwort TEXT,quellen TEXT,offen INTEGER,ts INTEGER)');
+db.exec('UPDATE people SET photo_ok=1 WHERE photo IS NOT NULL AND photo_ok IS NULL');
 try { db.exec('ALTER TABLE schichten ADD COLUMN tel TEXT'); } catch {}
 db.exec('CREATE TABLE IF NOT EXISTS invites(token TEXT PRIMARY KEY,pid TEXT,expires INTEGER,used INTEGER)');
 db.exec(`CREATE TABLE IF NOT EXISTS wiki(id INTEGER PRIMARY KEY AUTOINCREMENT,titel TEXT,kat TEXT,ort TEXT,text TEXT,upd INTEGER,von TEXT);
@@ -55,11 +58,40 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0)
 const RANG = { gm: 0, tl: 1, sl: 2, coo: 3 }, ROLLE = { coo: 'COO', sl: 'Standortleitung', tl: 'Teamlead', gm: 'Game Master' };
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
+// ---------- Profilfotos: 1. selbst hochgeladen, 2. aus dem Feedback-Tool ----------
+const fotoUrl = p => p.photo ? `/api/foto/${p.id}?v=${p.photo}` : p.fb_photo ? `/api/foto/${p.id}?v=f${p.fb_photo}` : null;
+async function feedbackFotos() {
+  const url = ENV.FEEDBACK_FOTOS_URL; if (!url) return { fehler: 'FEEDBACK_FOTOS_URL fehlt in /etc/crew.env' };
+  const r = await fetch(url, { headers: { 'x-key': ENV.FEEDBACK_KEY || '', accept: 'application/json' } });
+  if (!r.ok) throw new Error('Feedback-Tool antwortet mit ' + r.status);
+  let l = await r.json(); l = Array.isArray(l) ? l : l.items || l.team || l.data || [];
+  const alle = q("SELECT id,name,email,ort,fb_photo FROM people WHERE status!='ausgetreten'"), norm = x => String(x || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9@.]/g, '');
+  const erg = { geladen: 0, unveraendert: 0, unbekannt: [], entfernt: 0 }, gesehen = new Set();
+  for (const x of l) {
+    const bild = x.foto || x.photo || x.bild || x.url; if (!bild) continue;
+    const p = alle.find(p => x.nr && String(x.nr) == p.id) || alle.find(p => x.email && norm(x.email) == norm(p.email)) || alle.find(p => x.name && norm(x.name) == norm(p.name) && (!x.ort || norm(x.ort) == norm(p.ort)));
+    if (!p) { erg.unbekannt.push(x.name || x.nr || x.email); continue; }
+    gesehen.add(p.id); const v = crypto.createHash('sha1').update(String(x.stand || x.v || bild)).digest('hex').slice(0, 10);
+    if (p.fb_photo == v && fs.existsSync(path.join(DATA, 'photos', 'fb_' + p.id + '.jpg'))) { erg.unveraendert++; continue; }
+    try {
+      const b = await fetch(new URL(bild, url), { headers: { 'x-key': ENV.FEEDBACK_KEY || '' } }); const typ = b.headers.get('content-type') || '';
+      if (!b.ok || !typ.startsWith('image/')) throw new Error(b.status + ' ' + typ);
+      const buf = Buffer.from(await b.arrayBuffer()); if (buf.length > 8e6) throw new Error('zu groß');
+      const ziel = path.join(DATA, 'photos', 'fb_' + p.id + '.jpg'), tmp = ziel + '.tmp'; fs.writeFileSync(tmp, buf);
+      await ff(['-i', tmp, '-vf', "scale='if(gt(iw,ih),-2,400)':'if(gt(iw,ih),400,-2)',crop=400:400", '-q:v', '4', ziel]).catch(() => fs.copyFileSync(tmp, ziel)); try { fs.unlinkSync(tmp); } catch {}
+      run('UPDATE people SET fb_photo=? WHERE id=?', v, p.id); erg.geladen++;
+    } catch (e) { log('Feedback-Foto', p.id, e.message); }
+  }
+  if (l.length) for (const p of alle.filter(p => p.fb_photo && !gesehen.has(p.id))) { try { fs.unlinkSync(path.join(DATA, 'photos', 'fb_' + p.id + '.jpg')); } catch {} run('UPDATE people SET fb_photo=NULL WHERE id=?', p.id); erg.entfernt++; }
+  return erg;
+}
+if (ENV.FEEDBACK_FOTOS_URL && !process.argv[2]) { setInterval(() => feedbackFotos().catch(e => log('Feedback-Fotos', e.message)), 60 * 60e3); setTimeout(() => feedbackFotos().catch(e => log('Feedback-Fotos', e.message)), 25e3); }
+
 // ---------- Kursdaten aufbereiten ----------
 const course = r => r && { ...r, orte: J(r.orte, ORTE), t: J(r.t, {}), fragen: J(r.fragen, []), praxis: J(r.praxis, []) };
 function model() {
   const kurse = q("SELECT * FROM courses WHERE status='live'").map(course);
-  const leute = q("SELECT id,name,email,ort,rolle,status,start,ds_ack,photo,photo_ok,vorab FROM people WHERE status!='ausgetreten'");
+  const leute = q("SELECT id,name,email,ort,rolle,status,start,ds_ack,photo,photo_ok,fb_photo,vorab FROM people WHERE status!='ausgetreten'");
   const pr = {}; for (const g of q('SELECT * FROM progress')) pr[g.pid + '|' + g.cid] = g;
   const phasen = getS('phasen', []);
   const G = (p, c) => pr[p.id + '|' + c.id] || {};
@@ -195,7 +227,7 @@ app.get('/api/state', auth, (req, res) => {
   const kurseIds = new Set([...(me.rolle == 'coo' ? M.kurse.map(c => c.id) : []), ...M.zug(meP).map(c => c.id), ...leute.flatMap(p => M.zug(p).map(c => c.id))]);
   const kurse = M.kurse.filter(c => kurseIds.has(c.id)).map(c => ({ ...c, t: Object.fromEntries(Object.entries(c.t).map(([k, v]) => [k, sub(v, werte)])), fragen: undefined, transkript: undefined, nfragen: c.fragen.length, video: c.video ? '/media/' + c.video : null, vtt: c.vtt ? '/media/' + c.vtt : null }));
   const P = {};
-  for (const p of [meP, ...leute]) { const z = M.zug(p); P[p.id] = { id: p.id, vorab: !!p.vorab, email: RANG[me.rolle] >= 1 ? p.email : undefined, telefon: RANG[me.rolle] >= 1 ? q1('SELECT telefon FROM people WHERE id=?', p.id)?.telefon || q1('SELECT tel FROM schichten WHERE pid=? AND tel IS NOT NULL ORDER BY start DESC LIMIT 1', p.id)?.tel : undefined, name: p.name, ort: p.ort, rolle: p.rolle, start: p.start, paus: p.status == 'pausiert', ps: p.rolle == 'coo' ? 'ok' : M.ps(p), phase: M.phase(p), wdh: M.wdh(p), foto: p.photo ? `/api/foto/${p.id}?v=${p.photo}` : null, foto_ok: !!p.photo_ok, ds: !!p.ds_ack, k: Object.fromEntries(z.map(c => { const g = M.G(p, c); return [c.id, { st: M.st(p, c), due: M.due(p, c), pdue: M.pdue(p, c), views: g.views || 0, last: g.last, vers: g.vers || 0, quiz: g.quiz, px: g.px, pv: g.pv && q1('SELECT name FROM people WHERE id=?', g.pv)?.name }]; })) }; }
+  for (const p of [meP, ...leute]) { const z = M.zug(p); P[p.id] = { id: p.id, vorab: !!p.vorab, email: RANG[me.rolle] >= 1 ? p.email : undefined, telefon: RANG[me.rolle] >= 1 ? q1('SELECT telefon FROM people WHERE id=?', p.id)?.telefon || q1('SELECT tel FROM schichten WHERE pid=? AND tel IS NOT NULL ORDER BY start DESC LIMIT 1', p.id)?.tel : undefined, name: p.name, ort: p.ort, rolle: p.rolle, start: p.start, paus: p.status == 'pausiert', ps: p.rolle == 'coo' ? 'ok' : M.ps(p), phase: M.phase(p), wdh: M.wdh(p), foto: fotoUrl(p), foto_eigen: !!p.photo, foto_ok: !!p.photo_ok, ds: !!p.ds_ack, k: Object.fromEntries(z.map(c => { const g = M.G(p, c); return [c.id, { st: M.st(p, c), due: M.due(p, c), pdue: M.pdue(p, c), views: g.views || 0, last: g.last, vers: g.vers || 0, quiz: g.quiz, px: g.px, pv: g.pv && q1('SELECT name FROM people WHERE id=?', g.pv)?.name }]; })) }; }
   const aend = q('SELECT * FROM aend ORDER BY id DESC LIMIT 50').map(a => ({ ...a, kurse: J(a.kurse, []), an: undefined, n: J(a.an, []).length, gelesen: q1('SELECT count(*) n FROM aend_ack WHERE aid=?', a.id).n, offen: J(a.an, []).includes(me.id) && !q1('SELECT 1 FROM aend_ack WHERE aid=? AND pid=?', a.id, me.id) }));
   const orteSicht = me.rolle == 'coo' ? ORTE : [me.ort];
   const wiki = q('SELECT id,titel,kat,ort,text,upd,von FROM wiki ORDER BY kat,titel').filter(w => w.ort == 'alle' || orteSicht.includes(w.ort));
@@ -206,11 +238,12 @@ app.get('/api/state', auth, (req, res) => {
   const schichtOrte = me.rolle == 'coo' ? ORTE : [me.ort];
   const schicht = me.rolle == 'coo' || me.rolle == 'sl' ? { positionen: [...new Set(q('SELECT DISTINCT position FROM schichten WHERE start>=?', tagStart(-14)).map(r => r.position).filter(Boolean))], heute: q('SELECT count(*) n FROM schichten WHERE start>=? AND start<?', tagStart(0), tagStart(1)).n, letzte: getS('schicht_last', null), frueh_bis: FRUEH_BIS } : undefined;
   const meineSchichten = q('SELECT start,ende,position,ort FROM schichten WHERE pid=? AND ende>=? ORDER BY start LIMIT 40', me.id, Date.now());
-  const dienst = RANG[me.rolle] < 1 ? [] : q('SELECT s.start,s.ende,s.position,s.ort,COALESCE(p.name,s.name) name,p.id pid,CASE WHEN length(p.telefon)>0 THEN p.telefon ELSE s.tel END telefon,p.photo,p.photo_ok FROM schichten s LEFT JOIN people p ON p.id=s.pid WHERE s.start>=? AND s.start<? ORDER BY s.start,name', tagStart(0), tagStart(2)).filter(x => orteSicht.includes(x.ort)).map(({ photo, photo_ok, ...x }) => ({ ...x, foto: photo && photo_ok ? `/api/foto/${x.pid}?v=${photo}` : null }));
-  const out = { post, gesendet, schicht, meineSchichten, dienst, wiki, plaene, standorte, darf: me.rolle == 'coo' ? ['alle', ...ORTE] : me.rolle == 'sl' ? [me.ort] : [], T: M.T, me: P[me.id], orte: ORTE, kurse, P, werte, aend, phasen: M.phasen, vapid: vapid.publicKey, rolle: ROLLE };
+  const dienst = RANG[me.rolle] < 1 ? [] : q('SELECT s.start,s.ende,s.position,s.ort,COALESCE(p.name,s.name) name,p.id pid,CASE WHEN length(p.telefon)>0 THEN p.telefon ELSE s.tel END telefon,p.photo,p.fb_photo FROM schichten s LEFT JOIN people p ON p.id=s.pid WHERE s.start>=? AND s.start<? ORDER BY s.start,name', tagStart(0), tagStart(2)).filter(x => orteSicht.includes(x.ort)).map(({ photo, fb_photo, ...x }) => ({ ...x, foto: x.pid ? fotoUrl({ id: x.pid, photo, fb_photo }) : null }));
+  const out = { ki: !!ENV.GEMINI_API_KEY, post, gesendet, schicht, meineSchichten, dienst, wiki, plaene, standorte, darf: me.rolle == 'coo' ? ['alle', ...ORTE] : me.rolle == 'sl' ? [me.ort] : [], T: M.T, me: P[me.id], orte: ORTE, kurse, P, werte, aend, phasen: M.phasen, vapid: vapid.publicKey, rolle: ROLLE };
   if (me.rolle == 'coo') {
     out.entwuerfe = q("SELECT id,titel,status,hinweis,version FROM courses WHERE status!='live' AND status!='archiv' ORDER BY id DESC");
     out.mails = q('SELECT an,betreff,tag,ok FROM mail_log ORDER BY rowid DESC LIMIT 60');
+    out.kifragen = q('SELECT f.frage,f.antwort,f.offen,f.ts,f.ort,p.name FROM ki_fragen f LEFT JOIN people p ON p.id=f.pid ORDER BY f.ts DESC LIMIT 100');
     out.falsch = Object.fromEntries(M.kurse.map(c => [c.id, q('SELECT idx,n FROM falsch WHERE cid=? ORDER BY n DESC LIMIT 1', c.id)[0]]).filter(x => x[1]).map(([k, v]) => [k, { f: M.kurse.find(c => c.id == k).fragen[v.idx]?.f, n: v.n }]));
     out.fragenText = Object.fromEntries(M.kurse.map(c => [c.id, c.fragen.map(f => sub(f.f, werte))]));
     out.treffer = Object.fromEntries(werte.map(w => [w.id, q('SELECT id,titel,t,fragen FROM courses WHERE status=\'live\'').filter(c => (c.t + c.fragen).includes('{{' + w.id + '}}')).map(c => c.titel)]));
@@ -242,7 +275,7 @@ app.post('/api/foto/:id/:ok', auth, leit, (req, res) => {
   else { try { fs.unlinkSync(path.join(DATA, 'photos', p.id + '.jpg')); } catch {} run('UPDATE people SET photo=NULL,photo_ok=NULL WHERE id=?', p.id); notify(p, null, 'Dein Profilfoto wurde nicht freigegeben', 'Bitte lade ein anderes Foto hoch.', { mail: false }); }
   res.json({ ok: 1 });
 });
-app.get('/api/foto/:id', auth, (req, res) => { const p = q1('SELECT * FROM people WHERE id=?', req.params.id); if (!p?.photo || !sieht(req.me, p)) return res.status(404).end(); res.sendFile(path.join(DATA, 'photos', p.id + '.jpg')); });
+app.get('/api/foto/:id', auth, (req, res) => { const p = q1('SELECT * FROM people WHERE id=?', req.params.id); if (!p || !(p.photo || p.fb_photo) || !(sieht(req.me, p) || RANG[req.me.rolle] >= 1)) return res.status(404).end(); res.set('Cache-Control', 'private, max-age=86400').sendFile(path.join(DATA, 'photos', (p.photo ? '' : 'fb_') + p.id + '.jpg')); });
 
 // Schnittstelle für das Feedback-Tool
 const pubKey = (req, res, next) => { if (!ENV.FEEDBACK_KEY || req.query.key !== ENV.FEEDBACK_KEY) return res.status(403).json({ err: 'Falscher Schlüssel' }); res.set('Access-Control-Allow-Origin', ENV.FEEDBACK_ORIGIN || 'https://feedback.yourshowdown.com'); next(); };
@@ -400,7 +433,8 @@ async function ordioHeaderSuchen() {
   }
   return null;
 }
-if (process.argv[2] == 'ordiodiagnose') (async () => {
+if (process.argv[2] == 'feedbackfotos') feedbackFotos().then(r => { console.log(JSON.stringify(r, null, 1)); process.exit(0); }, e => { console.log('FEHLER:', e.message); process.exit(1); });
+else if (process.argv[2] == 'ordiodiagnose') (async () => {
   const kopf = { 'content-type': 'application/json', accept: 'application/json', [ENV.ORDIO_AUTH_HEADER || 'Authorization']: (ENV.ORDIO_AUTH_PREFIX ?? 'Bearer ') + ENV.ORDIO_API_KEY };
   for (let t = 0; t < 8; t++) {
     const d0 = new Date(tagStart(t)), d1 = new Date(tagStart(t + 1) - 1000);
@@ -629,6 +663,37 @@ function updateInfo() {
   const av = rd('update-available'), [commit, ...text] = (av || '').split('\n');
   return { verfuegbar: av ? { commit: commit.slice(0, 7), text: text.join(' ') } : null, angefragt: fs.existsSync(UF('update-requested')), status: rd('update-status'), version: (rd('.deployed') || 'manuell').slice(0, 7) };
 }
+// ---------- KI-Assistent: antwortet nur aus den Inhalten der App ----------
+const kiZaehler = {};
+app.post('/api/frage', auth, async (req, res) => {
+  const me = req.me, frage = String(req.body?.frage || '').trim().slice(0, 600); if (frage.length < 3) return res.status(400).json({ err: 'Bitte eine Frage eingeben.' });
+  if (!ENV.GEMINI_API_KEY) return res.status(400).json({ err: 'Die KI ist noch nicht eingerichtet.' });
+  const h = Math.floor(Date.now() / 3600e3), z = kiZaehler[me.id] = kiZaehler[me.id]?.h == h ? kiZaehler[me.id] : { h, n: 0 }; if (++z.n > 30) return res.status(429).json({ err: 'Zu viele Fragen in dieser Stunde. Bitte später noch einmal.' });
+  const M = model(), werte = q('SELECT * FROM werte'), W = t => String(t || '').replace(/\{\{(\w+)\}\}/g, (m, k) => werte.find(w => w.id == k)?.wert ?? m);
+  const orte = me.rolle == 'coo' ? ORTE : [me.ort], N = { worum: 'Worum geht es', neu: 'Was ist neu', vorb: 'Vorbereitung', ablauf: 'Ablauf', fehler: 'Typische Fehler', stoer: 'Störungen' };
+  const quellen = [];
+  for (const c of M.zug(me)) quellen.push({ q: 'Kurs: ' + c.titel, t: Object.entries(N).map(([k, n]) => c.t[k] ? `${n}:\n${W(c.t[k])}` : '').filter(Boolean).join('\n') });
+  for (const w of q('SELECT * FROM wiki')) if (w.ort == 'alle' || orte.includes(w.ort)) quellen.push({ q: 'Wiki: ' + w.titel, t: W(w.text) });
+  for (const o of orte) { const d = J(q1('SELECT data FROM standorte WHERE ort=?', o)?.data, {}); const t = Object.values(d).filter(x => typeof x == 'string').join('\n'); if (t) quellen.push({ q: 'Standort ' + o, t }); }
+  if (werte.length) quellen.push({ q: 'Aktuelle Preise und Werte', t: werte.map(w => `${w.name}: ${w.wert}`).join('\n') });
+  const verlauf = (Array.isArray(req.body.verlauf) ? req.body.verlauf : []).slice(-3).map(x => `Frage: ${String(x.f || '').slice(0, 300)}\nAntwort: ${String(x.a || '').slice(0, 600)}`).join('\n\n');
+  const prompt = `Du bist der Assistent der internen App „Showdown Crew“ von Your Showdown (Gameshow-Teamevents). Du hilfst ${ROLLE[me.rolle]}s am Standort ${me.ort}.
+Beantworte die Frage AUSSCHLIESSLICH mit den Inhalten unten. Erfinde nichts, ergänze kein Allgemeinwissen über Regeln, Preise oder Abläufe. Steht die Antwort nicht in den Inhalten, sag ehrlich, dass die App dazu nichts enthält, und empfiehl, die Standortleitung oder den Teamlead zu fragen. Kurz, klar, Du-Form, Deutsch. Bei Abläufen nummerierte Schritte, je Schritt eine Zeile, beginnend mit „1. “.
+Antworte nur mit JSON: {"antwort": string, "quellen": [Namen der genutzten Inhalte genau wie angegeben], "beantwortet": boolean}.
+${verlauf ? '\nBisheriges Gespräch:\n' + verlauf + '\n' : ''}
+INHALTE:
+${quellen.map(x => `### ${x.q}\n${x.t}`).join('\n\n').slice(0, 300000)}
+
+FRAGE: ${frage}`;
+  try {
+    const j = await gemini([{ text: prompt }]), qs = (Array.isArray(j.quellen) ? j.quellen : []).filter(x => quellen.some(y => y.q == x)).slice(0, 4);
+    const ziele = qs.map(x => { if (x.startsWith('Kurs: ')) { const c = M.zug(me).find(c => c.titel == x.slice(6)); return c && { n: x, a: 'kurs', x: c.id }; } if (x.startsWith('Wiki: ')) { const w = q1('SELECT id FROM wiki WHERE titel=?', x.slice(6)); return w && { n: x, a: 'wikia', x: w.id }; } if (x.startsWith('Standort ')) return { n: x, a: 'tab', x: 'standort' }; return { n: x }; }).filter(Boolean);
+    run('INSERT INTO ki_fragen(pid,ort,frage,antwort,quellen,offen,ts) VALUES(?,?,?,?,?,?,?)', me.id, me.ort, frage, s2(j.antwort), JSON.stringify(qs), j.beantwortet === false ? 1 : 0, Date.now());
+    res.json({ antwort: s2(j.antwort), quellen: ziele, beantwortet: j.beantwortet !== false });
+  } catch (e) { log('KI-Frage', e.message); res.status(502).json({ err: 'Die KI ist gerade nicht erreichbar. Bitte gleich noch einmal versuchen.' }); }
+});
+app.get('/api/ki-fragen', auth, coo, (req, res) => res.json(q('SELECT f.*,p.name FROM ki_fragen f LEFT JOIN people p ON p.id=f.pid ORDER BY f.ts DESC LIMIT 200').map(x => ({ ...x, quellen: J(x.quellen, []) }))));
+
 app.post('/api/start', auth, coo, async (req, res) => {
   if (String(req.body?.wort || '').toUpperCase() != 'STARTEN') return res.status(400).json({ err: 'Bestätigung fehlt.' });
   if (live()) return res.json({ ok: 1, n: 0 });
