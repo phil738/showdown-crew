@@ -1,6 +1,6 @@
 {
 // Passen Seitenvorlage und App-Logik nicht zusammen (alter Zwischenspeicher), höchstens einmal je Version neu laden. Die App startet in jedem Fall.
-const CREW_V = '16';
+const CREW_V = '17';
 try { if (document.querySelector('meta[name=crew-v]')?.content !== CREW_V && localStorage.getItem('crew-rl') !== CREW_V) { localStorage.setItem('crew-rl', CREW_V); setTimeout(() => location.reload(), 50); } } catch {}
 const $ = id => document.getElementById(id), app = $('app');
 const e = x => String(x ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -374,13 +374,12 @@ function kiRender(voll) {
   document.body.classList.toggle('kiauf', KI.offen);
   if (!KI.offen) { kiW.innerHTML = `<button class="kifab" data-k="auf" aria-label="Crew-KI öffnen">${ICON.ki}${KI.chat.length ? '<i></i>' : ''}</button>`; return; }
   if (!voll && $('kim')) { $('kim').innerHTML = kiMsgs(); $('kis').disabled = KI.busy; $('kim').scrollTop = $('kim').scrollHeight; return; }
-  kiW.innerHTML = `<div class="kip" role="dialog" aria-label="Crew-KI"><div class="kih"><b>${ICON.ki} Crew-KI</b><span class="sp"></span>${KI.chat.length ? '<button class="btn alt kqb" data-k="neu">Neues Thema</button>' : ''}<button class="kix" data-k="zu" aria-label="Minimieren">${I('<path d="M6 9l6 6 6-6"/>')}</button></div><div id="kim" class="kim">${kiMsgs()}</div><form id="kif" class="kif"><textarea id="kix" rows="1" placeholder="${KI.rec ? 'Ich höre zu …' : KI.chat.length ? 'Nachfrage …' : 'Deine Frage …'}" aria-label="Frage an die Crew-KI"></textarea>${navigator.mediaDevices?.getUserMedia && window.MediaRecorder ? `<button type="button" class="btn alt kmic${KI.rec ? ' an' : ''}" data-k="mic" aria-label="${KI.rec ? 'Aufnahme beenden' : 'Frage einsprechen'}"${KI.busy || KI.tipp ? ' disabled' : ''}>${KI.tipp ? '<span class="kdots"><i></i><i></i><i></i></span>' : KI.rec ? I('<rect x="7" y="7" width="10" height="10" rx="2"/>') : I('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>')}</button>` : ''}<button id="kis" class="btn go" type="submit"${KI.busy ? ' disabled' : ''} aria-label="Senden">${I('<path d="M4 12l16-8-6 16-3-7z"/>')}</button></form></div>`;
+  kiW.innerHTML = `<div class="kip" role="dialog" aria-label="Crew-KI"><div class="kih"><b>${ICON.ki} Crew-KI</b><span class="sp"></span>${KI.chat.length ? '<button class="btn alt kqb" data-k="neu">Neues Thema</button>' : ''}<button class="kix" data-k="zu" aria-label="Minimieren">${I('<path d="M6 9l6 6 6-6"/>')}</button></div><div id="kim" class="kim">${kiMsgs()}</div><form id="kif" class="kif"><textarea id="kix" rows="1" placeholder="${KI.chat.length ? 'Nachfrage …' : 'Deine Frage …'}" aria-label="Frage an die Crew-KI"></textarea><button id="kis" class="btn go" type="submit"${KI.busy ? ' disabled' : ''} aria-label="Senden">${I('<path d="M4 12l16-8-6 16-3-7z"/>')}</button></form></div>`;
   $('kim').scrollTop = $('kim').scrollHeight;
 }
 kiW.addEventListener('click', ev => { const b = ev.target.closest('[data-k]'); if (!b) return; const k = b.dataset.k;
   if (k == 'auf') { KI.offen = true; kiSave(); kiRender(true); setTimeout(() => $('kix')?.focus(), 50); }
   else if (k == 'zu') { KI.offen = false; kiSave(); kiRender(true); }
-  else if (k == 'mic') kiMic();
   else if (k == 'neu') { if (KI.busy) return; KI.chat = []; kiSave(); kiRender(true); $('kix')?.focus(); }
   else { KI.offen = false; kiSave(); kiRender(true); Promise.resolve(A[k]?.(b.dataset.x)).catch(fail); } });
 kiW.addEventListener('keydown', ev => { if (ev.target.id == 'kix' && ev.key == 'Enter' && !ev.shiftKey && matchMedia('(pointer:fine)').matches) { ev.preventDefault(); $('kif').requestSubmit(); } });
@@ -399,17 +398,6 @@ kiW.addEventListener('submit', async ev => { ev.preventDefault(); const f = $('k
         if (j.t) x.roh += j.t; if (j.fehler) throw new Error(j.fehler); if (j.ende) { x.roh += j.zusatz || ''; fertig = { a: j.antwort, q: j.quellen, ok: j.beantwortet }; } } }
     if (!fertig) throw new Error('Die Antwort kam nicht vollständig an. Bitte noch einmal versuchen.');
   } catch (y) { clearInterval(timer); x.a = y.message || 'Fehler. Bitte noch einmal versuchen.'; x.ok = false; delete x.roh; KI.busy = false; kiSave(); kiRender(); } });
-async function kiMic() {
-  if (KI.rec) { KI.rec.stop(); return; }
-  let st; try { st = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { toast('Bitte den Mikrofonzugriff für diese App erlauben.'); return; }
-  const typ = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm', 'audio/ogg'].find(t => MediaRecorder.isTypeSupported?.(t)) || '', r = new MediaRecorder(st, typ ? { mimeType: typ } : undefined), teile = [];
-  r.ondataavailable = ev => ev.data.size && teile.push(ev.data);
-  r.onstop = async () => { st.getTracks().forEach(t => t.stop()); clearTimeout(KI.recT); KI.rec = null; KI.tipp = true; kiRender(true);
-    try { const b = new Blob(teile, { type: r.mimeType || typ }), x = await fetch('/api/diktat', { method: 'POST', headers: { 'content-type': b.type || 'application/octet-stream' }, body: b }), j = await x.json(); if (!x.ok) throw new Error(j.err);
-      KI.tipp = false; kiRender(true); const t = $('kix'); if (!j.text) { toast(j.dauer < 0.5 ? 'Die Aufnahme war leer. Bitte Mikrofon-Zugriff prüfen.' : 'Ich habe nichts verstanden. Bitte noch einmal.'); return; } t.value = (t.value ? t.value + ' ' : '') + j.text; t.dispatchEvent(new Event('input', { bubbles: true })); t.focus(); }
-    catch (y) { KI.tipp = false; kiRender(true); toast(y.message || 'Das hat nicht geklappt.'); } };
-  r.start(1000); KI.rec = r; KI.recT = setTimeout(() => KI.rec?.stop(), 60000); kiRender(true);
-}
 function kiLetzte(schreibt) { const m = $('kim'); if (!m) return; const el = m.querySelector('.ka:last-child'), x = KI.chat[KI.chat.length - 1]; if (!el || !x) return; el.innerHTML = md(schreibt && (x.a.match(/\*\*/g) || []).length % 2 ? x.a.replace(/\*\*(?!.*\*\*)/s, '') : x.a) + (schreibt ? '<span class="kcur"></span>' : ''); el.classList.remove('kdenk'); const unten = m.scrollHeight - m.scrollTop - m.clientHeight < 80; if (unten) m.scrollTop = m.scrollHeight; }
 load().then(route);
 }
