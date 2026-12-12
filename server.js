@@ -340,34 +340,60 @@ function schichtenSpeichern(liste, von, bis) {
   catch (e) { db.exec('ROLLBACK'); throw e; }
 }
 const ordioPos = (wa, ort) => String(wa || '').replace(/[^\p{L}\p{N} &/-]/gu, '').replace(new RegExp(ort || '§', 'i'), '').replace(/\s+/g, ' ').trim();
+function ordioVerarbeiten(items, von, bis) {
+  const status = (ENV.ORDIO_STATUS || '2').split(',').map(x => x.trim()), liste = [], unbekannt = new Set();
+  for (const sh of items) {
+    const ortName = sh.branch_working_area?.branch?.name || '', ort = ORTE.find(o => slug(ortName).includes(slug(o))), st = Date.parse(sh.time_frame?.gte), en = Date.parse(sh.time_frame?.lte);
+    if (!st || !en || st < von || st >= bis) continue;
+    for (const c of sh.candidates || []) {
+      if (!status.includes(String(c.status))) continue;
+      const nr = String(c.employee?.employee_number || '').trim(), mail = String(c.employee?.email || '').trim();
+      const p = (nr && q1("SELECT id,ort FROM people WHERE id=? AND status!='ausgetreten'", nr)) || (mail && q1("SELECT id,ort FROM people WHERE lower(email)=lower(?) AND status!='ausgetreten'", mail));
+      if (!p) { unbekannt.add(nr || mail || ((c.employee?.first_name || '') + ' ' + (c.employee?.second_name || '')).trim()); continue; }
+      liste.push({ pid: p.id, ort: ort || p.ort, start: st, ende: en, position: ordioPos(sh.branch_working_area?.working_area?.name, ortName) });
+    }
+  }
+  schichtenSpeichern(liste, von, bis);
+  return { gespeichert: liste.length, unbekannt: [...unbekannt], liste };
+}
 async function ordioSync() {
   if (!ENV.ORDIO_API_KEY) return { err: 'Kein ORDIO_API_KEY eingetragen.' };
-  const status = (ENV.ORDIO_STATUS || '2').split(',').map(s => s.trim()), von = tagStart(0), bis = tagStart(8), liste = [], unbekannt = new Set(); let mehr = 0;
+  const von = tagStart(0), bis = tagStart(8), liste = [], unbekannt = new Set(), alle = []; let mehr = 0;
   const kopf = { 'content-type': 'application/json', accept: 'application/json', [ENV.ORDIO_AUTH_HEADER || 'Authorization']: (ENV.ORDIO_AUTH_PREFIX ?? 'Bearer ') + ENV.ORDIO_API_KEY };
   for (let t = 0; t < 8; t++) {
     const d0 = new Date(tagStart(t)), d1 = new Date(tagStart(t + 1) - 1000);
     const r = await fetch(`https://api.ordio.com/api/v3/companies/${ENV.ORDIO_COMPANY || 2299}/search-shifts`, { method: 'POST', headers: kopf, body: JSON.stringify({ start: d0.toISOString().replace('.000Z', '+00:00'), end: d1.toISOString().replace('.000Z', '+00:00') }) });
     if (!r.ok) { const e = { err: `Ordio antwortet mit ${r.status}${r.status == 401 || r.status == 403 ? ' (Schlüssel oder Header falsch)' : ''}.` }; setS('schicht_last', { zeit: new Date().toLocaleString('de-DE'), quelle: 'Ordio', ...e }); return e; }
-    const j = await r.json(), items = j?.data?.items || []; if (j?.data?.has_more) mehr++;
-    for (const sh of items) {
-      const ortName = sh.branch_working_area?.branch?.name || '', ort = ORTE.find(o => slug(ortName).includes(slug(o))), st = Date.parse(sh.time_frame?.gte), en = Date.parse(sh.time_frame?.lte);
-      if (!st || !en) continue;
-      for (const c of sh.candidates || []) {
-        if (!status.includes(String(c.status))) continue;
-        const nr = String(c.employee?.employee_number || '').trim(), mail = String(c.employee?.email || '').trim();
-        const p = (nr && q1("SELECT id,ort FROM people WHERE id=? AND status!='ausgetreten'", nr)) || (mail && q1("SELECT id,ort FROM people WHERE lower(email)=lower(?) AND status!='ausgetreten'", mail));
-        if (!p) { unbekannt.add(nr || mail || ((c.employee?.first_name || '') + ' ' + (c.employee?.second_name || '')).trim()); continue; }
-        liste.push({ pid: p.id, ort: ort || p.ort, start: st, ende: en, position: ordioPos(sh.branch_working_area?.working_area?.name, ortName) });
-      }
-    }
+    const j = await r.json(); if (j?.data?.has_more) mehr++; alle.push(...(j?.data?.items || []));
   }
-  schichtenSpeichern(liste, von, bis);
+  const rr = ordioVerarbeiten(alle, von, bis); liste.push(...rr.liste); rr.unbekannt.forEach(x => unbekannt.add(x));
   const b = { zeit: new Date().toLocaleString('de-DE'), quelle: 'Ordio', gespeichert: liste.length, unbekannt: [...unbekannt].slice(0, 20), unvollstaendig: mehr ? `An ${mehr} Tagen hat Ordio nicht alle Schichten geliefert.` : null };
   setS('schicht_last', b); return b;
 }
 if (ENV.ORDIO_API_KEY) { setInterval(() => ordioSync().catch(e => log('Ordio', e.message)), 30 * 60e3); setTimeout(() => ordioSync().catch(e => log('Ordio', e.message)), 15e3); }
+// Make schickt die rohe Ordio-Antwort (search-shifts) für einen Zeitraum: ?von=YYYY-MM-DD&tage=3
+app.post('/api/ordio-push', express.text({ type: '*/*', limit: '20mb' }), (req, res) => {
+  const tok = ENV.SCHICHT_TOKEN || ENV.HR_TOKEN; if (!tok || req.get('x-token') !== tok) return res.status(403).json({ err: 'Falscher Schlüssel' });
+  let j; try { j = typeof req.body == 'string' ? JSON.parse(req.body) : req.body; } catch { return res.status(400).json({ err: 'Kein gültiges JSON' }); }
+  const m = String(req.query.von || '').match(/^(\d{4})-(\d{2})-(\d{2})$/); if (!m) return res.status(400).json({ err: 'von fehlt' });
+  const von = new Date(+m[1], +m[2] - 1, +m[3]).getTime(), bis = new Date(+m[1], +m[2] - 1, +m[3] + (Math.min(14, +req.query.tage || 3))).getTime();
+  const r = ordioVerarbeiten(j?.data?.items || j?.items || [], von, bis);
+  if (j?.data?.has_more) r.unvollstaendig = 'Ordio hat nicht alle Schichten geliefert (has_more).';
+  const alt = getS('schicht_last', {}); setS('schicht_last', { zeit: new Date().toLocaleString('de-DE'), quelle: 'Ordio über Make', gespeichert: r.gespeichert, unbekannt: [...new Set([...(alt.quelle == 'Ordio über Make' && alt.zeit?.slice(0, 10) == new Date().toLocaleString('de-DE').slice(0, 10) ? alt.unbekannt || [] : []), ...r.unbekannt])].slice(0, 20), unvollstaendig: r.unvollstaendig || null });
+  res.json(r);
+});
 app.post('/api/ordio-sync', auth, coo, async (req, res) => { try { res.json(await ordioSync()); } catch (e) { res.status(502).json({ err: e.message }); } });
-if (process.argv[2] == 'ordiotest') ordioSync().then(r => { console.log(JSON.stringify(r, null, 1)); process.exit(0); }, e => { console.log('FEHLER:', e.message); process.exit(1); });
+async function ordioHeaderSuchen() {
+  const varianten = [['Authorization', 'Bearer '], ['Authorization', ''], ['X-API-KEY', ''], ['x-api-key', ''], ['Api-Key', ''], ['Authorization', 'Token ']];
+  for (const [h, p] of varianten) {
+    const r = await fetch(`https://api.ordio.com/api/v3/companies/${ENV.ORDIO_COMPANY || 2299}/search-shifts`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json', [h]: p + ENV.ORDIO_API_KEY }, body: JSON.stringify({ start: new Date(tagStart(0)).toISOString().replace('.000Z', '+00:00'), end: new Date(tagStart(1) - 1000).toISOString().replace('.000Z', '+00:00') }) }).catch(e => ({ ok: false, status: e.message }));
+    console.log(`  ${h}: ${p}… → ${r.status}`);
+    if (r.ok) return [h, p];
+  }
+  return null;
+}
+if (process.argv[2] == 'ordiotest' && ENV.ORDIO_API_KEY && !ENV.ORDIO_AUTH_HEADER) ordioHeaderSuchen().then(t => { if (!t) { console.log('\nKeine Variante hat funktioniert. Stimmt der Schlüssel?'); process.exit(1); } console.log(`\nFunktioniert! Bitte in /etc/crew.env ergänzen:\nORDIO_AUTH_HEADER=${t[0]}\nORDIO_AUTH_PREFIX=${t[1]}\nDanach: systemctl restart crew`); process.exit(0); });
+else if (process.argv[2] == 'ordiotest') ordioSync().then(r => { console.log(JSON.stringify(r, null, 1)); process.exit(0); }, e => { console.log('FEHLER:', e.message); process.exit(1); });
 
 // 3 Stunden vor der Schicht an offene Kurse erinnern
 async function schichtErinnerung() {
