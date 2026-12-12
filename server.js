@@ -55,7 +55,9 @@ const setS = (k, v) => run('INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k)
 try { db.exec('ALTER TABLE people ADD COLUMN fest INTEGER'); } catch {}
 try { db.exec('ALTER TABLE people ADD COLUMN willk INTEGER'); } catch {}
 try { db.exec('ALTER TABLE people ADD COLUMN geb TEXT'); } catch {}
+for (const sql of ['ALTER TABLE schichten ADD COLUMN osid TEXT', 'ALTER TABLE schichten ADD COLUMN ocid TEXT', 'ALTER TABLE schichten ADD COLUMN oeid TEXT', 'ALTER TABLE schichten ADD COLUMN ersatz INTEGER', 'ALTER TABLE people ADD COLUMN ordio_id TEXT']) try { db.exec(sql); } catch {}
 db.exec('CREATE TABLE IF NOT EXISTS offene(id INTEGER PRIMARY KEY AUTOINCREMENT,ort TEXT,start INTEGER,ende INTEGER,position TEXT,frei INTEGER,bewerber INTEGER)');
+try { db.exec('ALTER TABLE offene ADD COLUMN osid TEXT'); } catch {}
 const gebHeute = () => { const t = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Berlin' })); return String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'); };
 // Phase „Vor dem Start“ als erste Phase (für Eingeladene), danach Onboarding-Phasen
 if (!getS('vorphase1', 0)) { let ph = getS('phasen', []); if (!ph.some(x => x.vor)) { if (!ph.length) ph = [{ n: 'Onboarding Phase 1', tage: 14 }, { n: 'Onboarding Phase 2', tage: 30 }, { n: 'Onboarding Phase 3', tage: 60 }]; else run('UPDATE courses SET phase=phase+1 WHERE phase>0'); ph.unshift({ n: 'Vor dem Start', tage: 14, vor: true }); setS('phasen', ph); } setS('vorphase1', 1); }
@@ -337,7 +339,8 @@ app.get('/api/state', auth, (req, res) => {
   const gesendet = me.rolle == 'coo' || me.rolle == 'sl' ? q('SELECT * FROM nachrichten WHERE ' + (me.rolle == 'coo' ? '1' : 'von=?') + ' ORDER BY id DESC LIMIT 30', ...(me.rolle == 'coo' ? [] : [me.id])).map(n => ({ id: n.id, titel: n.titel, von: n.von_name, zeit: n.zeit, n: J(n.an, []).length, gelesen: q1('SELECT count(*) n FROM nachricht_gelesen WHERE nid=?', n.id).n, ziel: J(n.ziel, {}) })) : undefined;
   const schichtOrte = me.rolle == 'coo' ? ORTE : [me.ort];
   const schicht = me.rolle == 'coo' || me.rolle == 'sl' ? { positionen: [...new Set(q('SELECT DISTINCT position FROM schichten WHERE start>=?', tagStart(-14)).map(r => r.position).filter(Boolean))], heute: q('SELECT count(*) n FROM schichten WHERE start>=? AND start<?', tagStart(0), tagStart(1)).n, letzte: getS('schicht_last', null), frueh_bis: FRUEH_BIS } : undefined;
-  const meineSchichten = q('SELECT start,ende,position,ort FROM schichten WHERE pid=? AND ende>=? ORDER BY start LIMIT 40', me.id, Date.now());
+  const meineSchichten = q('SELECT id,start,ende,position,ort,ersatz,CASE WHEN osid IS NOT NULL AND oeid IS NOT NULL THEN 1 ELSE 0 END tauschbar FROM schichten WHERE pid=? AND ende>=? ORDER BY start LIMIT 40', me.id, Date.now());
+  const ersatzGesucht = me.vorab ? [] : q('SELECT s.id,s.start,s.ende,s.position,s.ort,COALESCE(p.name,s.name) name FROM schichten s LEFT JOIN people p ON p.id=s.pid WHERE s.ersatz=1 AND s.start>? AND (s.pid IS NULL OR s.pid!=?) ORDER BY s.start LIMIT 40', Date.now(), me.id).filter(x => me.rolle == 'coo' || x.ort == me.ort);
   const dienst0 = me.vorab ? [] : q('SELECT s.start,s.ende,s.position,s.ort,COALESCE(p.name,s.name) name,p.id pid,CASE WHEN length(p.telefon)>0 THEN p.telefon ELSE s.tel END telefon,p.photo,p.fb_photo FROM schichten s LEFT JOIN people p ON p.id=s.pid WHERE s.start>=? AND s.start<? ORDER BY s.start,name', tagStart(0), tagStart(2)).filter(x => orteSicht.includes(x.ort)).map(({ photo, fb_photo, ...x }) => ({ ...x, foto: x.pid ? fotoUrl({ id: x.pid, photo, fb_photo }) : null }));
   const dienst = RANG[me.rolle] >= 1 ? dienst0 : dienst0.filter(x => x.ort == me.ort && x.start < tagStart(1) && !/b(ü|ue)ro/i.test(x.position || '')).map(({ pid, ...x }) => ({ ...x, pid: null, ich: pid == me.id }));
   const willkT = (() => { const ph = M.phasen, vi = ph.findIndex(x => x.vor), p = M.leute.find(x => x.id == me.id) || me, d = vi >= 0 ? (p.start || today()) + ph[vi].tage : null; return String(getS('willkommen', null) || WILLK_STD).replace(/\{\{vorname\}\}/g, me.name.split(' ')[0]).replace(/\{\{standort\}\}/g, me.ort == 'alle' ? 'Deutschland' : me.ort).replace(/\{\{vorphase\}\}/g, vi >= 0 ? ph[vi].n : 'Vor dem Start').replace(/\{\{frist\}\}/g, d ? new Date(d * 864e5).toLocaleDateString('de-DE', { timeZone: 'UTC', day: 'numeric', month: 'long' }) : 'deinem ersten Arbeitstag'); })();
@@ -346,7 +349,7 @@ app.get('/api/state', auth, (req, res) => {
   const sperrIds = RANG[me.rolle] >= 1 ? M.leute.filter(p => sieht(me, p) && sperrKurse(M, p).length).map(p => p.id) : [];
   const gebIds = new Set(q('SELECT id FROM people WHERE geb=? AND status=\'aktiv\'', gebHeute()).map(x => x.id));
   const offeneS = me.vorab ? [] : q('SELECT * FROM offene WHERE start>? ORDER BY start LIMIT 60', Date.now()).filter(o => me.rolle == 'coo' || o.ort == me.ort);
-  const out = { offene: offeneS, ordioUrl: ENV.ORDIO_APP_URL || 'https://app.ordio.com', gebHeute: [...gebIds].filter(i => i == me.id || RANG[me.rolle] >= 1 || M.leute.find(p => p.id == i)?.ort == me.ort), sperre: sperrIds, sperreCfg: me.rolle == 'coo' ? sperreCfg() : undefined, letzteSchicht, serie, willkommen: willkT, willkGelesen: !!q1('SELECT willk FROM people WHERE id=?', me.id)?.willk, willkRoh: me.rolle == 'coo' ? (getS('willkommen', null) || WILLK_STD) : undefined, pushAn: !!q1('SELECT 1 FROM push_subs WHERE pid=?', me.id), prefs: prefs(q1('SELECT id,prefs FROM people WHERE id=?', me.id)), ki: !!ENV.GEMINI_API_KEY, post, gesendet, schicht, meineSchichten, dienst, wiki, plaene, standorte, darf: me.rolle == 'coo' ? ['alle', ...ORTE] : me.rolle == 'sl' ? [me.ort] : [], T: M.T, me: P[me.id], orte: ORTE, kurse, P, werte, aend, phasen: M.phasen, vapid: vapid.publicKey, rolle: ROLLE };
+  const out = { ersatzGesucht, ordioSchreiben: !!ENV.ORDIO_API_KEY, offene: offeneS, ordioUrl: ENV.ORDIO_APP_URL || 'https://app.ordio.com', gebHeute: [...gebIds].filter(i => i == me.id || RANG[me.rolle] >= 1 || M.leute.find(p => p.id == i)?.ort == me.ort), sperre: sperrIds, sperreCfg: me.rolle == 'coo' ? sperreCfg() : undefined, letzteSchicht, serie, willkommen: willkT, willkGelesen: !!q1('SELECT willk FROM people WHERE id=?', me.id)?.willk, willkRoh: me.rolle == 'coo' ? (getS('willkommen', null) || WILLK_STD) : undefined, pushAn: !!q1('SELECT 1 FROM push_subs WHERE pid=?', me.id), prefs: prefs(q1('SELECT id,prefs FROM people WHERE id=?', me.id)), ki: !!ENV.GEMINI_API_KEY, post, gesendet, schicht, meineSchichten, dienst, wiki, plaene, standorte, darf: me.rolle == 'coo' ? ['alle', ...ORTE] : me.rolle == 'sl' ? [me.ort] : [], T: M.T, me: P[me.id], orte: ORTE, kurse, P, werte, aend, phasen: M.phasen, vapid: vapid.publicKey, rolle: ROLLE };
   if (me.rolle == 'coo') {
     out.entwuerfe = q("SELECT id,titel,status,hinweis,version,fortschritt,kat FROM courses WHERE status!='live' AND status!='archiv' ORDER BY id DESC").map(c => ({ ...c, platz: warteplatz(c.id) }));
     out.mails = q('SELECT an,betreff,tag,ok FROM mail_log ORDER BY rowid DESC LIMIT 60');
@@ -486,28 +489,30 @@ app.post('/api/schichten-sync', (req, res) => {
 // Direkt aus Ordio holen (alle 30 Minuten, heute bis +7 Tage)
 function schichtenSpeichern(liste, von, bis) {
   db.exec('BEGIN');
-  try { run('DELETE FROM schichten WHERE start>=? AND start<?', von, bis); for (const x of liste) run('INSERT INTO schichten(pid,ort,start,ende,position,name,tel) VALUES(?,?,?,?,?,?,?)', x.pid || null, x.ort, x.start, x.ende, x.position, x.name || null, x.tel || null); db.exec('COMMIT'); }
+  try { run('DELETE FROM schichten WHERE start>=? AND start<?', von, bis); for (const x of liste) run('INSERT INTO schichten(pid,ort,start,ende,position,name,tel,osid,ocid,oeid,ersatz) VALUES(?,?,?,?,?,?,?,?,?,?,?)', x.pid || null, x.ort, x.start, x.ende, x.position, x.name || null, x.tel || null, x.oid || null, x.ocid || null, x.oeid || null, x.ersatz || 0); db.exec('COMMIT'); }
   catch (e) { db.exec('ROLLBACK'); throw e; }
 }
 const ordioPos = (wa, ort) => String(wa || '').replace(/[^\p{L}\p{N} &/-]/gu, '').replace(new RegExp(ort || '§', 'i'), '').replace(/\s+/g, ' ').trim();
 function ordioVerarbeiten(items, von, bis) {
-  const status = (ENV.ORDIO_STATUS || '2').split(',').map(x => x.trim()), liste = [], unbekannt = new Set(), offen = [];
+  const status = [...(ENV.ORDIO_STATUS || '2').split(',').map(x => x.trim()), '3'], liste = [], unbekannt = new Set(), offen = [];
   for (const sh of items) {
     const ortName = sh.branch_working_area?.branch?.name || sh.branch?.name || '', ort = ORTE.find(o => slug(ortName).includes(slug(o))), st = Date.parse(sh.time_frame?.gte || sh.start_tz || sh.start), en = Date.parse(sh.time_frame?.lte || sh.end_tz || sh.end);
     if (!st || !en || st < von || st >= bis) continue;
     { const bedarf = +(sh.required_employees ?? sh.employee_count ?? sh.employees_count ?? sh.amount ?? sh.quantity ?? sh.needed ?? sh.number_of_employees ?? sh.capacity ?? 1) || 1, besetzt = (sh.candidates || []).filter(c => status.includes(String(c.status))).length;
-      if (ort && besetzt < bedarf) offen.push({ ort, start: st, ende: en, position: ordioPos(sh.branch_working_area?.working_area?.name, ortName), frei: bedarf - besetzt, bewerber: (sh.candidates || []).length - besetzt }); }
+      if (ort && besetzt < bedarf) offen.push({ oid: sh.id != null ? String(sh.id) : null, ort, start: st, ende: en, position: ordioPos(sh.branch_working_area?.working_area?.name, ortName), frei: bedarf - besetzt, bewerber: (sh.candidates || []).length - besetzt }); }
     for (const c of sh.candidates || []) {
       if (!status.includes(String(c.status))) continue;
       const nr = String(c.employee?.employee_number || '').trim(), mail = String(c.employee?.email || '').trim();
       const p = (nr && q1("SELECT id,ort FROM people WHERE id=? AND status!='ausgetreten'", nr)) || (mail && q1("SELECT id,ort FROM people WHERE lower(email)=lower(?) AND status!='ausgetreten'", mail));
       const nm = ((c.employee?.first_name || '') + ' ' + (c.employee?.second_name || '')).trim(), tel = String(c.employee?.phone || '').trim().slice(0, 40);
-      if (!p) { unbekannt.add(nr || mail || nm); if (ort) liste.push({ pid: null, tel, name: nm || nr, ort, start: st, ende: en, position: ordioPos(sh.branch_working_area?.working_area?.name, ortName) }); continue; }
-      liste.push({ pid: p.id, tel, name: nm, ort: ort || p.ort, start: st, ende: en, position: ordioPos(sh.branch_working_area?.working_area?.name, ortName) });
+      const oinfo = { oid: sh.id != null ? String(sh.id) : null, ocid: c.id != null ? String(c.id) : null, oeid: String(c.employee?.id ?? c.employee_id ?? '') || null, ersatz: String(c.status) == '3' ? 1 : 0 };
+      if (!p) { unbekannt.add(nr || mail || nm); if (ort) liste.push({ pid: null, tel, name: nm || nr, ort, start: st, ende: en, position: ordioPos(sh.branch_working_area?.working_area?.name, ortName), ...oinfo }); continue; }
+      if (oinfo.oeid) run('UPDATE people SET ordio_id=? WHERE id=?', oinfo.oeid, p.id);
+      liste.push({ pid: p.id, tel, name: nm, ort: ort || p.ort, start: st, ende: en, position: ordioPos(sh.branch_working_area?.working_area?.name, ortName), ...oinfo });
     }
   }
   schichtenSpeichern(liste, von, bis);
-  db.exec('BEGIN'); try { run('DELETE FROM offene WHERE start>=? AND start<?', von, bis); for (const o of offen) run('INSERT INTO offene(ort,start,ende,position,frei,bewerber) VALUES(?,?,?,?,?,?)', o.ort, o.start, o.ende, o.position, o.frei, o.bewerber); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); log('Offene Schichten', e.message); }
+  db.exec('BEGIN'); try { run('DELETE FROM offene WHERE start>=? AND start<?', von, bis); for (const o of offen) run('INSERT INTO offene(ort,start,ende,position,frei,bewerber,osid) VALUES(?,?,?,?,?,?,?)', o.ort, o.start, o.ende, o.position, o.frei, o.bewerber, o.oid); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); log('Offene Schichten', e.message); }
   return { offen: offen.length, gespeichert: liste.filter(x => x.pid).length, ohneApp: liste.filter(x => !x.pid).length, unbekannt: [...unbekannt], liste };
 }
 async function ordioSync() {
@@ -520,6 +525,7 @@ async function ordioSync() {
     if (!r.ok) { const e = { err: `Ordio antwortet mit ${r.status}${r.status == 401 || r.status == 403 ? ' (Schlüssel oder Header falsch)' : ''}.` }; setS('schicht_last', { zeit: new Date().toLocaleString('de-DE'), quelle: 'Ordio', ...e }); return e; }
     const j = await r.json(); if (j?.data?.has_more || j?.has_more) mehr++; alle.push(...(j?.data?.items || j?.items || []));
   }
+  { const ges = new Set(); for (let i = alle.length - 1; i >= 0; i--) { const k = alle[i]?.id; if (k == null) continue; if (ges.has(k)) alle.splice(i, 1); else ges.add(k); } }
   const rr = ordioVerarbeiten(alle, von, bis); liste.push(...rr.liste.filter(x => x.pid)); rr.unbekannt.forEach(x => unbekannt.add(x));
   const b = { zeit: new Date().toLocaleString('de-DE'), quelle: 'Ordio', gespeichert: liste.length, ohneApp: rr.ohneApp, unbekannt: [...unbekannt].slice(0, 20), unvollstaendig: mehr ? `An ${mehr} Tagen hat Ordio nicht alle Schichten geliefert.` : null };
   setS('schicht_last', b); return b;
@@ -968,6 +974,66 @@ async function sperreLauf(M) {
     for (const co of q("SELECT * FROM people WHERE rolle='coo' AND status='aktiv'")) await notify(co, `sperreL|${co.id}|${wo}`, `Dienstplan: ${betroffen.length} ${betroffen.length == 1 ? 'Person' : 'Personen'} nicht einplanen`, `Überfällige Kurse trotz Erinnerung nicht erledigt:<br>${liste(betroffen)}`, { mail: true, url: '/#home' });
   }
 }
+// ---------- Schichttausch über Ordio (Firmenschlüssel, Ordio-Regeln prüfen jede Übernahme) ----------
+const ordioKopf = () => ({ 'content-type': 'application/json', accept: 'application/json', [ENV.ORDIO_AUTH_HEADER || 'Authorization']: (ENV.ORDIO_AUTH_PREFIX ?? 'Bearer ') + ENV.ORDIO_API_KEY });
+async function ordioReq(method, pfad, body) {
+  const r = await fetch('https://api.ordio.com' + pfad, { method, headers: ordioKopf(), body: body ? JSON.stringify(body) : undefined });
+  const t = await r.text(); let j = {}; try { j = JSON.parse(t); } catch {}
+  log('Ordio', method, pfad, r.status, r.ok ? '' : t.slice(0, 300)); return { ok: r.ok, status: r.status, j };
+}
+const GRUND = { shift_not_found: 'Die Schicht gibt es nicht mehr', shift_inactive: 'Die Schicht wurde gelöscht', no_permission: 'Keine Berechtigung in Ordio', employee_inactive: 'Dein Ordio-Konto ist nicht aktiv', not_in_working_area: 'Du bist in Ordio nicht für diesen Bereich eingetragen', missing_skill: 'Dir fehlt in Ordio die passende Qualifikation', before_employment_start: 'Deine Anstellung hat noch nicht begonnen', after_employment_end: 'Deine Anstellung ist dann schon beendet', absence: 'Du bist an dem Tag abwesend', already_assigned: 'Du bist schon eingeteilt', replacement_pending: 'Für die Schicht läuft schon eine Übernahme', shift_full: 'Die Schicht ist schon voll', overlap: 'Du hast zur gleichen Zeit schon eine Schicht', position_required: 'Position fehlt', absence_half_day: 'Du hast an dem Tag einen halben Tag frei', absence_pending: 'Du hast für den Tag einen offenen Abwesenheitsantrag', availability_unavailable: 'Du hast dich für die Zeit als nicht verfügbar eingetragen', availability_partial: 'Du bist nur teilweise verfügbar', limit_week: 'Damit überschreitest du deine Wochenstunden', limit_month: 'Damit überschreitest du deine Monatsgrenze', rest_time: 'Die Ruhezeit zwischen zwei Schichten wäre zu kurz', underage: 'Jugendschutz: nicht erlaubt', short_term_limit: 'Grenze für kurzfristige Beschäftigung erreicht', double_occupancy: 'Du hast zur gleichen Zeit schon eine Schicht', not_searching_replacement: 'Für die Schicht wird kein Ersatz mehr gesucht', shift_started: 'Die Schicht hat schon begonnen', take_over_pending: 'Für die Schicht läuft schon eine Übernahme', not_assigned: 'Du bist für die Schicht nicht mehr eingeteilt', replacement_search_not_allowed: 'Für diese Schicht ist die Ersatzsuche in Ordio nicht erlaubt', shift_not_open: 'Die Schicht ist nicht mehr offen' };
+const gruende = j => { const l = j?.reasons || j?.data?.reasons || j?.errors || []; return (Array.isArray(l) ? l : []).map(r => typeof r == 'string' ? { code: r, blockiert: true } : { code: r.code || r.reason || r.type, blockiert: r.blocking ?? r.is_blocking ?? (r.severity ? /block|error/i.test(r.severity) : (r.level ? /block|error/i.test(r.level) : true)) }); };
+const grundText = l => l.map(r => GRUND[r.code] || r.code).filter(Boolean).join('. ');
+async function ordioIdVon(p) {
+  const x = q1('SELECT ordio_id FROM people WHERE id=?', p.id)?.ordio_id; if (x) return x;
+  const r = await ordioReq('GET', `/api/v3/companies/${ENV.ORDIO_COMPANY || 2299}/employees/minimal`); const l = r.j?.data?.items || r.j?.items || r.j?.data || (Array.isArray(r.j) ? r.j : []);
+  const t = (Array.isArray(l) ? l : []).find(e => String(e.employee_number ?? e.personnel_number ?? '') == p.id || (p.email && String(e.email || '').toLowerCase() == p.email.toLowerCase()));
+  if (t?.id != null) { run('UPDATE people SET ordio_id=? WHERE id=?', String(t.id), p.id); return String(t.id); } return null;
+}
+const schichtText = x => `${new Date(x.start).toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'numeric', timeZone: 'Europe/Berlin' })}, ${uhrB(x.start)}–${uhrB(x.ende)} Uhr${x.position ? ', ' + x.position : ''}`;
+// Übernahme mit Prüfung: blockierende Gründe -> abgelehnt, Warnungen -> Rückfrage
+async function ordioZuweisen(pruefPfad, ausfPfad, body, bestaetigt) {
+  const v = await ordioReq('POST', pruefPfad, body);
+  if (v.status == 401 || v.status == 403) return { err: 'Der Ordio-Schlüssel darf den Dienstplan nicht ändern. Bitte in Ordio die Schreibrechte (plan_edit) freigeben.' };
+  if (!v.ok && v.status != 409 && v.status != 422) return { err: 'Ordio ist gerade nicht erreichbar (' + v.status + ').' };
+  const g = gruende(v.j), blk = g.filter(r => r.blockiert && !/availability_partial|rest_time|limit_|absence_half|absence_pending/.test(r.code)), warn = g.filter(r => !blk.includes(r));
+  if (blk.length || v.j?.assignable === false && !warn.length) return { err: grundText(blk) || 'Ordio lässt die Übernahme nicht zu.' };
+  if (warn.length && !bestaetigt) return { warnung: grundText(warn), codes: warn.map(r => r.code) };
+  const a = await ordioReq('PUT', ausfPfad, { ...body, acknowledged_reasons: warn.length ? warn.map(r => r.code) : null });
+  if (!a.ok) { const g2 = gruende(a.j); return { err: grundText(g2) || (a.j?.message ? String(a.j.message).slice(0, 200) : 'Ordio hat die Übernahme abgelehnt (' + a.status + ').') }; }
+  return { ok: 1 };
+}
+app.post('/api/tausch/suchen', auth, async (req, res) => {
+  const x = q1('SELECT * FROM schichten WHERE id=? AND pid=?', +req.body?.id, req.me.id), an = req.body?.an !== false; if (!x) return res.status(404).json({ err: 'Schicht nicht gefunden.' });
+  if (!x.osid || !x.oeid) return res.status(400).json({ err: 'Diese Schicht kann nur direkt in Ordio getauscht werden.' }); if (x.start <= Date.now()) return res.status(400).json({ err: 'Die Schicht hat schon begonnen.' });
+  const r = await ordioReq('PUT', `/api/v3/shifts/${encodeURIComponent(x.osid)}/replacement-search/${encodeURIComponent(x.oeid)}`, { search_for_replacement: an });
+  if (r.status == 401 || r.status == 403) return res.status(400).json({ err: 'Der Ordio-Schlüssel darf den Dienstplan nicht ändern.' });
+  if (!r.ok) return res.status(400).json({ err: GRUND[r.j?.code] || r.j?.message || 'Ordio hat abgelehnt (' + r.status + ').' });
+  run('UPDATE schichten SET ersatz=? WHERE id=?', an ? 1 : 0, x.id);
+  if (an) for (const k of q("SELECT * FROM people WHERE ort=? AND status='aktiv' AND vorab IS NULL AND id!=? AND rolle IN ('gm','tl','sl')", x.ort, req.me.id)) notify(k, `ersatz|${x.id}|${k.id}`, 'Ersatz gesucht', `${esc(req.me.name.split(' ')[0])} sucht Ersatz: ${esc(schichtText(x))}. Du kannst die Schicht in der App übernehmen.`, { mail: false, url: '/#plaene' });
+  res.json({ ok: 1 });
+});
+app.post('/api/tausch/uebernehmen', auth, async (req, res) => {
+  const x = q1('SELECT * FROM schichten WHERE id=? AND ersatz=1', +req.body?.id); if (!x || (x.ort != req.me.ort && req.me.rolle != 'coo') || x.pid == req.me.id) return res.status(404).json({ err: 'Für diese Schicht wird kein Ersatz mehr gesucht.' });
+  if (!x.osid || !x.ocid) return res.status(400).json({ err: 'Diese Schicht bitte direkt in Ordio übernehmen.' });
+  const meinO = await ordioIdVon(req.me); if (!meinO) return res.status(400).json({ err: 'Dein Ordio-Konto ist noch nicht mit der App verknüpft. Das passiert automatisch, sobald du eine Schicht in Ordio hast. Bis dahin bitte direkt in Ordio übernehmen.' });
+  const r = await ordioZuweisen(`/api/v3/shifts/${encodeURIComponent(x.osid)}/replace-candidate/${encodeURIComponent(x.ocid)}/validate`, `/api/v3/shifts/${encodeURIComponent(x.osid)}/replace-candidate/${encodeURIComponent(x.ocid)}`, { employee_id: meinO }, !!req.body?.bestaetigt);
+  if (!r.ok) return res.status(r.warnung ? 200 : 400).json(r);
+  const alt = x.pid && q1('SELECT * FROM people WHERE id=?', x.pid);
+  run('UPDATE schichten SET pid=?,name=NULL,ersatz=0,ocid=NULL,oeid=? WHERE id=?', req.me.id, meinO, x.id);
+  if (alt) notify(alt, `uebern|${x.id}|${req.me.id}`, 'Ersatz gefunden', `${esc(req.me.name)} übernimmt deine Schicht ${esc(schichtText(x))}. Sie ist in Ordio umgetragen.`, { mail: true, url: '/#plaene', force: false });
+  setTimeout(() => ordioSync().catch(() => {}), 3000); res.json({ ok: 1 });
+});
+app.post('/api/offen/uebernehmen', auth, async (req, res) => {
+  const x = q1('SELECT * FROM offene WHERE id=?', +req.body?.id); if (!x || (x.ort != req.me.ort && req.me.rolle != 'coo') || req.me.vorab) return res.status(404).json({ err: 'Die Schicht ist nicht mehr offen.' });
+  if (!x.osid) return res.status(400).json({ err: 'Diese Schicht bitte direkt in Ordio übernehmen.' });
+  const meinO = await ordioIdVon(req.me); if (!meinO) return res.status(400).json({ err: 'Dein Ordio-Konto ist noch nicht mit der App verknüpft. Bitte direkt in Ordio bewerben.' });
+  const r = await ordioZuweisen(`/api/v3/shifts/${encodeURIComponent(x.osid)}/add-candidate/${encodeURIComponent(meinO)}/validate`, `/api/v3/shifts/${encodeURIComponent(x.osid)}/add-candidate/${encodeURIComponent(meinO)}`, {}, !!req.body?.bestaetigt);
+  if (!r.ok) return res.status(r.warnung ? 200 : 400).json(r);
+  run('UPDATE offene SET frei=frei-1 WHERE id=?', x.id); run('DELETE FROM offene WHERE id=? AND frei<=0', x.id);
+  run('INSERT INTO schichten(pid,ort,start,ende,position,osid,oeid) VALUES(?,?,?,?,?,?,?)', req.me.id, x.ort, x.start, x.ende, x.position, x.osid, meinO);
+  setTimeout(() => ordioSync().catch(() => {}), 3000); res.json({ ok: 1 });
+});
 app.put('/api/sperre', auth, coo, (req, res) => { setS('sperre', { an: !!req.body?.an, tage: Math.max(1, Math.min(60, +req.body?.tage || 3)) }); res.json({ ok: 1 }); });
 async function stuendlich() {
   try {
