@@ -144,22 +144,34 @@ async function notify(p, key, betreff, text, { mail = true, push = true, url = '
 
 // ---------- Gemini ----------
 const MODEL = ENV.GEMINI_MODEL || 'gemini-flash-latest';
-async function gemini(parts, model = MODEL) {
+// Gemini ist manchmal überlastet (503/429): mehrfach nachfassen, dann auf Ausweichmodelle wechseln
+const vorueber = e => /high demand|overload|unavailable|try again|exhausted|rate limit|quota|deadline|503|429|500|internal/i.test(String(e?.message || e));
+const AUSWEICH = (ENV.GEMINI_FALLBACK || 'gemini-flash-lite-latest,gemini-2.5-flash').split(',').map(x => x.trim()).filter(Boolean);
+const warte = ms => new Promise(r => setTimeout(r, ms));
+async function mitNachfassen(fn, model) {
+  const plan = [[model, 0], [model, 3000], [model, 8000], ...AUSWEICH.filter(m => m != model).flatMap(m => [[m, 2000], [m, 10000]]), [model, 25000]];
+  let letzter;
+  for (const [m, w] of plan) { if (w) await warte(w); try { return await fn(m); } catch (e) { letzter = e; if (!vorueber(e)) throw e; log('Gemini überlastet, neuer Versuch', m, String(e.message).slice(0, 80)); } }
+  throw letzter;
+}
+async function gemini(parts, model = MODEL) { return mitNachfassen(m => gemini1(parts, m), model); }
+async function gemini1(parts, model) {
   if (!ENV.GEMINI_API_KEY) throw new Error('Kein GEMINI_API_KEY eingetragen.');
   const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': ENV.GEMINI_API_KEY }, body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { responseMimeType: 'application/json', temperature: 0.3 } }) });
-  const j = await r.json(); if (!r.ok) throw new Error(j.error?.message || 'Gemini-Fehler ' + r.status); gemini.last = { ein: j.usageMetadata?.promptTokenCount || 0, aus: (j.usageMetadata?.candidatesTokenCount || 0) + (j.usageMetadata?.thoughtsTokenCount || 0), modell: j.modelVersion || model };
+  const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error((j.error?.message || 'Gemini-Fehler') + ' [' + r.status + ']'); gemini.last = { ein: j.usageMetadata?.promptTokenCount || 0, aus: (j.usageMetadata?.candidatesTokenCount || 0) + (j.usageMetadata?.thoughtsTokenCount || 0), modell: j.modelVersion || model };
   const txt = j.candidates?.[0]?.content?.parts?.map(x => x.text).join('') || '';
   return JSON.parse(txt.replace(/^```json|```$/g, ''));
 }
 // Streaming ohne langes Nachdenken: probiert die Denk-Einstellung, die das Modell versteht, und merkt sie sich
 let denkCfg = null;
-async function geminiStream(text, model, onText) {
+async function geminiStream(text, model, onText) { let begonnen = false; return mitNachfassen(async m => { try { return await geminiStream1(text, m, t => { begonnen = true; onText(t); }); } catch (e) { if (begonnen) throw new Error('abgebrochen: ' + e.message.replace(/503|429|500/g, '')); throw e; } }, model); }
+async function geminiStream1(text, model, onText) {
   const parts = typeof text == 'string' ? [{ text }] : text;
   if (!ENV.GEMINI_API_KEY) throw new Error('Kein GEMINI_API_KEY eingetragen.');
   const varianten = denkCfg ? [denkCfg == 'keins' ? null : denkCfg] : [{ thinkingLevel: 'minimal' }, { thinkingBudget: 0 }, null];
   for (const v of varianten) {
     const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': ENV.GEMINI_API_KEY }, body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { temperature: 0.2, maxOutputTokens: 1200, ...(v ? { thinkingConfig: v } : {}) } }) });
-    if (!r.ok) { const f = await r.text(); if (r.status == 400 && /thinking/i.test(f) && v) continue; throw new Error('Gemini ' + r.status + ' ' + f.slice(0, 200)); }
+    if (!r.ok) { const f = await r.text(); if (r.status == 400 && /thinking/i.test(f) && v) continue; let m = f; try { m = JSON.parse(f).error?.message || f; } catch {} throw new Error(m.slice(0, 200) + ' [' + r.status + ']'); }
     denkCfg = v || 'keins';
     const rd = r.body.getReader(), dec = new TextDecoder(); let puf = '', u = {};
     for (;;) { const { done, value } = await rd.read(); if (done) break; puf += dec.decode(value, { stream: true }); let n;
@@ -182,6 +194,30 @@ function applyKI(id, j, extra = {}) {
 }
 const vttTime = s => { s = Math.max(0, +s || 0); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = (s % 60).toFixed(3).padStart(6, '0'); return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${x}`; };
 
+
+// KI-Schritt aus der Tonspur; bei Überlastung automatisch alle 5 Minuten neu (bis zu 12-mal)
+const kiVersuche = {};
+async function kiAusVideo(id, mp3) {
+  try {
+      const werte = q('SELECT * FROM werte');
+      const j = await gemini([{ inline_data: { mime_type: 'audio/mp3', data: fs.readFileSync(mp3).toString('base64') } }, { text: AUFTRAG(werte) + `\nZusätzlich: "untertitel":[{"start":Sekunden,"ende":Sekunden,"text":string}] – wörtliche Untertitel des Gesprochenen in kurzen Abschnitten (höchstens 2 Zeilen, je ca. 3 Sekunden), ohne Kürzel, und "transkript": das vollständige Gesprochene als Text.` }]);
+      const vtt = 'WEBVTT\n\n' + (j.untertitel || []).map((u, i) => `${i + 1}\n${vttTime(u.start)} --> ${vttTime(Math.max(+u.ende || 0, (+u.start || 0) + 1))}\n${s2(u.text).trim()}\n`).join('\n');
+      fs.writeFileSync(path.join(DATA, 'videos', `k${id}.vtt`), vtt);
+      run('UPDATE courses SET vtt=?,transkript=? WHERE id=?', `k${id}.vtt`, s2(j.transkript), id);
+      applyKI(id, j);
+    try { fs.unlinkSync(mp3); } catch {} delete kiVersuche[id]; return true;
+  } catch (e) {
+    log('KI-Fehler', id, e.message); const n = kiVersuche[id] = (kiVersuche[id] || 0) + 1;
+    if (vorueber(e) && n <= 12 && fs.existsSync(mp3)) {
+      run("UPDATE courses SET status='verarbeitung',hinweis=? WHERE id=?", `Das Video ist fertig. Die KI von Google ist gerade überlastet, deshalb versucht die App es automatisch alle 5 Minuten erneut (Versuch ${n} von 12). Du musst nichts tun und bekommst eine Push-Nachricht, sobald Anleitung und Quiz fertig sind.`, id);
+      setTimeout(async () => { if (await kiAusVideo(id, mp3)) { const coo = q1("SELECT * FROM people WHERE rolle='coo' AND status='aktiv'"); if (coo) notify(coo, null, 'Kurs bereit zur Prüfung', 'Anleitung und Quiz sind jetzt erstellt. Bitte prüfen und freigeben.', { mail: false, url: '/#kurse' }); } }, 5 * 60e3);
+      return false;
+    }
+    try { fs.unlinkSync(mp3); } catch {} delete kiVersuche[id];
+    run("UPDATE courses SET status='pruefen',hinweis=? WHERE id=?", 'Das Video ist fertig, aber die KI konnte nichts erstellen' + (vorueber(e) ? ', weil Google über längere Zeit überlastet war' : ' (' + e.message + ')') + '. Bitte später „Aus dem Video neu erstellen“ antippen oder die Felder selbst ausfüllen.', id); return true;
+  }
+}
+
 // ---------- Videoverarbeitung (eine nach der anderen) ----------
 const ff = args => new Promise((res, rej) => { const p = spawn('ffmpeg', ['-y', '-hide_banner', '-loglevel', 'error', ...args]); let e = ''; p.stderr.on('data', d => e += d); p.on('close', c => c ? rej(new Error(e || 'ffmpeg ' + c)) : res()); });
 const dauerVon = f => new Promise(res => { const p = spawn('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', f]); let o = ''; p.stdout.on('data', d => o += d); p.on('close', () => res(Math.round(+o || 0))); });
@@ -197,19 +233,13 @@ async function pump() {
     const dauer = await dauerVon(path.join(DATA, 'videos', out));
     run("UPDATE courses SET video=?,dauer=?,hinweis='Untertitel, Anleitung und Quiz werden erstellt …' WHERE id=?", out, dauer, id);
     try { fs.unlinkSync(raw); } catch {}
-    try {
-      const werte = q('SELECT * FROM werte');
-      const j = await gemini([{ inline_data: { mime_type: 'audio/mp3', data: fs.readFileSync(mp3).toString('base64') } }, { text: AUFTRAG(werte) + `\nZusätzlich: "untertitel":[{"start":Sekunden,"ende":Sekunden,"text":string}] – wörtliche Untertitel des Gesprochenen in kurzen Abschnitten (höchstens 2 Zeilen, je ca. 3 Sekunden), ohne Kürzel, und "transkript": das vollständige Gesprochene als Text.` }]);
-      const vtt = 'WEBVTT\n\n' + (j.untertitel || []).map((u, i) => `${i + 1}\n${vttTime(u.start)} --> ${vttTime(Math.max(+u.ende || 0, (+u.start || 0) + 1))}\n${s2(u.text).trim()}\n`).join('\n');
-      fs.writeFileSync(path.join(DATA, 'videos', `k${id}.vtt`), vtt);
-      run('UPDATE courses SET vtt=?,transkript=? WHERE id=?', `k${id}.vtt`, s2(j.transkript), id);
-      applyKI(id, j);
-    } catch (e) { log('KI-Fehler', id, e.message); run("UPDATE courses SET status='pruefen',hinweis=? WHERE id=?", 'Das Video ist fertig, aber die KI konnte nichts erstellen (' + e.message + '). Bitte die Felder selbst ausfüllen oder es später mit „Aus dem Video neu erstellen“ noch einmal versuchen.', id); }
+    if (!(await kiAusVideo(id, mp3))) return;
     const coo = q1("SELECT * FROM people WHERE rolle='coo' AND status='aktiv'"); if (coo) notify(coo, null, 'Kurs bereit zur Prüfung', `Dein Video ist verarbeitet. Bitte prüfe Anleitung und Quiz und gib den Kurs frei.`, { mail: false, url: '/#kurs-' + id });
   } catch (e) { log('Videofehler', id, e.message); run("UPDATE courses SET status='fehler',hinweis=? WHERE id=?", 'Das Video konnte nicht verarbeitet werden. Bitte als MP4 oder MOV erneut hochladen.', id); }
   try { fs.unlinkSync(mp3); } catch {}
   busy = false; pump();
 }
+for (const r of q("SELECT id,video FROM courses WHERE status='verarbeitung' AND video LIKE 'k%-v%'")) { const mp3 = path.join(DATA, 'raw', `k${r.id}.mp3`); if (fs.existsSync(mp3)) setTimeout(() => kiAusVideo(r.id, mp3).then(ok => ok && log('KI nachgeholt', r.id)), 60e3); }
 for (const r of q("SELECT id FROM courses WHERE status IN ('hochgeladen','verarbeitung')")) if (fs.existsSync(path.join(DATA, 'raw', r.video || '-'))) enqueue(r.id);
 
 // ---------- App ----------
