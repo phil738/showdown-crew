@@ -56,6 +56,8 @@ try { db.exec('ALTER TABLE people ADD COLUMN fest INTEGER'); } catch {}
 try { db.exec('ALTER TABLE people ADD COLUMN willk INTEGER'); } catch {}
 try { db.exec('ALTER TABLE people ADD COLUMN geb TEXT'); } catch {}
 for (const sql of ['ALTER TABLE schichten ADD COLUMN osid TEXT', 'ALTER TABLE schichten ADD COLUMN ocid TEXT', 'ALTER TABLE schichten ADD COLUMN oeid TEXT', 'ALTER TABLE schichten ADD COLUMN ersatz INTEGER', 'ALTER TABLE schichten ADD COLUMN tag TEXT', 'ALTER TABLE people ADD COLUMN ordio_id TEXT']) try { db.exec(sql); } catch {}
+db.exec('CREATE TABLE IF NOT EXISTS wochenfrage(id INTEGER PRIMARY KEY AUTOINCREMENT,pid TEXT,woche INTEGER,cid INTEGER,fidx INTEGER,antwort INTEGER,richtig INTEGER,ts INTEGER,UNIQUE(pid,woche))');
+try { db.exec('ALTER TABLE people ADD COLUMN lvl INTEGER'); } catch {}
 db.exec('CREATE TABLE IF NOT EXISTS offene(id INTEGER PRIMARY KEY AUTOINCREMENT,ort TEXT,start INTEGER,ende INTEGER,position TEXT,frei INTEGER,bewerber INTEGER)');
 try { db.exec('ALTER TABLE offene ADD COLUMN osid TEXT'); } catch {}
 const gebHeute = () => { const t = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Berlin' })); return String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'); };
@@ -333,7 +335,7 @@ app.get('/api/state', auth, (req, res) => {
   const kurseIds = new Set([...(me.rolle == 'coo' ? M.kurse.map(c => c.id) : []), ...M.zug(meP).map(c => c.id), ...leute.flatMap(p => M.zug(p).map(c => c.id))]);
   const kurse = M.kurse.filter(c => kurseIds.has(c.id)).map(c => ({ ...c, t: Object.fromEntries(Object.entries(c.t).map(([k, v]) => [k, sub(v, werte)])), fragen: undefined, transkript: undefined, nfragen: c.fragen.length, video: c.video ? '/media/' + c.video : null, vtt: c.vtt ? '/media/' + c.vtt : null }));
   const P = {};
-  for (const p of [meP, ...leute]) { const z = M.zug(p); P[p.id] = { id: p.id, vorab: !!p.vorab, email: RANG[me.rolle] >= 1 ? p.email : undefined, telefon: RANG[me.rolle] >= 1 ? q1('SELECT telefon FROM people WHERE id=?', p.id)?.telefon || q1('SELECT tel FROM schichten WHERE pid=? AND tel IS NOT NULL ORDER BY start DESC LIMIT 1', p.id)?.tel : undefined, name: p.name, ort: p.ort, rolle: p.rolle, start: p.start, paus: p.status == 'pausiert', ps: p.rolle == 'coo' ? 'ok' : M.ps(p), phase: M.phase(p), wdh: M.wdh(p), foto: fotoUrl(p), foto_eigen: !!p.photo, foto_ok: !!p.photo_ok, ds: !!p.ds_ack, k: Object.fromEntries(z.map(c => { const g = M.G(p, c); return [c.id, { st: M.st(p, c), due: M.due(p, c), pdue: M.pdue(p, c), views: g.views || 0, last: g.last, vers: g.vers || 0, quiz: g.quiz, px: g.px, pv: g.pv && q1('SELECT name FROM people WHERE id=?', g.pv)?.name }]; })) }; }
+  for (const p of [meP, ...leute]) { const z = M.zug(p); const gam = RANG[me.rolle] >= 1 && p.id != me.id && p.rolle != 'coo' && !p.vorab ? (() => { const wf = q('SELECT richtig FROM wochenfrage WHERE pid=? AND antwort IS NOT NULL', p.id), offen = q1('SELECT count(*) n FROM wochenfrage WHERE pid=? AND antwort IS NULL', p.id).n; return { level: levelVon(punkte(M, p)), wf: { richtig: wf.filter(x => x.richtig).length, gesamt: wf.length, offen } }; })() : {}; P[p.id] = { ...gam, id: p.id, vorab: !!p.vorab, email: RANG[me.rolle] >= 1 ? p.email : undefined, telefon: RANG[me.rolle] >= 1 ? q1('SELECT telefon FROM people WHERE id=?', p.id)?.telefon || q1('SELECT tel FROM schichten WHERE pid=? AND tel IS NOT NULL ORDER BY start DESC LIMIT 1', p.id)?.tel : undefined, name: p.name, ort: p.ort, rolle: p.rolle, start: p.start, paus: p.status == 'pausiert', ps: p.rolle == 'coo' ? 'ok' : M.ps(p), phase: M.phase(p), wdh: M.wdh(p), foto: fotoUrl(p), foto_eigen: !!p.photo, foto_ok: !!p.photo_ok, ds: !!p.ds_ack, k: Object.fromEntries(z.map(c => { const g = M.G(p, c); return [c.id, { st: M.st(p, c), due: M.due(p, c), pdue: M.pdue(p, c), views: g.views || 0, last: g.last, vers: g.vers || 0, quiz: g.quiz, px: g.px, pv: g.pv && q1('SELECT name FROM people WHERE id=?', g.pv)?.name }]; })) }; }
   const aend = q('SELECT * FROM aend ORDER BY id DESC LIMIT 50').map(a => ({ ...a, kurse: J(a.kurse, []), an: undefined, n: J(a.an, []).length, gelesen: q1('SELECT count(*) n FROM aend_ack WHERE aid=?', a.id).n, offen: J(a.an, []).includes(me.id) && !q1('SELECT 1 FROM aend_ack WHERE aid=? AND pid=?', a.id, me.id) }));
   const orteSicht = me.rolle == 'coo' ? ORTE : [me.ort];
   const wiki = q('SELECT id,titel,kat,ort,text,upd,von FROM wiki ORDER BY kat,titel').filter(w => w.ort == 'alle' || orteSicht.includes(w.ort));
@@ -353,7 +355,8 @@ app.get('/api/state', auth, (req, res) => {
   const sperrIds = RANG[me.rolle] >= 1 ? M.leute.filter(p => sieht(me, p) && sperrKurse(M, p).length).map(p => p.id) : [];
   const gebIds = new Set(q('SELECT id FROM people WHERE geb=? AND status=\'aktiv\'', gebHeute()).map(x => x.id));
   const offeneS = me.vorab ? [] : q('SELECT * FROM offene WHERE start>? ORDER BY start LIMIT 60', Date.now()).filter(o => me.rolle == 'coo' || o.ort == me.ort);
-  const out = { vorschau: als ? { als, ort: me.ort } : null, echt: req.me.rolle, ersatzGesucht, ordioSchreiben: !!ENV.ORDIO_API_KEY, offene: offeneS, ordioUrl: ENV.ORDIO_APP_URL || 'https://app.ordio.com', gebHeute: [...gebIds].filter(i => i == me.id || RANG[me.rolle] >= 1 || M.leute.find(p => p.id == i)?.ort == me.ort), sperre: sperrIds, sperreCfg: me.rolle == 'coo' ? sperreCfg() : undefined, letzteSchicht, serie, willkommen: willkT, willkGelesen: !!q1('SELECT willk FROM people WHERE id=?', me.id)?.willk, willkRoh: me.rolle == 'coo' ? (getS('willkommen', null) || WILLK_STD) : undefined, pushAn: !!q1('SELECT 1 FROM push_subs WHERE pid=?', me.id), prefs: prefs(q1('SELECT id,prefs FROM people WHERE id=?', me.id)), ki: !!ENV.GEMINI_API_KEY, post, gesendet, schicht, meineSchichten, dienst, wiki, plaene, standorte, darf: me.rolle == 'coo' ? ['alle', ...ORTE] : me.rolle == 'sl' ? [me.ort] : [], T: M.T, me: P[me.id], orte: ORTE, kurse, P, werte, aend, phasen: M.phasen, vapid: vapid.publicKey, rolle: ROLLE };
+  const mP = M.leute.find(p => p.id == me.id), monat0 = (() => { const d = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Berlin' })); return tagNr(Date.UTC(d.getFullYear(), d.getMonth(), 1, 12)); })();
+  const out = { level: mP && me.rolle != 'coo' && !me.vorab ? levelVon(punkte(M, mP)) : null, pokal: me.vorab ? null : pokal(M, monat0), wochenfrage: mP && !me.vorab ? wochenfrageFuer(M, mP) : null, wqCfg: req.me.rolle == 'coo' ? wqCfg() : undefined, wrapped: !me.vorab && me.rolle != 'coo' ? wrappedJahr() : (req.me.rolle == 'coo' ? wrappedJahr() : null), vorschau: als ? { als, ort: me.ort } : null, echt: req.me.rolle, ersatzGesucht, ordioSchreiben: !!ENV.ORDIO_API_KEY, offene: offeneS, ordioUrl: ENV.ORDIO_APP_URL || 'https://app.ordio.com', gebHeute: [...gebIds].filter(i => i == me.id || RANG[me.rolle] >= 1 || M.leute.find(p => p.id == i)?.ort == me.ort), sperre: sperrIds, sperreCfg: me.rolle == 'coo' ? sperreCfg() : undefined, letzteSchicht, serie, willkommen: willkT, willkGelesen: !!q1('SELECT willk FROM people WHERE id=?', me.id)?.willk, willkRoh: me.rolle == 'coo' ? (getS('willkommen', null) || WILLK_STD) : undefined, pushAn: !!q1('SELECT 1 FROM push_subs WHERE pid=?', me.id), prefs: prefs(q1('SELECT id,prefs FROM people WHERE id=?', me.id)), ki: !!ENV.GEMINI_API_KEY, post, gesendet, schicht, meineSchichten, dienst, wiki, plaene, standorte, darf: me.rolle == 'coo' ? ['alle', ...ORTE] : me.rolle == 'sl' ? [me.ort] : [], T: M.T, me: P[me.id], orte: ORTE, kurse, P, werte, aend, phasen: M.phasen, vapid: vapid.publicKey, rolle: ROLLE };
   if (me.rolle == 'coo') {
     out.entwuerfe = q("SELECT id,titel,status,hinweis,version,fortschritt,kat FROM courses WHERE status!='live' AND status!='archiv' ORDER BY id DESC").map(c => ({ ...c, platz: warteplatz(c.id) }));
     out.mails = q('SELECT an,betreff,tag,ok FROM mail_log ORDER BY rowid DESC LIMIT 60');
@@ -1042,6 +1045,67 @@ app.post('/api/offen/uebernehmen', auth, async (req, res) => {
   run('INSERT INTO schichten(pid,ort,start,ende,position,osid,oeid) VALUES(?,?,?,?,?,?,?)', req.me.id, x.ort, x.start, x.ende, x.position, x.osid, meinO);
   setTimeout(() => ordioSync().catch(() => {}), 3000); res.json({ ok: 1 });
 });
+// ---------- Gamification: Punkte, Level, Standort-Pokal, Quizfrage der Woche, Wrapped ----------
+const LEVEL = [[0, 'Rookie'], [100, 'Kandidat'], [250, 'Buzzer-Profi'], [500, 'Spielleiter'], [900, 'Showmaster'], [1500, 'Legende']];
+const wqCfg = () => ({ an: false, tag: 1, h: 10, ...getS('wochenquiz', {}) });
+const wocheVon = d => d - ((d + 4) % 7 + 6) % 7; // Montag der Woche (Tagesnummer)
+const tagNr = ms => Math.floor((ms - new Date(ms).getTimezoneOffset() * 6e4) / 864e5);
+function punkte(M, p, abTag = 0, bisTag = 1e9) {
+  let x = 0;
+  for (const c of M.kurse) { const g = M.G(p, c); if (g.quiz && g.quiz >= abTag && g.quiz <= bisTag) { x += 50; if (g.quiz <= M.due(p, c)) x += 20; if (g.vers == 1) x += 10; } if (g.px && g.px >= abTag && g.px <= bisTag) x += 30; }
+  for (const w of q('SELECT richtig,ts FROM wochenfrage WHERE pid=? AND antwort IS NOT NULL', p.id)) { const d = tagNr(w.ts); if (d >= abTag && d <= bisTag) x += w.richtig ? 15 : 5; }
+  return x;
+}
+const levelVon = xp => { let i = 0; LEVEL.forEach((l, k) => { if (xp >= l[0]) i = k; }); return { nr: i + 1, name: LEVEL[i][1], xp, ab: LEVEL[i][0], naechstes: LEVEL[i + 1] || null }; };
+function pokal(M, abTag, bisTag = 1e9) {
+  return ORTE.map(o => { const l = M.leute.filter(p => p.ort == o && p.status == 'aktiv' && p.rolle != 'coo' && !p.vorab); const sum = l.reduce((a, p) => a + punkte(M, p, abTag, bisTag), 0); return { ort: o, n: l.length, schnitt: l.length ? Math.round(sum / l.length) : 0 }; }).sort((a, b) => b.schnitt - a.schnitt);
+}
+const optKey = (wid, i) => crypto.createHash('sha1').update(`${wid}|${i}|${ENV.HR_TOKEN || 'crew'}`).digest('hex').slice(0, 10);
+function wochenfrageFuer(M, me) {
+  const w = q1('SELECT * FROM wochenfrage WHERE pid=? AND woche=?', me.id, wocheVon(M.T)); if (!w) return null; const c = M.kurse.find(k => k.id == w.cid), f = c?.fragen?.[w.fidx]; if (!f) return null;
+  const werte = q('SELECT * FROM werte'), W = t => String(t || '').replace(/\{\{(\w+)\}\}/g, (m, k) => werte.find(x => x.id == k)?.wert ?? m);
+  const opt = f.a.map((t, i) => ({ k: optKey(w.id, i), t: W(t) })).sort((a, b) => a.k.localeCompare(b.k));
+  return { id: w.id, kurs: c.titel, cid: c.id, frage: W(f.f), optionen: opt, beantwortet: w.antwort != null, richtig: !!w.richtig, loesung: w.antwort != null ? W(f.a[0]) : null };
+}
+async function wochenquizLauf(M, bh, btag) {
+  const cfg = wqCfg(); if (!cfg.an || btag != cfg.tag || bh < cfg.h) return; const wo = wocheVon(M.T);
+  for (const p of M.leute.filter(p => p.status == 'aktiv' && p.rolle != 'coo' && !p.vorab)) {
+    if (q1('SELECT 1 FROM wochenfrage WHERE pid=? AND woche=?', p.id, wo)) continue;
+    const fertig = M.kurse.filter(c => M.G(p, c).quiz && (c.fragen || []).some(f => f.f)); if (!fertig.length) continue;
+    const c = fertig[Math.floor(Math.random() * fertig.length)], idx = (c.fragen || []).map((f, i) => f.f ? i : -1).filter(i => i >= 0), fi = idx[Math.floor(Math.random() * idx.length)];
+    run('INSERT OR IGNORE INTO wochenfrage(pid,woche,cid,fidx,ts) VALUES(?,?,?,?,?)', p.id, wo, c.id, fi, Date.now());
+    await notify(p, `wq|${p.id}|${wo}`, 'Quizfrage der Woche', 'Eine kurze Frage zum Auffrischen. Richtig beantwortet gibt es Punkte für dich und deinen Standort.', { mail: false, url: '/' });
+  }
+}
+async function levelLauf(M) {
+  for (const p of M.leute.filter(p => p.status == 'aktiv' && p.rolle != 'coo' && !p.vorab)) {
+    const l = levelVon(punkte(M, p)), alt = q1('SELECT lvl FROM people WHERE id=?', p.id)?.lvl;
+    if (alt == null) { run('UPDATE people SET lvl=? WHERE id=?', l.nr, p.id); continue; }
+    if (l.nr > alt) { run('UPDATE people SET lvl=? WHERE id=?', l.nr, p.id); await notify(p, `lvl|${p.id}|${l.nr}`, `Neues Level: ${l.name}! 🎉`, `Du hast ${l.xp} Punkte gesammelt und bist jetzt Level ${l.nr}.`, { mail: false, url: '/' }); }
+  }
+}
+app.post('/api/wochenfrage', auth, (req, res) => {
+  const M = model(), w = q1('SELECT * FROM wochenfrage WHERE pid=? AND woche=?', req.me.id, wocheVon(M.T)); if (!w) return res.status(404).json({ err: 'Diese Woche gibt es keine Frage für dich.' });
+  if (w.antwort != null) return res.status(400).json({ err: 'Schon beantwortet.' });
+  const i = [0, 1, 2, 3, 4, 5].find(k => optKey(w.id, k) == req.body?.k); if (i == null) return res.status(400).json({ err: 'Bitte eine Antwort wählen.' });
+  run('UPDATE wochenfrage SET antwort=?,richtig=?,ts=? WHERE id=?', i, i == 0 ? 1 : 0, Date.now(), w.id);
+  res.json(wochenfrageFuer(M, req.me));
+});
+app.put('/api/wochenquiz', auth, coo, (req, res) => { setS('wochenquiz', { an: !!req.body?.an, tag: Math.max(0, Math.min(6, +req.body?.tag || 0)), h: Math.max(7, Math.min(20, +req.body?.h || 10)) }); res.json({ ok: 1 }); });
+// Showdown Wrapped: persönlicher Jahresrückblick (1. Dezember bis 31. Januar sichtbar)
+const wrappedJahr = () => { const d = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Berlin' })); return d.getMonth() == 11 ? d.getFullYear() : d.getMonth() == 0 ? d.getFullYear() - 1 : (ENV.WRAPPED_TEST ? d.getFullYear() : null); };
+app.get('/api/wrapped', auth, (req, res) => {
+  const jahr = wrappedJahr(); if (!jahr) return res.status(404).json({ err: 'Showdown Wrapped gibt es ab Dezember.' });
+  const M = model(), me = M.leute.find(p => p.id == req.me.id) || req.me, a = tagNr(Date.UTC(jahr, 0, 1, 12)), b = tagNr(Date.UTC(jahr, 11, 31, 12)), ms0 = Date.UTC(jahr, 0, 1) - 3600e3, ms1 = Date.UTC(jahr + 1, 0, 1) - 3600e3;
+  const sch = q('SELECT * FROM schichten WHERE pid=? AND start>=? AND start<? AND start<?', me.id, ms0, ms1, Date.now());
+  const pos = {}; sch.forEach(x => { if (x.position) pos[x.position] = (pos[x.position] || 0) + 1; });
+  const kol = {}; for (const x of sch) for (const k of q('SELECT pid FROM schichten WHERE ort=? AND pid IS NOT NULL AND pid!=? AND start<? AND ende>?', x.ort, me.id, x.ende, x.start)) kol[k.pid] = (kol[k.pid] || 0) + 1;
+  const topK = Object.entries(kol).sort((x, y) => y[1] - x[1])[0], kp = topK && q1('SELECT name FROM people WHERE id=?', topK[0]);
+  let kurse = 0, puenktlich = 0, perfekt = 0, praxis = 0;
+  for (const c of M.kurse) { const g = M.G(me, c); if (g.quiz >= a && g.quiz <= b) { kurse++; if (g.quiz <= M.due(me, c)) puenktlich++; if (g.vers == 1) perfekt++; } if (g.px >= a && g.px <= b) praxis++; }
+  const wf = q('SELECT richtig FROM wochenfrage WHERE pid=? AND antwort IS NOT NULL AND ts>=? AND ts<?', me.id, ms0, ms1), xp = punkte(M, me, a, b), pk = pokal(M, a, b);
+  res.json({ jahr, name: me.name.split(' ')[0], ort: me.ort, schichten: sch.length, stunden: Math.round(sch.reduce((s, x) => s + (x.ende - x.start), 0) / 3600e3), position: Object.entries(pos).sort((x, y) => y[1] - x[1])[0]?.[0] || null, kollege: kp ? { name: kp.name.split(' ')[0], n: topK[1] } : null, kurse, puenktlich, perfekt, praxis, wfRichtig: wf.filter(x => x.richtig).length, wfGesamt: wf.length, xp, level: levelVon(punkte(M, me)), platz: pk.findIndex(x => x.ort == me.ort) + 1, orte: pk.length });
+});
 app.put('/api/sperre', auth, coo, (req, res) => { setS('sperre', { an: !!req.body?.an, tage: Math.max(1, Math.min(60, +req.body?.tage || 3)) }); res.json({ ok: 1 }); });
 async function stuendlich() {
   try {
@@ -1070,6 +1134,8 @@ async function stuendlich() {
       }
     }
     await sperreLauf(M).catch(e => log('Sperre', e.message));
+    await wochenquizLauf(M, bh, berlinJetzt().tag).catch(e => log('Wochenquiz', e.message));
+    await levelLauf(M).catch(e => log('Level', e.message));
     // Geburtstagsgruß um 9 Uhr (Berliner Zeit); am 28.2. auch für 29.2.-Kinder, wenn kein Schaltjahr
     if (bh >= 9 && bh <= 20) { const g = gebHeute(), jahr = new Date().getFullYear(), schalt = new Date(jahr, 1, 29).getMonth() == 1, tage = g == '02-28' && !schalt ? ['02-28', '02-29'] : [g];
       for (const p of q(`SELECT * FROM people WHERE status='aktiv' AND geb IN (${tage.map(() => '?').join(',')})`, ...tage)) await notify(p, `geb|${p.id}|${jahr}`, `Alles Gute zum Geburtstag, ${p.name.split(' ')[0]}! 🎉`, 'Das ganze Showdown-Team wünscht dir einen großartigen Tag. Lass dich feiern!', { mail: false, url: '/' }); }
