@@ -780,12 +780,14 @@ app.post('/api/vorab', auth, leit, async (req, res) => {
   if (!name || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || !ORTE.includes(ort) || req.me.rolle == 'tl') return res.status(400).json({ err: 'Bitte Name, gültige E-Mail und Standort angeben.' });
   if (q1("SELECT 1 FROM people WHERE lower(email)=? AND status!='ausgetreten'", email)) return res.status(400).json({ err: 'Diese E-Mail-Adresse gibt es schon.' });
   const id = 'v' + crypto.randomBytes(5).toString('hex');
-  run("INSERT INTO people(id,name,email,ort,rolle,status,start,vorab,vorab_bis) VALUES(?,?,?,?,'gm','aktiv',?,1,?)", id, name, email, ort, today(), today() + vorabTage());
+  run("INSERT INTO people(id,name,email,ort,rolle,status,start,vorab) VALUES(?,?,?,?,'gm','aktiv',?,1)", id, name, email, ort, today());
   await einladen(q1('SELECT * FROM people WHERE id=?', id)); res.json({ ok: 1 });
 });
 app.post('/api/vorab/:id/neu', auth, leit, async (req, res) => { const p = q1("SELECT * FROM people WHERE id=? AND vorab=1 AND status!='ausgetreten'", req.params.id); if (!p || !sieht(req.me, p)) return res.status(404).end(); await einladen(p); res.json({ ok: 1 }); });
-const vorabTage = () => Math.max(14, +getS('vorab_tage', 240) || 240);
-const vorabBis = p => p.vorab_bis || ((p.start || today()) + vorabTage());
+const vorabTage = () => Math.max(14, +getS('vorab_tage', 30) || 30);
+// Wer schon vor Einführung der Regel eingeladen war, bekommt mindestens 14 Tage Schonfrist
+if (!getS('vorab_ab', null)) setS('vorab_ab', today());
+const vorabBis = p => p.vorab_bis || Math.max((p.start || today()) + vorabTage(), (getS('vorab_ab', null) || today()) + 14);
 function vorabSperren(p) { run("UPDATE people SET status='ausgetreten',pin_hash=NULL,seen=? WHERE id=?", today(), p.id); run('DELETE FROM sessions WHERE pid=?', p.id); run('DELETE FROM push_subs WHERE pid=?', p.id); run('UPDATE invites SET used=-1 WHERE pid=? AND used IS NULL', p.id); run('DELETE FROM verkn WHERE vid=?', p.id); }
 app.post('/api/vorab/:id/beenden', auth, leit, (req, res) => { const p = q1('SELECT * FROM people WHERE id=? AND vorab=1', req.params.id); if (!p || !sieht(req.me, p)) return res.status(404).end(); vorabSperren(p); res.json({ ok: 1 }); });
 app.post('/api/vorab/:id/verlaengern', auth, leit, (req, res) => { const p = q1("SELECT * FROM people WHERE id=? AND vorab=1 AND status!='ausgetreten'", req.params.id); if (!p || !sieht(req.me, p)) return res.status(404).end(); const bis = Math.max(today(), vorabBis(p)) + Math.min(365, Math.max(7, +req.body?.tage || 90)); run('UPDATE people SET vorab_bis=? WHERE id=?', bis, p.id); res.json({ ok: 1, bis }); });
