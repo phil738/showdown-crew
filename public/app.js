@@ -1,6 +1,6 @@
 {
 // Passen Seitenvorlage und App-Logik nicht zusammen (alter Zwischenspeicher), höchstens einmal je Version neu laden. Die App startet in jedem Fall.
-const CREW_V = '45';
+const CREW_V = '46';
 try { if (document.querySelector('meta[name=crew-v]')?.content !== CREW_V && localStorage.getItem('crew-rl') !== CREW_V) { localStorage.setItem('crew-rl', CREW_V); setTimeout(() => location.reload(), 50); } } catch {}
 const $ = id => document.getElementById(id), app = $('app');
 const e = x => String(x ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -533,7 +533,7 @@ app.addEventListener('change', ev => {
 app.addEventListener('submit', async ev => {
   ev.preventDefault(); const id = ev.target.id;
   try {
-    if (id == 'lf') { try { await api('/api/login', { nr: $('nr').value.trim(), pin: $('pin').value.trim() }); await load(); route(); } catch (y) { $('le').textContent = y.message; } }
+    if (id == 'lf') { try { await api('/api/login', { nr: $('nr').value.trim(), pin: $('pin').value.trim() }); await load(); route(); setTimeout(gebPopup, 400); } catch (y) { $('le').textContent = y.message; } }
     if (id == 'qf') { const a = S.kurse && V.q.fragen.map((f, i) => new FormData(ev.target).get('q' + i)); const r = await api(`/api/kurs/${V.id}/quiz`, { a }); if (r.ok) { await load(); go('kurs', { id: V.id }); toast('Alles richtig. Quiz bestanden!'); } else { const q = await api(`/api/kurs/${V.id}/quiz`); V.q = q; V.err = `${r.n} von ${r.von} richtig. Schau noch einmal in die Anleitung und versuch es erneut.`; render(); scrollTo(0, 0); } }
     if (id == 'af') { const p = P(V.id); await api('/api/abnahme', { pid: V.id, cid: V.c }); await load(); go(S.me.rolle == 'coo' ? 'home' : 'abn'); toast(p.name + ' ist jetzt freigegeben.'); }
     if (id == 'wf') { await api('/api/werte/' + V.w, { wert: $('wn').value.trim(), ab: pi($('wd').value) }); V.w = null; await load(); render(); toast('Gespeichert'); }
@@ -603,5 +603,18 @@ document.addEventListener('click', ev => { const im = ev.target.closest('img.avs
   o.innerHTML = `<figure><img src="${e(im.src)}" alt="Profilbild ${e(n)}">${n ? `<figcaption>${e(n)}</figcaption>` : ''}</figure><button class="lbx" aria-label="Schließen">✕</button>`;
   const zu = () => { o.classList.add('weg'); setTimeout(() => o.remove(), 180); document.removeEventListener('keydown', esc); }, esc = k => k.key == 'Escape' && zu();
   o.addEventListener('click', zu); document.addEventListener('keydown', esc); document.body.appendChild(o); o.querySelector('.lbx').focus(); }, true);
-load().then(route);
+
+function gebPopup() {
+  const L = (S && S.gebKarten) || []; if (!L.length) return;
+  const key = 'gebpop|' + S.me.id + '|' + (S.vorschau ? S.vorschau.als + S.vorschau.ort : ''); let war = ''; try { war = localStorage.getItem(key) || ''; } catch {}
+  if (war == String(S.tagHeute)) return; try { localStorage.setItem(key, String(S.tagHeute)); } catch {}
+  const ini = n => n.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
+  const d = document.createElement('div'); d.className = 'gebpop';
+  d.innerHTML = `<div class="gebk"><div style="font-size:34px">🎂</div><b style="font-size:19px">${L.length > 1 ? 'Heute haben Geburtstag' : 'Heute hat Geburtstag'}</b>
+  <div class="gebl">${L.map(p => `<div class="gebp">${p.foto ? `<img src="${e(p.foto)}" alt="">` : `<span class="gebi">${e(ini(p.name))}</span>`}<div><b>${e(p.name)}</b>${S.echt == 'coo' && !S.vorschau ? `<div class="s">${e(p.ort || '')}</div>` : ''}</div></div>`).join('')}</div>
+  <p class="s" style="margin:6px 0 12px">Vergiss nicht zu gratulieren! 🎉</p><button class="btn" data-zu>Schließen</button></div>`;
+  d.addEventListener('click', ev => { if (ev.target === d || ev.target.hasAttribute('data-zu')) d.remove(); });
+  document.body.appendChild(d);
+}
+load().then(route).then(() => setTimeout(gebPopup, 400));
 }
