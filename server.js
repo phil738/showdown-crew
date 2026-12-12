@@ -54,6 +54,8 @@ const getS = (k, d) => { const r = q1('SELECT v FROM settings WHERE k=?', k); re
 const setS = (k, v) => run('INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v', k, JSON.stringify(v));
 try { db.exec('ALTER TABLE people ADD COLUMN fest INTEGER'); } catch {}
 try { db.exec('ALTER TABLE people ADD COLUMN willk INTEGER'); } catch {}
+try { db.exec('ALTER TABLE people ADD COLUMN geb TEXT'); } catch {}
+const gebHeute = () => { const t = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Berlin' })); return String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'); };
 // Phase „Vor dem Start“ als erste Phase (für Eingeladene), danach Onboarding-Phasen
 if (!getS('vorphase1', 0)) { let ph = getS('phasen', []); if (!ph.some(x => x.vor)) { if (!ph.length) ph = [{ n: 'Onboarding Phase 1', tage: 14 }, { n: 'Onboarding Phase 2', tage: 30 }, { n: 'Onboarding Phase 3', tage: 60 }]; else run('UPDATE courses SET phase=phase+1 WHERE phase>0'); ph.unshift({ n: 'Vor dem Start', tage: 14, vor: true }); setS('phasen', ph); } setS('vorphase1', 1); }
 const WILLK_STD = `# Herzlich willkommen bei Your Showdown, {{vorname}}!
@@ -340,7 +342,8 @@ app.get('/api/state', auth, (req, res) => {
   const letzteSchicht = q1('SELECT max(ende) e FROM schichten WHERE pid=? AND ende<?', me.id, Date.now())?.e || null;
   const serie = (() => { const pm = M.leute.find(x => x.id == me.id); if (!pm || me.rolle == 'coo') return 0; let n = 0; for (const c of M.zug(pm).filter(c => M.G(pm, c).quiz).sort((a, b) => M.G(pm, b).quiz - M.G(pm, a).quiz)) { if (M.G(pm, c).quiz <= M.due(pm, c)) n++; else break; } return n; })();
   const sperrIds = RANG[me.rolle] >= 1 ? M.leute.filter(p => sieht(me, p) && sperrKurse(M, p).length).map(p => p.id) : [];
-  const out = { sperre: sperrIds, sperreCfg: me.rolle == 'coo' ? sperreCfg() : undefined, letzteSchicht, serie, willkommen: willkT, willkGelesen: !!q1('SELECT willk FROM people WHERE id=?', me.id)?.willk, willkRoh: me.rolle == 'coo' ? (getS('willkommen', null) || WILLK_STD) : undefined, pushAn: !!q1('SELECT 1 FROM push_subs WHERE pid=?', me.id), prefs: prefs(q1('SELECT id,prefs FROM people WHERE id=?', me.id)), ki: !!ENV.GEMINI_API_KEY, post, gesendet, schicht, meineSchichten, dienst, wiki, plaene, standorte, darf: me.rolle == 'coo' ? ['alle', ...ORTE] : me.rolle == 'sl' ? [me.ort] : [], T: M.T, me: P[me.id], orte: ORTE, kurse, P, werte, aend, phasen: M.phasen, vapid: vapid.publicKey, rolle: ROLLE };
+  const gebIds = new Set(q('SELECT id FROM people WHERE geb=? AND status=\'aktiv\'', gebHeute()).map(x => x.id));
+  const out = { gebHeute: [...gebIds].filter(i => i == me.id || RANG[me.rolle] >= 1 || M.leute.find(p => p.id == i)?.ort == me.ort), sperre: sperrIds, sperreCfg: me.rolle == 'coo' ? sperreCfg() : undefined, letzteSchicht, serie, willkommen: willkT, willkGelesen: !!q1('SELECT willk FROM people WHERE id=?', me.id)?.willk, willkRoh: me.rolle == 'coo' ? (getS('willkommen', null) || WILLK_STD) : undefined, pushAn: !!q1('SELECT 1 FROM push_subs WHERE pid=?', me.id), prefs: prefs(q1('SELECT id,prefs FROM people WHERE id=?', me.id)), ki: !!ENV.GEMINI_API_KEY, post, gesendet, schicht, meineSchichten, dienst, wiki, plaene, standorte, darf: me.rolle == 'coo' ? ['alle', ...ORTE] : me.rolle == 'sl' ? [me.ort] : [], T: M.T, me: P[me.id], orte: ORTE, kurse, P, werte, aend, phasen: M.phasen, vapid: vapid.publicKey, rolle: ROLLE };
   if (me.rolle == 'coo') {
     out.entwuerfe = q("SELECT id,titel,status,hinweis,version,fortschritt,kat FROM courses WHERE status!='live' AND status!='archiv' ORDER BY id DESC").map(c => ({ ...c, platz: warteplatz(c.id) }));
     out.mails = q('SELECT an,betreff,tag,ok FROM mail_log ORDER BY rowid DESC LIMIT 60');
@@ -788,6 +791,7 @@ app.post('/api/hr-sync', async (req, res) => {
     const alt = q1('SELECT * FROM people WHERE id=?', id);
     const rolleNeu = alt => alt && alt.rolle == 'tl' && rolle == 'gm' ? 'tl' : rolle;
     if (tel) setTimeout(() => run('UPDATE people SET telefon=? WHERE id=?', tel.slice(0, 40), id), 0);
+    { const gm = feld(r, 'geburt').match(/^(\d{1,2})\.(\d{1,2})/); const gv = gm && +gm[2] >= 1 && +gm[2] <= 12 && +gm[1] >= 1 && +gm[1] <= 31 ? String(+gm[2]).padStart(2, '0') + '-' + String(+gm[1]).padStart(2, '0') : null; setTimeout(() => run('UPDATE people SET geb=? WHERE id=?', gv, id), 0); }
     if (!alt && st != 'ausgetreten' && uebernehmen(id, email)) { run('UPDATE people SET name=?,ort=?,rolle=?,status=? WHERE id=?', name, ort, rolle, st, id); bericht.uebernommen = (bericht.uebernommen || 0) + 1; continue; }
     if (!alt) { if (st == 'ausgetreten') continue; run('INSERT INTO people(id,name,email,ort,rolle,status,start) VALUES(?,?,?,?,?,?,?)', id, name, email, ort, rolle, st, today()); bericht.neu++; if (email && st == 'aktiv') await willkommen(q1('SELECT * FROM people WHERE id=?', id)); continue; }
     if (alt.name != name || alt.email != email || alt.ort != ort || alt.rolle != rolleNeu(alt) || alt.status != st) {
@@ -986,6 +990,9 @@ async function stuendlich() {
       }
     }
     await sperreLauf(M).catch(e => log('Sperre', e.message));
+    // Geburtstagsgruß um 9 Uhr (Berliner Zeit); am 28.2. auch für 29.2.-Kinder, wenn kein Schaltjahr
+    if (bh >= 9 && bh <= 20) { const g = gebHeute(), jahr = new Date().getFullYear(), schalt = new Date(jahr, 1, 29).getMonth() == 1, tage = g == '02-28' && !schalt ? ['02-28', '02-29'] : [g];
+      for (const p of q(`SELECT * FROM people WHERE status='aktiv' AND geb IN (${tage.map(() => '?').join(',')})`, ...tage)) await notify(p, `geb|${p.id}|${jahr}`, `Alles Gute zum Geburtstag, ${p.name.split(' ')[0]}! 🎉`, 'Das ganze Showdown-Team wünscht dir einen großartigen Tag. Lass dich feiern!', { mail: false, url: '/' }); }
     if (new Date().getDay() == 1 && h >= 8) {
       const co = q1("SELECT * FROM people WHERE rolle='coo' AND status='aktiv'"), l = M.leute.filter(p => p.rolle != 'coo' && p.status == 'aktiv' && !p.vorab);
       if (co) await notify(co, 'woche|' + T, 'Wochenbericht Showdown Crew', ORTE.map(o => { const x = l.filter(p => p.ort == o), n = x.length ? Math.round(100 * x.filter(p => M.ps(p) != 'late').length / x.length) : 0; return `<b>${o}:</b> ${n} % aktuell, ${x.filter(p => M.ps(p) == 'late').length} überfällig`; }).join('<br>'), { push: false });

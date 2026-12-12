@@ -2,14 +2,14 @@
  * Showdown Crew – HR-Abgleich
  * Einfügen im HR-Google-Sheet unter Erweiterungen → Apps Script.
  * Titel: Geschäftsführer (nur Philipp Dieckmann) = COO, „Standortleitung …“ = Standortleitung, sonst Game Master. Teamleads legt ihr in der App fest.
- * Schickt NUR diese Spalten (Name darf auch als Vorname + Nachname getrennt sein) an die App: Personalnummer, Name, E-Mail, Standort, Rolle, Status, Telefon.
+ * Schickt NUR diese Spalten (Name darf auch als Vorname + Nachname getrennt sein) an die App: Personalnummer, Name, E-Mail, Standort, Rolle, Status, Telefon und vom Geburtsdatum nur Tag und Monat (ohne Jahr).
  * Gehälter, Adressen usw. bleiben im Sheet.
  */
 const CREW_URL = 'https://crew.yourshowdown.com/api/hr-sync';
 const HR_TOKEN = 'HIER_DEN_HR_TOKEN_EINFÜGEN';
 const BLATT = '';            // Name des Tabellenblatts, leer = erstes Blatt
 const SHEET_ID = '';         // nur nötig, wenn das Skript nicht über das Sheet geöffnet wurde: ID aus der Sheet-Adresse
-const SPALTEN = { 'Personalnummer': ['personalnummer', 'pnr.', 'pnr', 'pers.-nr', 'pers.-nr.', 'persnr', 'mitarbeiternummer', 'personal-nr.', 'nr'], 'Name': ['name', 'vollständiger name'], 'E-Mail': ['e-mail', 'email', 'mail', 'e-mail-adresse'], 'Standort': ['standort', 'filiale', 'ort'], 'Rolle': ['rolle', 'titel', 'position', 'funktion'], 'Status': ['status'], 'Telefon': ['telefon', 'handy', 'mobil', 'telefonnummer', 'phone'] };
+const SPALTEN = { 'Geburtstag': ['geburtsdatum', 'geburtstag', 'geb.', 'geb.-datum', 'geb.datum', 'geburt', 'birthday'], 'Personalnummer': ['personalnummer', 'pnr.', 'pnr', 'pers.-nr', 'pers.-nr.', 'persnr', 'mitarbeiternummer', 'personal-nr.', 'nr'], 'Name': ['name', 'vollständiger name'], 'E-Mail': ['e-mail', 'email', 'mail', 'e-mail-adresse'], 'Standort': ['standort', 'filiale', 'ort'], 'Rolle': ['rolle', 'titel', 'position', 'funktion'], 'Status': ['status'], 'Telefon': ['telefon', 'handy', 'mobil', 'telefonnummer', 'phone'] };
 
 function crewAbgleich() {
   const ss = SHEET_ID ? SpreadsheetApp.openById(SHEET_ID) : SpreadsheetApp.getActiveSpreadsheet(), sh = BLATT ? ss.getSheetByName(BLATT) : ss.getSheets()[0];
@@ -21,9 +21,11 @@ function crewAbgleich() {
   const iVor = finde(['vorname', 'first name']), iNach = finde(['nachname', 'name', 'last name', 'familienname']);
   const iAus = finde(['austrittsdatum', 'austritt', 'vertragsende']);
   const getrennt = idx['Name'] < 0 || (iVor >= 0 && iNach >= 0 && iVor !== iNach);
-  for (const [ziel, i] of Object.entries(idx)) if (i < 0 && ziel !== 'Status' && ziel !== 'Telefon' && !(ziel === 'Name' && getrennt && iVor >= 0)) throw new Error('Spalte fehlt im Sheet: ' + ziel + '. Gefunden: ' + kopf.join(', '));
+  for (const [ziel, i] of Object.entries(idx)) if (i < 0 && ziel !== 'Status' && ziel !== 'Telefon' && ziel !== 'Geburtstag' && !(ziel === 'Name' && getrennt && iVor >= 0)) throw new Error('Spalte fehlt im Sheet: ' + ziel + '. Gefunden: ' + kopf.join(', '));
   const rows = zeilen.filter(z => z[idx['Personalnummer']]).map(z => {
     const r = Object.fromEntries(Object.entries(idx).map(([k, i]) => [k, i < 0 ? (k === 'Status' ? 'aktiv' : '') : z[i]]));
+    // Vom Geburtsdatum nur Tag und Monat übertragen
+    const gb = String(r['Geburtstag'] || '').trim().match(/^(\d{1,2})\.(\d{1,2})\./) || String(r['Geburtstag'] || '').trim().match(/^\d{4}-(\d{2})-(\d{2})/); r['Geburtstag'] = gb ? (String(r['Geburtstag']).includes('-') ? `${gb[2]}.${gb[1]}.` : `${gb[1]}.${gb[2]}.`) : '';
     if (getrennt && iVor >= 0) r['Name'] = [z[iVor], iNach >= 0 ? z[iNach] : ''].join(' ').trim();
     // Austrittsdatum erreicht? Dann ausgetreten.
     const aus = iAus >= 0 ? String(z[iAus]).trim().match(/^(\d{1,2})\.(\d{1,2})\.(\d{2,4})$/) : null;
