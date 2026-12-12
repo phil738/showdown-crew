@@ -1,6 +1,7 @@
 /**
  * Showdown Crew – HR-Abgleich
  * Einfügen im HR-Google-Sheet unter Erweiterungen → Apps Script.
+ * Titel: Geschäftsführer (nur Philipp Dieckmann) = COO, „Standortleitung …“ = Standortleitung, sonst Game Master. Teamleads legt ihr in der App fest.
  * Schickt NUR diese Spalten (Name darf auch als Vorname + Nachname getrennt sein) an die App: Personalnummer, Name, E-Mail, Standort, Rolle, Status.
  * Gehälter, Adressen usw. bleiben im Sheet.
  */

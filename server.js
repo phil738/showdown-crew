@@ -544,7 +544,7 @@ app.post('/api/vorab/:id/neu', auth, leit, async (req, res) => { const p = q1("S
 app.post('/api/vorab/:id/beenden', auth, leit, (req, res) => { const p = q1('SELECT * FROM people WHERE id=? AND vorab=1', req.params.id); if (!p || !sieht(req.me, p)) return res.status(404).end(); run("UPDATE people SET status='ausgetreten',pin_hash=NULL,seen=? WHERE id=?", today(), p.id); run('DELETE FROM sessions WHERE pid=?', p.id); run('DELETE FROM push_subs WHERE pid=?', p.id); res.json({ ok: 1 }); });
 // Vorab-Profil wird zur echten Person, sobald die E-Mail mit Personalnummer auftaucht
 function uebernehmen(neuId, email) {
-  const v = email && q1("SELECT * FROM people WHERE lower(email)=lower(?) AND vorab=1 AND status!='ausgetreten'", email); if (!v || q1('SELECT 1 FROM people WHERE id=?', neuId)) return null;
+  const v = email && q1("SELECT * FROM people WHERE lower(email)=lower(?) AND (vorab=1 OR rolle='coo') AND status!='ausgetreten'", email); if (!v || q1('SELECT 1 FROM people WHERE id=?', neuId)) return null;
   db.exec('BEGIN');
   try {
     run('UPDATE people SET id=?,vorab=NULL WHERE id=?', neuId, v.id);
@@ -553,7 +553,7 @@ function uebernehmen(neuId, email) {
     db.exec('COMMIT');
   } catch (e) { db.exec('ROLLBACK'); throw e; }
   try { fs.renameSync(path.join(DATA, 'photos', v.id + '.jpg'), path.join(DATA, 'photos', neuId + '.jpg')); } catch {}
-  const p = q1('SELECT * FROM people WHERE id=?', neuId);
+  const p = q1('SELECT * FROM people WHERE id=?', neuId); if (v.rolle == 'coo') return p;
   notify(p, 'merge|' + neuId, 'Deine Personalnummer bei Showdown Crew', `Du bist jetzt fest im Team. Deine Personalnummer ist <b>${esc(neuId)}</b>. Deine bisherigen Kurse sind übernommen, und deine PIN bleibt gleich. Anmelden kannst du dich mit Personalnummer oder E-Mail.`, { url: '/' });
   return p;
 }
@@ -566,6 +566,13 @@ app.post('/api/personen', auth, coo, async (req, res) => {
   run("INSERT INTO people(id,name,email,ort,rolle,status,start) VALUES(?,?,?,?,?,'aktiv',?)", id, b.name.trim(), String(b.email || '').trim(), b.ort, b.rolle, today());
   await willkommen(q1('SELECT * FROM people WHERE id=?', id)); res.json({ ok: 1 });
 });
+app.post('/api/personen/:id/rolle', auth, leit, (req, res) => {
+  const p = q1("SELECT * FROM people WHERE id=? AND status!='ausgetreten'", req.params.id), r = req.body.rolle;
+  if (!p || !sieht(req.me, p) || !['gm', 'tl'].includes(p.rolle) || !['gm', 'tl'].includes(r) || !['coo', 'sl'].includes(req.me.rolle)) return res.status(403).json({ err: 'Das darfst du nicht ändern.' });
+  run('UPDATE people SET rolle=? WHERE id=?', r, p.id); run('DELETE FROM sessions WHERE pid=?', p.id);
+  notify(p, null, r == 'tl' ? 'Du bist jetzt Teamlead' : 'Deine Rolle wurde geändert', r == 'tl' ? 'Du kannst jetzt Praxisabnahmen machen und siehst deinen Standort. Bitte melde dich einmal neu an.' : 'Du bist jetzt wieder als Game Master eingetragen.', { mail: false });
+  res.json({ ok: 1 });
+});
 app.post('/api/personen/:id/pin', auth, leit, async (req, res) => { const p = q1('SELECT * FROM people WHERE id=?', req.params.id); if (!p || !sieht(req.me, p)) return res.status(404).end(); await willkommen(p, true); res.json({ ok: 1 }); });
 async function willkommen(p, neuePin) {
   const pin = newPin(); run('UPDATE people SET pin_hash=?,fails=0,locked_until=0 WHERE id=?', hash(pin), p.id);
@@ -575,22 +582,26 @@ async function willkommen(p, neuePin) {
 
 // HR-Abgleich aus dem Google Sheet (per Apps Script)
 // Bewusst streng: Volle Rechte (COO) nur bei exakt „COO“, sonst Standortleitung, Teamlead oder Game Master.
-const rolleVon = s => { s = String(s || '').toLowerCase().trim(); return /^(coo|chief operating officer)$/.test(s) ? 'coo' : /standortleit|store manager|location manager/.test(s) ? 'sl' : /team ?lead|teamleit|schichtleit|shift lead/.test(s) ? 'tl' : 'gm'; };
+const COO_NAME = (ENV.COO_NAME || 'Philipp Dieckmann').toLowerCase();
+// Titel aus dem HR-Sheet: Geschäftsführer → COO nur für Philipp Dieckmann, andere Geschäftsführer werden nicht übernommen.
+// „Standortleitung …“ → Standortleitung, „Gamemaster“ und alles andere → Game Master. Teamleads legt ihr in der App fest.
+const rolleVon = (s, name) => { s = String(s || '').toLowerCase().trim(); if (/gesch(ä|ae)ftsf|^coo$/.test(s)) return String(name || '').toLowerCase().trim() == COO_NAME ? 'coo' : 'skip'; return /standortleit/.test(s) ? 'sl' : 'gm'; };
 const statusVon = s => { s = String(s || '').toLowerCase(); return /aus|ende|inaktiv|gekünd/.test(s) ? 'ausgetreten' : /paus|eltern|krank|ruh/.test(s) ? 'pausiert' : 'aktiv'; };
 app.post('/api/hr-sync', async (req, res) => {
   if (!ENV.HR_TOKEN || req.get('x-token') !== ENV.HR_TOKEN) return res.status(403).json({ err: 'Falscher Schlüssel' });
   const rows = Array.isArray(req.body.rows) ? req.body.rows : [], bericht = { neu: 0, geaendert: 0, ausgetreten: 0, fehler: [] }, ids = new Set();
   const feld = (r, ...n) => { for (const k of Object.keys(r)) if (n.some(x => k.toLowerCase().replace(/[^a-zäöü]/g, '').includes(x))) return String(r[k] ?? '').trim(); return ''; };
   for (const r of rows) {
-    const id = feld(r, 'personalnummer', 'persnr', 'nummer'), name = feld(r, 'name'), email = feld(r, 'email', 'mail'), ortT = feld(r, 'standort', 'ort'), st = statusVon(feld(r, 'status')), rolle = rolleVon(feld(r, 'rolle', 'position', 'funktion'));
-    if (!id) continue; ids.add(id);
+    const id = feld(r, 'personalnummer', 'persnr', 'nummer'), name = feld(r, 'name'), email = feld(r, 'email', 'mail'), ortT = feld(r, 'standort', 'ort'), st = statusVon(feld(r, 'status')), rolle = rolleVon(feld(r, 'rolle', 'titel', 'position', 'funktion'), name);
+    if (!id) continue; ids.add(id); if (rolle == 'skip') continue;
     const ort = rolle == 'coo' ? 'alle' : ORTE.find(o => slug(o) == slug(ortT)); if (!ort) { bericht.fehler.push(`${id}: Standort „${ortT}“ unbekannt`); continue; }
     if (!email && st == 'aktiv') bericht.fehler.push(`${id}: E-Mail fehlt`);
     const alt = q1('SELECT * FROM people WHERE id=?', id);
+    const rolleNeu = alt => alt && alt.rolle == 'tl' && rolle == 'gm' ? 'tl' : rolle;
     if (!alt && st != 'ausgetreten' && uebernehmen(id, email)) { run('UPDATE people SET name=?,ort=?,rolle=?,status=? WHERE id=?', name, ort, rolle, st, id); bericht.uebernommen = (bericht.uebernommen || 0) + 1; continue; }
     if (!alt) { if (st == 'ausgetreten') continue; run('INSERT INTO people(id,name,email,ort,rolle,status,start) VALUES(?,?,?,?,?,?,?)', id, name, email, ort, rolle, st, today()); bericht.neu++; if (email && st == 'aktiv') await willkommen(q1('SELECT * FROM people WHERE id=?', id)); continue; }
-    if (alt.name != name || alt.email != email || alt.ort != ort || alt.rolle != rolle || alt.status != st) {
-      run('UPDATE people SET name=?,email=?,ort=?,rolle=?,status=? WHERE id=?', name, email, ort, rolle, st, id); bericht.geaendert++;
+    if (alt.name != name || alt.email != email || alt.ort != ort || alt.rolle != rolleNeu(alt) || alt.status != st) {
+      run('UPDATE people SET name=?,email=?,ort=?,rolle=?,status=? WHERE id=?', name, email, ort, rolleNeu(alt), st, id); bericht.geaendert++;
       if (st == 'ausgetreten' && alt.status != 'ausgetreten') { bericht.ausgetreten++; run('DELETE FROM sessions WHERE pid=?', id); run('DELETE FROM push_subs WHERE pid=?', id); try { fs.unlinkSync(path.join(DATA, 'photos', id + '.jpg')); } catch {} run('UPDATE people SET photo=NULL,photo_ok=NULL,pin_hash=NULL,seen=? WHERE id=?', today(), id); }
     }
   }
