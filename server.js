@@ -29,6 +29,7 @@ try { db.exec('ALTER TABLE people ADD COLUMN eingeladen INTEGER'); } catch {}
 try { db.exec('ALTER TABLE schichten ADD COLUMN name TEXT'); } catch {}
 try { db.exec('ALTER TABLE people ADD COLUMN telefon TEXT'); } catch {}
 try { db.exec('ALTER TABLE people ADD COLUMN fb_photo TEXT'); } catch {}
+try { db.exec('ALTER TABLE people ADD COLUMN prefs TEXT'); } catch {}
 db.exec('CREATE TABLE IF NOT EXISTS ki_fragen(id INTEGER PRIMARY KEY AUTOINCREMENT,pid TEXT,ort TEXT,frage TEXT,antwort TEXT,quellen TEXT,offen INTEGER,ts INTEGER)');
 try { db.exec('ALTER TABLE ki_fragen ADD COLUMN tok_ein INTEGER'); db.exec('ALTER TABLE ki_fragen ADD COLUMN tok_aus INTEGER'); db.exec('ALTER TABLE ki_fragen ADD COLUMN modell TEXT'); } catch {}
 db.exec('CREATE TABLE IF NOT EXISTS ki_wissen(id INTEGER PRIMARY KEY AUTOINCREMENT,frage TEXT,antwort TEXT,ort TEXT,von TEXT,ts INTEGER)');
@@ -121,6 +122,10 @@ webpush.setVapidDetails('mailto:' + (ENV.MAIL_FROM || ENV.SMTP_USER || 'crew@exa
 const mailHtml = (titel, text, knopf = 'Showdown Crew öffnen', link = BASE_URL) => `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#17353d"><div style="background:#17353d;color:#fff;padding:18px 22px;font-size:20px;font-weight:bold">Showdown Crew</div><div style="padding:22px;border:1px solid #d5dfe3"><h2 style="margin:0 0 12px">${esc(titel)}</h2><p style="font-size:16px;line-height:1.5">${text}</p><p><a href="${link}" style="display:inline-block;background:#ed6c06;color:#1c1204;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:bold">${knopf}</a></p></div><p style="font-size:13px;color:#51676e;padding:12px 22px">Diese E-Mail wurde automatisch verschickt. Bitte nicht antworten. Bei Fragen wende dich an deine Standortleitung.</p></div>`;
 // Testbetrieb: Solange die App nicht gestartet ist, gehen automatische Mails und Pushs nur an den COO.
 const live = () => !!getS('live', false);
+// Persönliche Einstellungen; Kurs-Pushs sind immer an, Kurs-Mails abschaltbar
+const PREF_STD = { schicht: true, vorlauf: 180, kanal: 'push', kursMail: true, ruhe: false };
+const prefs = p => ({ ...PREF_STD, ...J(p?.prefs ?? q1('SELECT prefs FROM people WHERE id=?', p?.id)?.prefs, {}) });
+const kursMail = p => prefs(p).kursMail !== false || !q1('SELECT 1 FROM push_subs WHERE pid=?', p.id);
 async function notify(p, key, betreff, text, { mail = true, push = true, url = '/', force = false } = {}) {
   if (key && q1('SELECT 1 FROM mail_log WHERE key=?', key)) return;
   if (!live() && !force && p.rolle != 'coo') { log('[Testbetrieb, nicht gesendet] an', p.name, '|', betreff); return; }
@@ -261,7 +266,7 @@ app.get('/api/state', auth, (req, res) => {
   const schicht = me.rolle == 'coo' || me.rolle == 'sl' ? { positionen: [...new Set(q('SELECT DISTINCT position FROM schichten WHERE start>=?', tagStart(-14)).map(r => r.position).filter(Boolean))], heute: q('SELECT count(*) n FROM schichten WHERE start>=? AND start<?', tagStart(0), tagStart(1)).n, letzte: getS('schicht_last', null), frueh_bis: FRUEH_BIS } : undefined;
   const meineSchichten = q('SELECT start,ende,position,ort FROM schichten WHERE pid=? AND ende>=? ORDER BY start LIMIT 40', me.id, Date.now());
   const dienst = RANG[me.rolle] < 1 ? [] : q('SELECT s.start,s.ende,s.position,s.ort,COALESCE(p.name,s.name) name,p.id pid,CASE WHEN length(p.telefon)>0 THEN p.telefon ELSE s.tel END telefon,p.photo,p.fb_photo FROM schichten s LEFT JOIN people p ON p.id=s.pid WHERE s.start>=? AND s.start<? ORDER BY s.start,name', tagStart(0), tagStart(2)).filter(x => orteSicht.includes(x.ort)).map(({ photo, fb_photo, ...x }) => ({ ...x, foto: x.pid ? fotoUrl({ id: x.pid, photo, fb_photo }) : null }));
-  const out = { ki: !!ENV.GEMINI_API_KEY, post, gesendet, schicht, meineSchichten, dienst, wiki, plaene, standorte, darf: me.rolle == 'coo' ? ['alle', ...ORTE] : me.rolle == 'sl' ? [me.ort] : [], T: M.T, me: P[me.id], orte: ORTE, kurse, P, werte, aend, phasen: M.phasen, vapid: vapid.publicKey, rolle: ROLLE };
+  const out = { pushAn: !!q1('SELECT 1 FROM push_subs WHERE pid=?', me.id), prefs: prefs(q1('SELECT id,prefs FROM people WHERE id=?', me.id)), ki: !!ENV.GEMINI_API_KEY, post, gesendet, schicht, meineSchichten, dienst, wiki, plaene, standorte, darf: me.rolle == 'coo' ? ['alle', ...ORTE] : me.rolle == 'sl' ? [me.ort] : [], T: M.T, me: P[me.id], orte: ORTE, kurse, P, werte, aend, phasen: M.phasen, vapid: vapid.publicKey, rolle: ROLLE };
   if (me.rolle == 'coo') {
     out.entwuerfe = q("SELECT id,titel,status,hinweis,version FROM courses WHERE status!='live' AND status!='archiv' ORDER BY id DESC");
     out.mails = q('SELECT an,betreff,tag,ok FROM mail_log ORDER BY rowid DESC LIMIT 60');
@@ -474,18 +479,30 @@ else if (process.argv[2] == 'ordiotest' && ENV.ORDIO_API_KEY && !ENV.ORDIO_AUTH_
 else if (process.argv[2] == 'ordiotest') ordioSync().then(r => { console.log(JSON.stringify(r, null, 1)); process.exit(0); }, e => { console.log('FEHLER:', e.message); process.exit(1); });
 
 // 3 Stunden vor der Schicht an offene Kurse erinnern
+const berlin = ts => { const t = new Date(ts), b = new Date(t.toLocaleString('en-US', { timeZone: 'Europe/Berlin' })); return t.getTime() - b.getTime(); };
+const vortag18 = ts => { const d = new Date(new Date(ts).toLocaleString('en-US', { timeZone: 'Europe/Berlin' })); d.setDate(d.getDate() - 1); d.setHours(18, 0, 0, 0); return d.getTime() + berlin(ts); };
+const uhrB = ts => new Date(ts).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin' });
+const tagB = ts => new Date(ts).toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'numeric', timeZone: 'Europe/Berlin' });
+const ruhig = ts => { const h = +new Date(ts).toLocaleString('de-DE', { hour: 'numeric', hour12: false, timeZone: 'Europe/Berlin' }); return h >= 22 || h < 8; };
 async function schichtErinnerung() {
   try {
-    const jetzt = Date.now(), M = model();
-    for (const sch of q('SELECT * FROM schichten WHERE start>? AND start<=?', jetzt + 2.5 * 3600e3, jetzt + 3 * 3600e3)) {
+    const jetzt = Date.now(), M = model(), fenster = 12 * 60e3;
+    for (const sch of q('SELECT * FROM schichten WHERE pid IS NOT NULL AND start>? AND start<=?', jetzt, jetzt + 30 * 3600e3)) {
       const p = M.leute.find(x => x.id == sch.pid); if (!p || p.status != 'aktiv' || p.rolle == 'coo') continue;
-      const offen = M.zug(p).filter(c => M.st(p, c) != 'ok'); if (!offen.length) continue;
-      const uhr = new Date(sch.start).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
-      await notify(p, 'schicht|' + sch.pid + '|' + sch.start, `Vor deiner Schicht um ${uhr}`, `Du hast noch ${offen.length == 1 ? 'einen offenen Kurs' : offen.length + ' offene Kurse'}: ${offen.slice(0, 3).map(c => esc(c.titel)).join(', ')}. Am besten erledigst du ${offen.length == 1 ? 'ihn' : 'sie'} vor Schichtbeginn.`, { mail: false, url: '/#kurs-' + offen[0].id });
+      const pr = prefs(q1('SELECT id,prefs FROM people WHERE id=?', p.id)), wo = `${sch.ort}${sch.position ? ', ' + sch.position : ''}`;
+      const offen = M.zug(p).filter(c => M.st(p, c) != 'ok'), kursT = offen.length ? ` Du hast noch ${offen.length == 1 ? 'einen offenen Kurs' : offen.length + ' offene Kurse'}: ${offen.slice(0, 3).map(c => esc(c.titel)).join(', ')}. Am besten erledigst du ${offen.length == 1 ? 'ihn' : 'sie'} vorher.` : '';
+      const zielS = pr.vorlauf == 'vortag' ? vortag18(sch.start) : sch.start - (+pr.vorlauf || 180) * 60e3, zielK = sch.start - 3 * 3600e3;
+      const faellig = t => t <= jetzt && t > jetzt - fenster && !(pr.ruhe && ruhig(jetzt) && pr.vorlauf != 'vortag');
+      const zusammen = pr.schicht && Math.abs(zielS - zielK) < fenster;
+      if (pr.schicht && faellig(zielS)) {
+        const k = pr.kanal || 'push', heute = new Date(sch.start).toDateString() == new Date(jetzt).toDateString();
+        await notify(p, 'sch|' + sch.pid + '|' + sch.start, `Schicht ${pr.vorlauf == 'vortag' ? 'morgen' : heute ? 'heute' : tagB(sch.start)} um ${uhrB(sch.start)}`, `${tagB(sch.start)}, ${uhrB(sch.start)}–${uhrB(sch.ende)} Uhr, ${esc(wo)}.${zusammen ? kursT : ''}`, { mail: k != 'push' || (zusammen && offen.length && kursMail(p)), push: k != 'mail' || (zusammen && offen.length > 0), url: '/#plaene' });
+      }
+      if (offen.length && !zusammen && faellig(zielK)) await notify(p, 'schicht|' + sch.pid + '|' + sch.start, `Vor deiner Schicht um ${uhrB(sch.start)}`, kursT.trim(), { mail: kursMail(p), url: '/#kurs-' + offen[0].id });
     }
   } catch (e) { log('Schichterinnerung', e.message); }
 }
-setInterval(schichtErinnerung, 10 * 60e3);
+setInterval(schichtErinnerung, 10 * 60e3); setTimeout(schichtErinnerung, 30e3);
 
 // ---------- Nachrichten an Teams ----------
 function empfaenger(me, z) {
@@ -517,6 +534,10 @@ app.get('/media/:f', auth, (req, res) => { const f = path.basename(req.params.f)
 
 // Push
 app.post('/api/push', auth, (req, res) => { const s = req.body; if (!s?.endpoint) return res.status(400).end(); run('INSERT OR REPLACE INTO push_subs VALUES(?,?,?)', s.endpoint, req.me.id, JSON.stringify(s)); res.json({ ok: 1 }); });
+app.put('/api/einstellungen', auth, (req, res) => {
+  const b = req.body || {}, n = { schicht: !!b.schicht, vorlauf: ['60', '120', '180', '360', 'vortag'].includes(String(b.vorlauf)) ? (b.vorlauf == 'vortag' ? 'vortag' : +b.vorlauf) : 180, kanal: ['push', 'mail', 'beide'].includes(b.kanal) ? b.kanal : 'push', kursMail: b.kursMail !== false, ruhe: !!b.ruhe };
+  run('UPDATE people SET prefs=? WHERE id=?', JSON.stringify(n), req.me.id); res.json({ ok: 1, prefs: n });
+});
 app.post('/api/push/test', auth, async (req, res) => { await notify(req.me, null, 'Push funktioniert', 'So erfährst du künftig von neuen Kursen.', { mail: false }); res.json({ ok: 1 }); });
 
 // ---------- Verwaltung (COO) ----------
@@ -568,7 +589,7 @@ app.put('/api/kurse/:id', auth, coo, (req, res) => {
   const M = model(), k = M.kurse.find(x => x.id == id);
   for (const p of M.leute.filter(p => p.rolle != 'coo' && M.zug(p).includes(k) && p.status == 'aktiv')) {
     const neu = !ersetzt || b.modus == 'alle';
-    if (neu) notify(p, `neu|${p.id}|${id}`, (ersetzt ? 'Aktualisiert: ' : 'Neuer Kurs für dich: ') + c.titel, `Bitte schau dir das Video an und mach das Quiz bis zum <b>${fd(M.due(p, k))}</b>.`, { url: '/#kurs-' + id });
+    if (neu) notify(p, `neu|${p.id}|${id}`, (ersetzt ? 'Aktualisiert: ' : 'Neuer Kurs für dich: ') + c.titel, `Bitte schau dir das Video an und mach das Quiz bis zum <b>${fd(M.due(p, k))}</b>.`, { mail: kursMail(p), url: '/#kurs-' + id });
   }
   res.json({ ok: 1 });
 });
@@ -784,8 +805,8 @@ async function stuendlich() {
     if (h >= 9 && h <= 19) for (const p of M.leute.filter(p => p.status == 'aktiv' && p.rolle != 'coo')) for (const c of M.zug(p)) {
       const s = M.st(p, c); if (s == 'ok') continue;
       const d = s == 'prax' || s == 'plate' ? M.pdue(p, c) : M.due(p, c), was = s == 'prax' || s == 'plate' ? 'Praxisabnahme' : 'Video und Quiz';
-      if (s == 'open' && T == d - 3) await notify(p, `rem|${p.id}|${c.id}|${d}`, 'Erinnerung: ' + c.titel, `Noch 3 Tage: ${was} bis <b>${fd(d)}</b>.`, { url: '/#kurs-' + c.id });
-      if (s == 'late' && T >= d + 1) await notify(p, `late|${p.id}|${c.id}|${d}`, 'Überfällig: ' + c.titel, `Die Frist für ${was} war am ${fd(d)}. Bitte hol es so schnell wie möglich nach.`, { url: '/#kurs-' + c.id });
+      if (s == 'open' && T == d - 3) await notify(p, `rem|${p.id}|${c.id}|${d}`, 'Erinnerung: ' + c.titel, `Noch 3 Tage: ${was} bis <b>${fd(d)}</b>.`, { mail: kursMail(p), url: '/#kurs-' + c.id });
+      if (s == 'late' && T >= d + 1) await notify(p, `late|${p.id}|${c.id}|${d}`, 'Überfällig: ' + c.titel, `Die Frist für ${was} war am ${fd(d)}. Bitte hol es so schnell wie möglich nach.`, { mail: kursMail(p), url: '/#kurs-' + c.id });
       if ((s == 'late' || s == 'plate') && T >= d + 3) for (const l of M.leute.filter(l => l.ort == p.ort && (l.rolle == 'sl' || l.rolle == 'tl') && l.status == 'aktiv' && l.id != p.id)) await notify(l, `esc|${l.id}|${p.id}|${c.id}|${d}`, `Seit 3 Tagen überfällig: ${p.name}`, `${esc(p.name)} hat „${esc(c.titel)}“ (${was}) seit dem ${fd(d)} nicht erledigt.`, { url: '/#person-' + p.id });
     }
     if (new Date().getDay() == 1 && h >= 8) {

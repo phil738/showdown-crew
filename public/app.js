@@ -1,6 +1,6 @@
 {
 // Passen Seitenvorlage und App-Logik nicht zusammen (alter Zwischenspeicher), höchstens einmal je Version neu laden. Die App startet in jedem Fall.
-const CREW_V = '15';
+const CREW_V = '16';
 try { if (document.querySelector('meta[name=crew-v]')?.content !== CREW_V && localStorage.getItem('crew-rl') !== CREW_V) { localStorage.setItem('crew-rl', CREW_V); setTimeout(() => location.reload(), 50); } } catch {}
 const $ = id => document.getElementById(id), app = $('app');
 const e = x => String(x ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -33,7 +33,7 @@ const NAV = { coo: [['home', 'Übersicht'], ['leute', 'Personen'], ['kurse', 'Ku
 const I = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const ICON = { lernen: I('<path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11v5c3 2.5 9 2.5 12 0v-5"/><path d="M22 9v6"/>'), wiki: I('<path d="M4 4h6a3 3 0 0 1 3 3v13a2 2 0 0 0-2-2H4z"/><path d="M20 4h-6a3 3 0 0 0-3 3v13a2 2 0 0 1 2-2h7z"/>'), plaene: I('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M7 14h4M7 17h7"/>'), standort: I('<path d="M12 22s7-6.2 7-12a7 7 0 0 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/>'), profil: I('<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>'), such: I('<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>'), ki: I('<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2 2.2.8-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>') };
 const TABS = [['lernen', 'Lernen'], ['wiki', 'Wiki'], ['plaene', 'Schichten'], ['standort', 'Standort'], ['profil', 'Profil']];
-const SEK = { wiki: 'wiki', wikia: 'wiki', wikie: 'wiki', plaene: 'plaene', plan: 'plaene', standort: 'standort', standorte: 'standort', profil: 'profil', post: 'profil', suche: '' };
+const SEK = { wiki: 'wiki', wikia: 'wiki', wikie: 'wiki', plaene: 'plaene', plan: 'plaene', standort: 'standort', standorte: 'standort', profil: 'profil', post: 'profil', einst: 'profil', suche: '' };
 const sek = () => SEK[V.s] ?? 'lernen';
 const go = (s, x = {}) => { clearInterval(poll); V = { s, ...x }; location.hash = ['kurs', 'person', 'wikia', 'plan'].includes(s) ? s + '-' + x.id : s; render(); scrollTo(0, 0); };
 const root = () => ({ kurs: rolle() == 'coo' ? 'kurse' : 'mein', person: rolle() == 'coo' ? 'leute' : 'home', edit: 'kurse', kd: 'kurse', abn1: rolle() == 'coo' ? 'home' : 'abn', quiz: 'mein' }[V.s] || V.s);
@@ -130,6 +130,7 @@ const SC = {
     if (V.crop) return `<div class="nar"><h1>Ausschnitt wählen</h1><p>Zieh das Foto zurecht und zoome mit dem Regler.</p><canvas id="cc" width="600" height="600" style="width:min(100%,320px);aspect-ratio:1;border-radius:50%;display:block;margin:16px auto;touch-action:none;cursor:grab;background:var(--bl)"></canvas><label for="cz">Zoom</label><input id="cz" type="range" min="1" max="4" step="0.01" value="${V.crop.z}" style="padding:0"><div class="row" style="margin-top:16px"><button class="btn go" data-a="cropOk">Übernehmen</button><button class="btn alt" data-a="cropAb">Abbrechen</button></div></div>`;
     const f = S.me.foto_eigen ? S.me.foto : null, fb = !f && S.me.foto;
     return `<div class="nar"><h1>${e(S.me.name)}</h1><p>${S.me.vorab ? 'Vorab-Onboarding' : S.rolle[S.me.rolle]}${S.me.ort != 'alle' ? ', ' + e(S.me.ort) : ''}${S.me.id && !S.me.vorab ? ', Nr. ' + e(S.me.id) : ''}</p>${S.me.vorab ? '' : `<h2>Profilfoto</h2>`}<div ${S.me.vorab ? 'hidden ' : ''}class="row" style="gap:20px;align-items:flex-start">${f || fb ? `<img class="av" src="${e(f || fb)}" alt="Dein Profilfoto">` : `<div class="av">${e(S.me.name[0])}</div>`}<div style="flex:1 1 220px"><p>${f ? 'Gäste sehen dein Foto in der Feedback-Bewertung.' : fb ? 'Dieses Foto kommt aus dem Feedback-Tool. Lädst du hier ein eigenes hoch, wird stattdessen das genutzt.' : 'Freiwillig. Gäste sehen es in der Feedback-Bewertung. Ohne Foto erscheint nur dein Vorname.'}</p><label class="ck"><input type="checkbox" id="fok"${f ? ' checked disabled' : ''}> Ich bin einverstanden, dass mein Foto in der Gäste-Bewertung angezeigt wird. Ich kann es jederzeit löschen.</label><label for="fup" class="btn go" style="display:inline-flex;align-items:center;margin-top:8px">${f ? 'Anderes Foto wählen' : 'Foto auswählen'}</label><input id="fup" type="file" accept="image/*" style="position:absolute;opacity:0;width:1px;height:1px">${f ? ' <button class="btn alt" data-a="fdel">Foto löschen</button>' : ''}</div></div>
+    <h2>Einstellungen</h2><button class="btn alt" data-a="go" data-x="einst">Erinnerungen und Benachrichtigungen</button>
     <h2>Nachrichten</h2><button class="btn alt" data-a="go" data-x="post">Alle Nachrichten${S.post.filter(n => !n.gelesen).length ? ` (${S.post.filter(n => !n.gelesen).length} neu)` : ''}</button><h2>Push-Nachrichten</h2>${!('Notification' in window) ? `<p>${iOS ? 'Leg die App zuerst auf den Home-Bildschirm und öffne sie dort.' : 'Dieser Browser kann keine Push-Nachrichten.'}</p>` : Notification.permission == 'granted' ? '<p><span class="tag ok">Eingeschaltet.</span></p><button class="btn alt" data-a="pushtest">Test-Nachricht senden</button>' : Notification.permission == 'denied' ? '<p>Du hast Push-Nachrichten blockiert. Du kannst sie in den Einstellungen deines Handys für diese App wieder erlauben.</p>' : '<button class="btn" data-a="push">Einschalten</button>'}
     ${standalone ? '' : installHilfe}<h2>Datenschutz</h2>${dsT}${S.update ? `<p class="s">Version ${e(S.update.version)}</p>` : ''}<button class="btn alt w" data-a="out" style="margin-top:20px">Abmelden</button></div>`;
   },
@@ -200,6 +201,17 @@ const SC = {
     ${ST_FELDER.map(([k, n]) => d[k] ? `<h2>${n}</h2><div class="doc">${md(d[k])}</div>` : '').join('')}${ST_FELDER.some(([k]) => d[k]) ? `<p class="s" style="margin-top:20px">Stand ${fd(d.upd)}</p>` : `<p class="s">${darfO(o) ? 'Noch keine Infos. Tipp auf „Bearbeiten“, um Adresse, Zeiten, Kontakte und mehr einzutragen.' : 'Deine Standortleitung trägt hier bald alles Wichtige ein.'}</p>`}</div>`;
   },
   standorte() { const o = V.ort, d = S.standorte[o] || {}; return `<div class="nar"><button class="back" data-a="go" data-x="standort">‹ Zurück</button><h1>Standort ${e(o)} bearbeiten</h1><form id="stf">${ST_FELDER.map(([k, n]) => `<label for="s_${k}">${n}</label><textarea id="s_${k}" rows="${k == 'sonstiges' ? 6 : 3}">${e(d[k])}</textarea>`).join('')}<p class="s">Zeile mit „- “ = Aufzählung, **fett**, Links mit https:// werden klickbar.</p><button class="btn go">Speichern</button></form></div>`; },
+  einst() {
+    const p = V.pr || (V.pr = { ...S.prefs }), push = !!S.pushAn, sel = (k, w) => p[k] == w ? ' checked' : '';
+    const opt = (k, w, n) => `<label class="ck"><input type="radio" name="${k}" data-pr="${k}" value="${w}"${sel(k, w)}> ${n}</label>`;
+    return `<div class="nar"><button class="back" data-a="tab" data-x="profil">‹ Profil</button><h1>Einstellungen</h1>
+    <h2>Erinnerung an deine Schichten</h2><label class="ck"><input type="checkbox" data-pr="schicht"${p.schicht ? ' checked' : ''}> Vor jeder Schicht erinnern</label>
+    <fieldset ${p.schicht ? '' : 'disabled '}style="border:0;padding:0;margin:0;${p.schicht ? '' : 'opacity:.45'}"><h3>Wann?</h3>${opt('vorlauf', 'vortag', 'Am Vortag um 18 Uhr')}${opt('vorlauf', '360', '6 Stunden vorher')}${opt('vorlauf', '180', '3 Stunden vorher')}${opt('vorlauf', '120', '2 Stunden vorher')}${opt('vorlauf', '60', '1 Stunde vorher')}
+    <h3>Wie?</h3>${opt('kanal', 'push', 'Push-Nachricht')}${opt('kanal', 'mail', 'E-Mail')}${opt('kanal', 'beide', 'Beides')}</fieldset>
+    <h2>Kurse</h2><div class="box"><b>Push-Nachrichten zu Kursen sind immer an.</b> Bei neuen Kursen, kurz vor Fristen und vor deiner Schicht, wenn noch etwas offen ist.</div><label class="ck"><input type="checkbox" data-pr="kursMail"${p.kursMail ? ' checked' : ''}> Zusätzlich per E-Mail an Kurse erinnern</label>${!p.kursMail && !push ? '<p class="s late">Push ist auf diesem Gerät noch nicht aktiv. Solange du keine Push-Nachrichten bekommst, schicken wir Kurs-Erinnerungen weiter per E-Mail.</p>' : ''}
+    <h2>Ruhezeit</h2><label class="ck"><input type="checkbox" data-pr="ruhe"${p.ruhe ? ' checked' : ''}> Zwischen 22 und 8 Uhr keine Schicht-Erinnerungen</label>
+    <div class="row" style="margin-top:20px"><button class="btn go" data-a="prSave">Speichern</button></div></div>`;
+  },
   kifragen() { const m = F.kio === false ? 'alle' : F.kio === 'erg' ? 'erg' : 'offen', alle = S.kifragen || [], l = m == 'offen' ? alle.filter(x => x.offen == 1) : alle, wis = S.kiwissen || [];
     const knopf = (k, n) => `<button class="btn ${m == k ? 'go' : 'alt'}" data-a="kio" data-x="${k}">${n}</button>`;
     const ortW = `<select id="kao" aria-label="Gilt für"><option value="alle">Gilt für alle Standorte</option>${S.orte.map(o => `<option>${e(o)}</option>`).join('')}</select>`;
@@ -290,6 +302,7 @@ const A = {
   edit: x => openEdit(+x),
   async kopie(x) { const j = await api(`/api/kurse/${x}/kopie`, {}); openEdit(j.id); },
   kiOffen() { F.kio = true; go('kifragen'); },
+  async prSave() { const r = await api('/api/einstellungen', V.pr, 'PUT'); S.prefs = r.prefs; V.pr = null; toast('Gespeichert.'); go('profil'); },
   kio(x) { F.kio = x == 'alle' ? false : x == 'erg' ? 'erg' : true; V.kia = V.kiw = 0; render(); },
   kiaAuf(x) { V.kia = +x || 0; render(); if (x) setTimeout(() => $('kat')?.focus(), 50); },
   async kiaSave(x) { await api('/api/ki-fragen/' + x + '/antwort', { antwort: $('kat').value, ort: $('kao').value }); V.kia = 0; await load(); render(); toast('Gespeichert. Die KI nutzt die Antwort ab sofort.'); },
@@ -320,6 +333,7 @@ const A = {
 };
 app.addEventListener('click', ev => { const b = ev.target.closest('[data-a]'); if (b && !b.disabled) { if (!['archiv', 'del', 'vorabEnde', 'wdel', 'pdel', 'start', 'kiwDel'].includes(b.dataset.a)) V.sicher = 0; Promise.resolve(A[b.dataset.a]?.(b.dataset.x, b.dataset.y)).catch(fail); } const p = ev.target.closest('[data-pub]'); if (p) V.pub = p.dataset.pub == '1'; });
 app.addEventListener('keydown', ev => { if (ev.key == 'Enter' && ev.target.matches('tr[data-a]')) ev.target.click(); });
+app.addEventListener('change', ev => { const k = ev.target.dataset?.pr; if (!k || !V.pr) return; V.pr[k] = ev.target.type == 'checkbox' ? ev.target.checked : ev.target.value; if (k == 'schicht' || k == 'kursMail') render(); });
 app.addEventListener('input', ev => { const i = ev.target.id; if (i == 'cz' && V.crop) { V.crop.z = +ev.target.value; zeichneCrop(); return; } if (ev.target.closest('#nsf') && (i == 'ns_t' || i == 'ns_x')) { V.nt = $('ns_t').value; V.nx = $('ns_x').value; } if (i == 'sq') { F.s = ev.target.value; $('sr').innerHTML = suchR(); } if (i == 'gq') { F.g = ev.target.value; $('gr').innerHTML = sucheR(); } if (i == 'wq') { F.w = ev.target.value; const t = document.createElement('div'); t.innerHTML = SC.wiki(); $('wl').innerHTML = t.querySelector('#wl').innerHTML; } if (i == 'fq') { F.q = ev.target.value; const t = document.createElement('div'); t.innerHTML = SC.leute(); $('pl').innerHTML = t.querySelector('#pl').innerHTML; } });
 app.addEventListener('change', ev => {
   const x = ev.target; if (x.closest?.('#nsf')) vorschau(); if (x.id == 'po') { F.po = x.value; render(); } if (x.id == 'so') { F.so = x.value; render(); } if (x.id == 'fo') { F.ort = x.value; render(); } if (x.id == 'fs') { F.st = x.value; render(); }
