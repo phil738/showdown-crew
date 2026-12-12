@@ -83,3 +83,17 @@ Test: `cd /opt/crew && sudo -u crew node server.js feedbackfotos` (mit den Varia
 
 Das Funkel-Symbol oben öffnet „Frag die Crew-KI“. Sie antwortet nur aus Kursen, Wiki, Standortinfos und Preisen, die die Person sehen darf.
 Der COO sieht unter „KI-Fragen“, was gefragt wurde und wo die App keine Antwort hatte.
+
+## Stand 12.12.2026: neue Funktionen kurz
+
+- **Onboarding:** Phase „Vor dem Start“ (für Eingeladene, Frist ab Einladung) und Onboarding Phase 1–3 mit eigener Dauer. Willkommensnachricht unter „Onboarding“ bearbeitbar.
+- **Fristen für Neuerungen:** immer Dienstag 23:59 Uhr, frühestens 7 Tage nach Veröffentlichung.
+- **Erinnerungen:** 24 Stunden vor Schichtbeginn bei offenen Kursen; Überfällig-Meldungen gebündelt (eine Nachricht pro Person). Dienstplan-Sperre: Warnung Mo 10 Uhr und Di 17 Uhr, Liste an die Leitung Mi 8 Uhr (Einstellung beim COO unter Profil → Erinnerungen).
+- **Persönliche Einstellungen** im Profil: Schicht-Erinnerung, Zeitpunkt, Kanal, Ruhezeit, Kurs-Mails.
+- **Geburtstagsgruß** um 9 Uhr; das HR-Skript überträgt nur Tag und Monat (Spalte „Geburtsdatum“ oder „Geburtstag“).
+- **Schichten:** Startseite mit „Heute“; Game Master sehen Kollegen von heute am eigenen Standort (ohne Büro) mit Anruf/WhatsApp. Offene Schichten und Schichttausch über Ordio (Ersatz suchen, Übernehmen). Der Ordio-Schlüssel braucht dafür Schreibrechte (plan_edit).
+- **Kurse:** Kategorie (Spiel, Prozess, Game-Show-Standard), Bearbeiten als neue Version oder nur speichern, mehrere Videos auf einmal, Fortschrittsbalken, Video drehen/zuschneiden, Kurse löschen.
+- **Crew-KI:** Knopf „KI“ oben; offene Fragen beantwortet der COO unter „KI-Fragen“, CSV-Export.
+- **Sicherung:** COO-Menü „Sicherung“ (ZIP mit Inhalten, optional Videos).
+
+Optionale Einträge in `/etc/crew.env`: `GEMINI_KI_MODEL`, `GEMINI_FALLBACK`, `FEEDBACK_FOTOS_URL`, `ORDIO_APP_URL`, `AUTO_UPDATE=1`.
