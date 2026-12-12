@@ -1,6 +1,6 @@
 {
 // Passen Seitenvorlage und App-Logik nicht zusammen (alter Zwischenspeicher), höchstens einmal je Version neu laden. Die App startet in jedem Fall.
-const CREW_V = '21';
+const CREW_V = '22';
 try { if (document.querySelector('meta[name=crew-v]')?.content !== CREW_V && localStorage.getItem('crew-rl') !== CREW_V) { localStorage.setItem('crew-rl', CREW_V); setTimeout(() => location.reload(), 50); } } catch {}
 const $ = id => document.getElementById(id), app = $('app');
 const e = x => String(x ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -96,7 +96,7 @@ const SC = {
   kurse() {
     const b = f => S.kurse.filter(f).sort((a, c) => a.phase - c.phase || c.tag - a.tag).map(c => { const x = leute().filter(p => p.k[c.id] && !p.paus); return `<button class="item" data-a="kd" data-x="${c.id}"><div><b>${e(c.titel)}</b><small>${c.art == 'training' ? 'Training' : 'Info'}, Version ${c.version}${c.phase ? ', ' + e(S.phasen[c.phase - 1]?.n) : ', seit ' + fd(c.tag)}</small></div><span class="tag">${x.filter(p => p.k[c.id].st == 'ok').length} von ${x.length}</span></button>`; }).join('');
     const ent = S.entwuerfe || [];
-    return `<div class="row sp"><h1>Kurse</h1><button class="btn go" data-a="neu">Neuer Kurs</button></div>${ent.length ? `<h2>In Arbeit</h2>${ent.map(c => `<button class="item" data-a="edit" data-x="${c.id}"><div><b>${e(c.titel || 'Ohne Titel')}</b><small>${e(c.hinweis || '')}</small></div><span class="tag ${c.status == 'fehler' ? 'late' : c.status == 'pruefen' ? 'open' : 's'}">${{ entwurf: 'Entwurf', hochgeladen: 'Wartet', verarbeitung: 'Wird verarbeitet', pruefen: 'Bitte prüfen', fehler: 'Fehler' }[c.status]}</span></button>`).join('')}` : ''}<h2>Neuerungen</h2>${b(c => !c.phase) || '<p>Noch keine.</p>'}<h2>Onboarding</h2>${b(c => c.phase) || '<p>Noch keine.</p>'}`;
+    return `<div class="row sp"><h1>Kurse</h1><div class="row" style="gap:8px"><label for="mvu" class="btn alt" style="display:inline-flex;align-items:center">Mehrere Videos hochladen</label><input id="mvu" type="file" accept="video/*" multiple style="position:absolute;opacity:0;width:1px;height:1px"><button class="btn go" data-a="neu">Neuer Kurs</button></div></div>${ent.length ? `<h2>In Arbeit</h2>${ent.map(c => `<button class="item" data-a="edit" data-x="${c.id}"><div style="flex:1"><b>${e(c.titel || 'Ohne Titel')}</b>${stufen(c) || `<small>${e(c.hinweis || '')}</small>`}</div><span class="tag ${c.status == 'fehler' ? 'late' : c.status == 'pruefen' ? 'open' : 's'}">${{ entwurf: 'Entwurf', hochgeladen: 'Wartet', verarbeitung: 'Wird verarbeitet', pruefen: 'Bitte prüfen', fehler: 'Fehler' }[c.status]}</span></button>`).join('')}` : ''}<h2>Neuerungen</h2>${b(c => !c.phase) || '<p>Noch keine.</p>'}<h2>Onboarding</h2>${b(c => c.phase) || '<p>Noch keine.</p>'}`;
   },
   kd() {
     const c = K(V.id); if (!c) return '<p>Nicht gefunden.</p>'; const x = leute().filter(p => p.k[c.id] && p.k[c.id].st != 'ok'), f = S.falsch?.[c.id];
@@ -229,8 +229,8 @@ const SC = {
   edit() {
     const d = ED; if (!d) return '<p>Lädt …</p>';
     const ta = (k, n, r = 3) => `<label for="n_${k}">${n}</label><textarea id="n_${k}" data-t="${k}" rows="${r}">${e(d.t[k])}</textarea>`, busy = ['hochgeladen', 'verarbeitung'].includes(d.status);
-    return `<div class="nar"><button class="back" data-a="go" data-x="kurse">‹ Kurse</button><h1>${d.ersetzt ? 'Neue Version' : d.titel ? e(d.titel) : 'Neuer Kurs'}</h1>${d.hinweis ? `<div class="box ${d.status == 'fehler' ? 'o' : ''}">${busy ? '<b>Läuft gerade.</b> ' : ''}${e(d.hinweis)}${busy ? '<p class="s">Du kannst die Seite schließen. Du bekommst eine Push-Nachricht, sobald alles fertig ist.</p>' : ''}</div>` : ''}
-    <h2>1. Video</h2>${d.vbearb == 'läuft' ? '<div class="box"><b>Video wird gedreht bzw. zugeschnitten …</b> Das dauert etwa so lange wie das Video selbst. Du kannst weiterarbeiten.</div>' : d.vbearb == 'fehler' ? '<div class="box o">Das Bearbeiten des Videos hat nicht geklappt. Bitte noch einmal versuchen.</div>' : ''}${d.video && !busy && V.vb ? vbPanel() : ''}${d.video && !busy ? `<video id="edvid"${V.vb ? ' style="display:none"' : ''} controls playsinline preload="metadata" src="${e(d.video)}" style="width:100%;max-height:50vh;background:#000;border-radius:12px">${d.vtt ? `<track default kind="subtitles" srclang="de" src="${e(d.vtt)}">` : ''}</video>` : ''}${d.video && !busy && !V.vb && d.vbearb != 'läuft' ? '<button class="btn alt" data-a="vbAuf" style="margin:10px 8px 0 0">Drehen und zuschneiden</button>' : ''}<label for="nv" class="btn ${d.video ? 'alt' : 'go'}" style="display:inline-flex;align-items:center;margin-top:10px">${d.video ? 'Anderes Video hochladen' : 'Video auswählen'}</label><input id="nv" type="file" accept="video/*" style="position:absolute;opacity:0;width:1px;height:1px"${busy ? ' disabled' : ''}><div id="upl" class="s" style="margin-top:8px">Untertitel, Anleitung, Quiz und Praxispunkte entstehen danach automatisch.</div>
+    return `<div class="nar"><button class="back" data-a="go" data-x="kurse">‹ Kurse</button><h1>${d.ersetzt ? 'Neue Version' : d.titel ? e(d.titel) : 'Neuer Kurs'}</h1>${stufen(d) ? `<div class="box">${stufen(d)}${/überlastet/.test(d.hinweis || '') ? `<p class="s" style="margin:8px 0 0">${e(d.hinweis)}</p>` : ''}${UPL[d.id] && !UPL[d.id].fertig ? '' : '<p class="s" style="margin:8px 0 0">Du kannst die Seite schließen. Du bekommst eine Push-Nachricht, sobald alles fertig ist.</p>'}</div>` : d.hinweis && !busy ? `<div class="box ${d.status == 'fehler' ? 'o' : ''}">${e(d.hinweis)}</div>` : ''}
+    <h2>1. Video</h2>${d.vbearb == 'läuft' ? '<div class="box"><b>Video wird gedreht bzw. zugeschnitten …</b> Das dauert etwa so lange wie das Video selbst. Du kannst weiterarbeiten.</div>' : d.vbearb == 'fehler' ? '<div class="box o">Das Bearbeiten des Videos hat nicht geklappt. Bitte noch einmal versuchen.</div>' : ''}${d.video && !busy && V.vb ? vbPanel() : ''}${d.video && !busy ? `<video id="edvid"${V.vb ? ' style="display:none"' : ''} controls playsinline preload="metadata" src="${e(d.video)}" style="width:100%;max-height:50vh;background:#000;border-radius:12px">${d.vtt ? `<track default kind="subtitles" srclang="de" src="${e(d.vtt)}">` : ''}</video>` : ''}${d.video && !busy && !V.vb && d.vbearb != 'läuft' ? '<button class="btn alt" data-a="vbAuf" style="margin:10px 8px 0 0">Drehen und zuschneiden</button>' : ''}<label for="nv" class="btn ${d.video ? 'alt' : 'go'}" style="display:inline-flex;align-items:center;margin-top:10px">${d.video ? 'Anderes Video hochladen' : 'Video auswählen'}</label><input id="nv" type="file" accept="video/*" style="position:absolute;opacity:0;width:1px;height:1px"${busy || (UPL[d.id] && !UPL[d.id].fertig && !UPL[d.id].fehler) ? ' disabled' : ''}><div id="upl" class="s" style="margin-top:8px">Untertitel, Anleitung, Quiz und Praxispunkte entstehen danach automatisch.</div>
     ${d.transkript && !busy ? `<button class="btn alt" data-a="kivid" style="margin-top:10px">Aus dem Video neu erstellen</button>` : ''}<details style="margin-top:14px"><summary style="cursor:pointer;font-weight:600;min-height:44px">Ohne Video: Anleitung als Text eingeben</summary><label for="nroh">Einfach losschreiben oder über das Mikrofon der Tastatur einsprechen</label><textarea id="nroh" rows="6"></textarea><button class="btn" data-a="ki" style="margin-top:10px">Anleitung und 5 Fragen erstellen</button></details>
     <form id="nf"><h2>2. Prüfen</h2>${busy ? '<p class="s">Die Felder füllen sich, sobald das Video verarbeitet ist.</p>' : ''}<label for="nt">Titel</label><input id="nt" value="${e(d.titel)}">${ta('worum', 'Worum geht es?', 2)}${ta('neu', 'Was ist neu?', 2)}${ta('vorb', 'Vorbereitung, ein Punkt pro Zeile', 2)}${ta('ablauf', 'Ablauf, ein Schritt pro Zeile', 5)}${ta('fehler', 'Typische Fehler, einer pro Zeile', 3)}${ta('stoer', 'Was tun bei Störungen?', 2)}
     <p class="s">Preise schreibst du als Kürzel, damit sie sich später überall mit ändern: ${S.werte.map(w => `${e(w.name)} = {{${e(w.id)}}}`).join(', ')}</p>
@@ -261,6 +261,7 @@ function zeichneCrop() {
   g.clearRect(0, 0, W, W); g.drawImage(v.im, v.x, v.y, w, h);
 }
 function after() {
+  if (V.s == 'kurse' && ((S.entwuerfe || []).some(c => ['hochgeladen', 'verarbeitung'].includes(c.status)) || Object.values(UPL).some(u => !u.fertig && !u.fehler))) { clearInterval(poll); poll = setInterval(async () => { if (V.s != 'kurse') return clearInterval(poll); const alt = JSON.stringify((S.entwuerfe || []).map(c => [c.status, c.fortschritt, c.platz])); await load(); const neu = (S.entwuerfe || []); if (JSON.stringify(neu.map(c => [c.status, c.fortschritt, c.platz])) != alt) { if (neu.some(c => !['hochgeladen', 'verarbeitung'].includes(c.status) !== true)) {} render(); } }, 3000); }
   if (V.vb && $('vbc')) vbInit();
   if (V.crop && $('cc')) { const c = $('cc'), v = V.crop, W = c.width; if (v.x === 0 && v.y === 0 && !v.init) { v.init = 1; v.x = null; v.y = null; } zeichneCrop(); let d = null;
     c.onpointerdown = ev => { c.setPointerCapture(ev.pointerId); d = { x: ev.clientX, y: ev.clientY, vx: v.x, vy: v.y }; };
@@ -268,7 +269,7 @@ function after() {
     c.onpointerup = c.onpointercancel = () => d = null; }
   if (V.s == 'senden') vorschau();
   const v = $('vid'); if (v && V.s == 'kurs') { let z = false; v.addEventListener('timeupdate', () => { if (!z && v.duration && v.currentTime > .9 * v.duration) { z = true; api(`/api/kurs/${V.id}/gesehen`, {}).then(async () => { await load(); const b = $('qb'); if (b) b.innerHTML = qb(K(V.id)); }).catch(() => {}); } }); }
-  if (V.s == 'edit' && ED && (['hochgeladen', 'verarbeitung'].includes(ED.status) || ED.vbearb == 'läuft')) { clearInterval(poll); poll = setInterval(async () => { const d = await api('/api/kurse/' + ED.id).catch(() => null); if (d && (d.status != ED.status || d.hinweis != ED.hinweis || d.vbearb != ED.vbearb)) { lies(); ED = { ...d, t: ED.t, titel: ED.titel, fragen: ED.fragen, praxis: ED.praxis }; if (ED.vbearb != 'läuft') ED = d; render(); } }, 5000); }
+  if (V.s == 'edit' && ED && (['hochgeladen', 'verarbeitung'].includes(ED.status) || ED.vbearb == 'läuft')) { clearInterval(poll); poll = setInterval(async () => { if (UPL[ED?.id] && !UPL[ED.id].fertig) return; const d = await api('/api/kurse/' + ED.id).catch(() => null); if (d && d.fortschritt != ED.fortschritt && d.status == ED.status && d.vbearb == ED.vbearb) { ED.fortschritt = d.fortschritt; ED.platz = d.platz; uplZeige(ED.id); } if (d && (d.status != ED.status || d.hinweis != ED.hinweis || d.vbearb != ED.vbearb)) { lies(); ED = { ...d, t: ED.t, titel: ED.titel, fragen: ED.fragen, praxis: ED.praxis }; if (ED.vbearb != 'läuft') ED = d; render(); } }, 2500); }
 }
 function lies() { const d = ED; d.titel = $('nt').value.trim(); document.querySelectorAll('[data-t]').forEach(x => d.t[x.dataset.t] = x.value); document.querySelectorAll('[data-f]').forEach(x => { const q = d.fragen[x.dataset.f]; if (x.dataset.j) q.a[x.dataset.j] = x.value.trim(); else q.f = x.value.trim(); }); d.art = $('na').value; d.praxis = li($('npx').value); d.orte = [...document.querySelectorAll('[data-o]:checked')].map(x => x.dataset.o); d.phase = +$('nph').value; d.frist = +$('nfr').value || 7; d.pfrist = +$('npf').value || 21; }
 function vbPanel() { const v = V.vb; return `<div class="box" style="margin:8px 0"><b>Drehen und zuschneiden</b><p class="s" style="margin:4px 0 8px">Zieh im Bild einen Rahmen auf oder verschiebe ihn. Die Ecken ändern die Größe.</p><canvas id="vbc" style="width:100%;max-height:60vh;display:block;background:#000;border-radius:10px;touch-action:none;cursor:crosshair"></canvas>
@@ -302,6 +303,36 @@ function vbInit() {
     vbZeichne(); };
   c.onpointerup = c.onpointercancel = () => d = null;
 }
+// ---------- Upload und Fortschritt ----------
+const UPL = {}, UPLQ = [];
+const STUFEN = [['upload', 'Hochladen'], ['umwandeln', 'Video umwandeln'], ['untertitel', 'Untertitel'], ['anleitung', 'Anleitung und Quiz']];
+function stufen(c) {
+  const u = UPL[c.id], f = (() => { try { return JSON.parse(c.fortschritt || 'null'); } catch { return null; } })(), busyS = ['hochgeladen', 'verarbeitung'].includes(c.status);
+  let i = -1, p = null, txt = '';
+  if (u && !u.fertig) { i = 0; p = u.fehler ? 0 : u.pct; txt = u.fehler ? u.fehler : u.warte ? 'Wartet auf den Upload der anderen Videos …' : `${u.pct} % von ${u.mb} MB hochgeladen. Bitte die App offen lassen.`; }
+  else if (f?.schritt == 'warten' || (busyS && !f)) { i = 1; p = 0; txt = c.platz > 1 ? `Hochgeladen. Wartet, ${c.platz - 1} ${c.platz == 2 ? 'Video ist' : 'Videos sind'} vorher dran.` : 'Hochgeladen. Startet gleich …'; }
+  else if (f?.schritt == 'umwandeln') { i = 1; p = f.p || 0; txt = `Video wird für Handys umgewandelt: ${p} %`; }
+  else if (f?.schritt == 'untertitel') { i = 2; txt = 'Die KI schreibt die Untertitel …'; }
+  else if (f?.schritt == 'anleitung') { i = 3; txt = 'Die KI erstellt Anleitung, Quiz und Praxispunkte …'; }
+  if (i < 0) return '';
+  return `<div class="stufen" data-id="${c.id}"><div class="stb">${STUFEN.map((s, k) => `<span class="${k < i ? 'ok' : k == i ? (p == null ? 'an lauf' : 'an') : ''}"><i style="width:${k < i ? 100 : k == i && p != null ? p : k == i ? 100 : 0}%"></i></span>`).join('')}</div><div class="stl">${STUFEN.map((s, k) => `<small class="${k < i ? 'ok' : k == i ? 'an' : ''}">${k < i ? '✓ ' : ''}${s[1]}</small>`).join('')}</div><p class="s" style="margin:6px 0 0">${u?.fehler ? `<span class="late">${e(txt)}</span>` : e(txt)}</p></div>`;
+}
+function uplZeige(id) { for (const el of document.querySelectorAll(`.stufen[data-id="${id}"]`)) { const c = (ED && ED.id == id ? ED : (S.entwuerfe || []).find(x => x.id == id)) || { id }; const t = document.createElement('div'); t.innerHTML = stufen(c); el.replaceWith(t.firstChild || document.createTextNode('')); } }
+function uplNeu(id, file) { UPL[id] = { pct: 0, mb: Math.max(1, Math.round(file.size / 1e6)), warte: true, file }; UPLQ.push(id); uplWeiter(); }
+function uplWeiter() {
+  if (UPLQ.some(id => UPL[id] && !UPL[id].warte && !UPL[id].fertig && !UPL[id].fehler)) return; const id = UPLQ.shift(); if (id == null) return; const u = UPL[id]; u.warte = false; uplZeige(id);
+  const x = new XMLHttpRequest(), fd = new FormData(); fd.append('video', u.file);
+  x.upload.onprogress = ev => { if (ev.lengthComputable) { const n = Math.min(99, Math.round(100 * ev.loaded / ev.total)); if (n != u.pct) { u.pct = n; uplZeige(id); } } };
+  x.onload = async () => { if (x.status == 200) { u.fertig = true; delete u.file; await load(); if (ED && ED.id == id) ED = await api('/api/kurse/' + id); render(); } else { u.fehler = (JSON.parse(x.responseText || '{}').err) || 'Das Hochladen hat nicht geklappt.'; uplZeige(id); } uplWeiter(); };
+  x.onerror = () => { u.fehler = 'Verbindung unterbrochen. Bitte das Video erneut hochladen.'; uplZeige(id); uplWeiter(); };
+  x.open('POST', `/api/kurse/${id}/video`); x.send(fd);
+}
+window.addEventListener('beforeunload', ev => { if (Object.values(UPL).some(u => !u.fertig && !u.fehler)) { ev.preventDefault(); ev.returnValue = ''; } });
+async function mehrereHoch(files) {
+  const l = [...files].filter(f => /^video\//.test(f.type) || /\.(mp4|mov|m4v|webm)$/i.test(f.name)); if (!l.length) { toast('Bitte Videodateien auswählen.'); return; }
+  for (const f of l) { const j = await api('/api/kurse/neu', { titel: f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() }); uplNeu(j.id, f); }
+  await load(); render(); toast(`${l.length} ${l.length == 1 ? 'Video wird' : 'Videos werden'} hochgeladen. Jedes wird ein eigener Kurs.`);
+}
 async function openEdit(id) { ED = null; go('edit', { id }); ED = await api('/api/kurse/' + id); render(); }
 async function pushOn() {
   try { const reg = await navigator.serviceWorker.ready; if (await Notification.requestPermission() != 'granted') { render(); return; }
@@ -309,13 +340,7 @@ async function pushOn() {
     const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }); await api('/api/push', sub.toJSON()); toast('Push-Nachrichten sind an.'); render();
   } catch (x) { toast('Push konnte nicht eingeschaltet werden.'); }
 }
-function upload(file) {
-  const x = new XMLHttpRequest(), fdata = new FormData(); fdata.append('video', file);
-  x.upload.onprogress = ev => { if (ev.lengthComputable) $('upl').textContent = `Wird hochgeladen: ${Math.round(100 * ev.loaded / ev.total)} % von ${Math.round(ev.total / 1e6)} MB. Bitte die Seite offen lassen.`; };
-  x.onload = async () => { if (x.status == 200) { toast('Hochgeladen. Die Verarbeitung läuft.'); ED = await api('/api/kurse/' + ED.id); render(); } else $('upl').textContent = (JSON.parse(x.responseText || '{}').err) || 'Das Hochladen hat nicht geklappt.'; };
-  x.onerror = () => $('upl').textContent = 'Verbindung abgebrochen. Bitte erneut versuchen.';
-  x.open('POST', `/api/kurse/${ED.id}/video`); x.send(fdata);
-}
+function upload(file) { uplNeu(ED.id, file); render(); }
 const A = {
   async go(x) { await load(); go(x); }, kurs: x => go('kurs', { id: +x }), kd: x => go('kd', { id: +x }), person: x => go('person', { id: x, von: ['plaene', 'kd', 'home', 'leute'].includes(V.s) ? V.s : null, vonId: V.id }), ort(x) { F = { ort: x }; go('leute'); }, abn1: (x, y) => go('abn1', { id: x, c: +y }),
   async ds() { await api('/api/ds', {}); await load(); render(); },
@@ -383,6 +408,7 @@ app.addEventListener('change', ev => { const k = ev.target.dataset?.pr; if (!k |
 app.addEventListener('input', ev => { const i = ev.target.id; if (i == 'cz' && V.crop) { V.crop.z = +ev.target.value; zeichneCrop(); return; } if (ev.target.closest('#nsf') && (i == 'ns_t' || i == 'ns_x')) { V.nt = $('ns_t').value; V.nx = $('ns_x').value; } if (i == 'sq') { F.s = ev.target.value; $('sr').innerHTML = suchR(); } if (i == 'gq') { F.g = ev.target.value; $('gr').innerHTML = sucheR(); } if (i == 'wq') { F.w = ev.target.value; const t = document.createElement('div'); t.innerHTML = SC.wiki(); $('wl').innerHTML = t.querySelector('#wl').innerHTML; } if (i == 'fq') { F.q = ev.target.value; const t = document.createElement('div'); t.innerHTML = SC.leute(); $('pl').innerHTML = t.querySelector('#pl').innerHTML; } });
 app.addEventListener('change', ev => {
   const x = ev.target; if (x.closest?.('#nsf')) vorschau(); if (x.id == 'po') { F.po = x.value; render(); } if (x.id == 'so') { F.so = x.value; render(); } if (x.id == 'fo') { F.ort = x.value; render(); } if (x.id == 'fs') { F.st = x.value; render(); }
+  if (x.id == 'mvu' && x.files.length) { mehrereHoch(x.files).catch(fail); x.value = ''; }
   if (x.id == 'nv' && x.files[0]) { lies(); api('/api/kurse/' + ED.id, ED, 'PUT').then(() => upload(x.files[0])).catch(fail); }
   if (x.id == 'fup' && x.files[0]) { if (!$('fok').checked) { toast('Bitte zuerst das Einverständnis ankreuzen.'); x.value = ''; return; } const im = new Image(); im.onload = () => { V.crop = { im, z: 1, x: 0, y: 0 }; render(); scrollTo(0, 0); }; im.onerror = () => toast('Dieses Bild kann nicht gelesen werden. Bitte ein JPG oder PNG wählen.'); im.src = URL.createObjectURL(x.files[0]); }
   if (x.id == 'cz' && V.crop) { V.crop.z = +x.value; zeichneCrop(); }
