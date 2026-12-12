@@ -25,6 +25,8 @@ CREATE TABLE IF NOT EXISTS mail_log(key TEXT PRIMARY KEY,an TEXT,betreff TEXT,ta
 CREATE TABLE IF NOT EXISTS push_subs(endpoint TEXT PRIMARY KEY,pid TEXT,sub TEXT);
 CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY,v TEXT);`);
 try { db.exec('ALTER TABLE people ADD COLUMN vorab INTEGER'); } catch {}
+try { db.exec('ALTER TABLE people ADD COLUMN vorab_bis INTEGER'); } catch {}
+db.exec('CREATE TABLE IF NOT EXISTS verkn(vid TEXT,hid TEXT,tag INTEGER,PRIMARY KEY(vid,hid))');
 try { db.exec('ALTER TABLE people ADD COLUMN eingeladen INTEGER'); } catch {}
 try { db.exec('ALTER TABLE schichten ADD COLUMN name TEXT'); } catch {}
 try { db.exec('ALTER TABLE people ADD COLUMN telefon TEXT'); } catch {}
@@ -144,7 +146,7 @@ if (ENV.FEEDBACK_FOTOS_URL && !process.argv[2]) { setInterval(() => feedbackFoto
 const course = r => r && { ...r, orte: J(r.orte, ORTE), t: J(r.t, {}), fragen: J(r.fragen, []), praxis: J(r.praxis, []) };
 function model() {
   const kurse = q("SELECT * FROM courses WHERE status='live'").map(course);
-  const leute = q("SELECT id,name,email,ort,rolle,status,start,fest,eintritt,ds_ack,photo,photo_ok,fb_photo,vorab FROM people WHERE status!='ausgetreten'");
+  const leute = q("SELECT id,name,email,ort,rolle,status,start,fest,eintritt,ds_ack,photo,photo_ok,fb_photo,vorab,vorab_bis FROM people WHERE status!='ausgetreten'");
   const pr = {}; for (const g of q('SELECT * FROM progress')) pr[g.pid + '|' + g.cid] = g;
   const phasen = getS('phasen', []);
   const G = (p, c) => pr[p.id + '|' + c.id] || {};
@@ -358,7 +360,7 @@ app.get('/api/state', auth, (req, res) => {
   const kurseIds = new Set([...(me.rolle == 'coo' ? M.kurse.map(c => c.id) : []), ...M.zug(meP).map(c => c.id), ...leute.flatMap(p => M.zug(p).map(c => c.id))]);
   const kurse = M.kurse.filter(c => kurseIds.has(c.id)).map(c => ({ ...c, t: Object.fromEntries(Object.entries(c.t).map(([k, v]) => [k, sub(v, werte)])), fragen: undefined, transkript: undefined, nfragen: c.fragen.length, video: c.video ? '/media/' + c.video : null, vtt: c.vtt ? '/media/' + c.vtt : null }));
   const P = {};
-  for (const p of [meP, ...leute]) { const z = M.zug(p); const gam = RANG[me.rolle] >= 1 && p.id != me.id && p.rolle != 'coo' && !p.vorab ? (() => { const wf = q('SELECT richtig FROM wochenfrage WHERE pid=? AND antwort IS NOT NULL', p.id), offen = q1('SELECT count(*) n FROM wochenfrage WHERE pid=? AND antwort IS NULL', p.id).n; return { level: levelVon(punkte(M, p)), wf: { richtig: wf.filter(x => x.richtig).length, gesamt: wf.length, offen } }; })() : {}; P[p.id] = { ...gam, einsaetze: RANG[me.rolle] >= 2 && p.id != me.id && !p.vorab ? einsaetze(p.id).n : undefined, bestand: M.bestand(p), pflicht: [...M.pfl].filter(k => k.startsWith(p.id + '|')).map(k => +k.split('|')[1]), eintritt: p.eintritt, id: p.id, vorab: !!p.vorab, email: RANG[me.rolle] >= 1 ? p.email : undefined, telefon: RANG[me.rolle] >= 1 ? q1('SELECT telefon FROM people WHERE id=?', p.id)?.telefon || q1('SELECT tel FROM schichten WHERE pid=? AND tel IS NOT NULL ORDER BY start DESC LIMIT 1', p.id)?.tel : undefined, name: p.name, ort: p.ort, rolle: p.rolle, start: p.start, paus: p.status == 'pausiert', ps: p.rolle == 'coo' ? 'ok' : M.ps(p), phase: M.phase(p), wdh: M.wdh(p), foto: fotoUrl(p), foto_eigen: !!p.photo, foto_ok: !!p.photo_ok, ds: !!p.ds_ack, k: Object.fromEntries(z.map(c => { const g = M.G(p, c); return [c.id, { st: M.st(p, c), due: M.due(p, c), pdue: M.pdue(p, c), views: g.views || 0, last: g.last, vers: g.vers || 0, quiz: g.quiz, px: g.px, pv: g.pv && q1('SELECT name FROM people WHERE id=?', g.pv)?.name }]; })) }; }
+  for (const p of [meP, ...leute]) { const z = M.zug(p); const gam = RANG[me.rolle] >= 1 && p.id != me.id && p.rolle != 'coo' && !p.vorab ? (() => { const wf = q('SELECT richtig FROM wochenfrage WHERE pid=? AND antwort IS NOT NULL', p.id), offen = q1('SELECT count(*) n FROM wochenfrage WHERE pid=? AND antwort IS NULL', p.id).n; return { level: levelVon(punkte(M, p)), wf: { richtig: wf.filter(x => x.richtig).length, gesamt: wf.length, offen } }; })() : {}; P[p.id] = { ...gam, vorabBis: p.vorab && RANG[me.rolle] >= 1 ? vorabBis(p) : undefined, einsaetze: RANG[me.rolle] >= 2 && p.id != me.id && !p.vorab ? einsaetze(p.id).n : undefined, bestand: M.bestand(p), pflicht: [...M.pfl].filter(k => k.startsWith(p.id + '|')).map(k => +k.split('|')[1]), eintritt: p.eintritt, id: p.id, vorab: !!p.vorab, email: RANG[me.rolle] >= 1 ? p.email : undefined, telefon: RANG[me.rolle] >= 1 ? q1('SELECT telefon FROM people WHERE id=?', p.id)?.telefon || q1('SELECT tel FROM schichten WHERE pid=? AND tel IS NOT NULL ORDER BY start DESC LIMIT 1', p.id)?.tel : undefined, name: p.name, ort: p.ort, rolle: p.rolle, start: p.start, paus: p.status == 'pausiert', ps: p.rolle == 'coo' ? 'ok' : M.ps(p), phase: M.phase(p), wdh: M.wdh(p), foto: fotoUrl(p), foto_eigen: !!p.photo, foto_ok: !!p.photo_ok, ds: !!p.ds_ack, k: Object.fromEntries(z.map(c => { const g = M.G(p, c); return [c.id, { st: M.st(p, c), due: M.due(p, c), pdue: M.pdue(p, c), views: g.views || 0, last: g.last, vers: g.vers || 0, quiz: g.quiz, px: g.px, pv: g.pv && q1('SELECT name FROM people WHERE id=?', g.pv)?.name }]; })) }; }
   const aend = q('SELECT * FROM aend ORDER BY id DESC LIMIT 50').map(a => ({ ...a, kurse: J(a.kurse, []), an: undefined, n: J(a.an, []).length, gelesen: q1('SELECT count(*) n FROM aend_ack WHERE aid=?', a.id).n, offen: J(a.an, []).includes(me.id) && !q1('SELECT 1 FROM aend_ack WHERE aid=? AND pid=?', a.id, me.id) }));
   const orteSicht = me.rolle == 'coo' ? ORTE : [me.ort];
   const wiki = q('SELECT id,titel,kat,ort,text,upd,von FROM wiki ORDER BY kat,titel').filter(w => w.ort == 'alle' || orteSicht.includes(w.ort));
@@ -383,7 +385,7 @@ app.get('/api/state', auth, (req, res) => {
   const clG = heuteGrenzen();
   const checkl = me.vorab ? [] : q("SELECT tag FROM schichten WHERE pid=? AND tag IN ('erste','letzte') AND start<? AND ende>?", me.id, clG.bis, clG.von).map(x => x.tag).filter((v, i, a) => a.indexOf(v) == i).map(art => ({ art, name: CL_N[art], url: clUrl(art, me.ort), erledigt: !!q1('SELECT 1 FROM checkl WHERE pid=? AND tag=? AND art=?', me.id, clG.T, art) }));
   const checkHeute = RANG[me.rolle] >= 1 ? q("SELECT s.pid,s.ort,s.tag,s.start,s.ende,COALESCE(p.name,s.name) name FROM schichten s LEFT JOIN people p ON p.id=s.pid WHERE s.tag IN ('erste','letzte') AND s.start<? AND s.ende>? ORDER BY s.ort,s.start", clG.bis, clG.von).filter(x => me.rolle == 'coo' || x.ort == me.ort).map(x => ({ ...x, erledigt: !!(x.pid && q1('SELECT 1 FROM checkl WHERE pid=? AND tag=? AND art=?', x.pid, clG.T, x.tag)) })) : [];
-  const out = { stichtag: req.me.rolle == 'coo' ? { tag: M.stichtag, vorher: M.leute.filter(p => M.bestand(p)).length, ohneDatum: M.leute.filter(p => p.rolle != 'coo' && !p.vorab && !p.eintritt && p.status == 'aktiv').length } : undefined, checkl, checkHeute, clCfg: req.me.rolle == 'coo' ? clCfg() : undefined, level: mP && me.rolle != 'coo' && !me.vorab ? levelVon(punkte(M, mP)) : null, pokal: me.vorab ? null : pokal(M, monat0), wochenfrage: mP && !me.vorab ? wochenfrageFuer(M, mP) : null, wqCfg: req.me.rolle == 'coo' ? wqCfg() : undefined, wrapped: !me.vorab && me.rolle != 'coo' ? wrappedJahr() : (req.me.rolle == 'coo' ? wrappedJahr() : null), vorschau: als ? { als, ort: me.ort } : null, echt: req.me.rolle, ersatzGesucht, ordioSchreiben: !!ENV.ORDIO_API_KEY, offene: offeneS, ordioUrl: ENV.ORDIO_APP_URL || 'https://app.ordio.com', gebKarten, tagHeute: today(), einsaetze: me.vorab || me.rolle == 'coo' ? null : einsaetze(me.id), gebHeute: [...gebIds].filter(i => i == me.id || RANG[me.rolle] >= 1 || M.leute.find(p => p.id == i)?.ort == me.ort), sperre: sperrIds, sperreCfg: me.rolle == 'coo' ? sperreCfg() : undefined, letzteSchicht, serie, willkommen: willkT, willkGelesen: !!q1('SELECT willk FROM people WHERE id=?', me.id)?.willk, willkRoh: me.rolle == 'coo' ? (getS('willkommen', null) || WILLK_STD) : undefined, pushAn: !!q1('SELECT 1 FROM push_subs WHERE pid=?', me.id), prefs: prefs(q1('SELECT id,prefs FROM people WHERE id=?', me.id)), ki: !!ENV.GEMINI_API_KEY, post, gesendet, schicht, meineSchichten, dienst, wiki, plaene, standorte, darf: me.rolle == 'coo' ? ['alle', ...ORTE] : me.rolle == 'sl' ? [me.ort] : [], T: M.T, me: P[me.id], orte: ORTE, kurse, P, werte, aend, phasen: M.phasen, vapid: vapid.publicKey, rolle: ROLLE };
+  const out = { stichtag: req.me.rolle == 'coo' ? { tag: M.stichtag, vorher: M.leute.filter(p => M.bestand(p)).length, ohneDatum: M.leute.filter(p => p.rolle != 'coo' && !p.vorab && !p.eintritt && p.status == 'aktiv').length } : undefined, checkl, checkHeute, clCfg: req.me.rolle == 'coo' ? clCfg() : undefined, level: mP && me.rolle != 'coo' && !me.vorab ? levelVon(punkte(M, mP)) : null, pokal: me.vorab ? null : pokal(M, monat0), wochenfrage: mP && !me.vorab ? wochenfrageFuer(M, mP) : null, wqCfg: req.me.rolle == 'coo' ? wqCfg() : undefined, wrapped: !me.vorab && me.rolle != 'coo' ? wrappedJahr() : (req.me.rolle == 'coo' ? wrappedJahr() : null), vorschau: als ? { als, ort: me.ort } : null, echt: req.me.rolle, ersatzGesucht, ordioSchreiben: !!ENV.ORDIO_API_KEY, offene: offeneS, ordioUrl: ENV.ORDIO_APP_URL || 'https://app.ordio.com', gebKarten, tagHeute: today(), vorabTage: me.rolle == 'coo' ? vorabTage() : undefined, verkn: RANG[me.rolle] >= 2 ? q('SELECT * FROM verkn').map(x => ({ v: q1('SELECT id,name,email,ort FROM people WHERE id=?', x.vid), h: q1('SELECT id,name,email,ort FROM people WHERE id=?', x.hid) })).filter(x => x.v && x.h && (me.rolle == 'coo' || (x.h.ort == me.ort && sieht(me, x.v)))) : [], einsaetze: me.vorab || me.rolle == 'coo' ? null : einsaetze(me.id), gebHeute: [...gebIds].filter(i => i == me.id || RANG[me.rolle] >= 1 || M.leute.find(p => p.id == i)?.ort == me.ort), sperre: sperrIds, sperreCfg: me.rolle == 'coo' ? sperreCfg() : undefined, letzteSchicht, serie, willkommen: willkT, willkGelesen: !!q1('SELECT willk FROM people WHERE id=?', me.id)?.willk, willkRoh: me.rolle == 'coo' ? (getS('willkommen', null) || WILLK_STD) : undefined, pushAn: !!q1('SELECT 1 FROM push_subs WHERE pid=?', me.id), prefs: prefs(q1('SELECT id,prefs FROM people WHERE id=?', me.id)), ki: !!ENV.GEMINI_API_KEY, post, gesendet, schicht, meineSchichten, dienst, wiki, plaene, standorte, darf: me.rolle == 'coo' ? ['alle', ...ORTE] : me.rolle == 'sl' ? [me.ort] : [], T: M.T, me: P[me.id], orte: ORTE, kurse, P, werte, aend, phasen: M.phasen, vapid: vapid.publicKey, rolle: ROLLE };
   if (me.rolle == 'coo') {
     out.entwuerfe = q("SELECT id,titel,status,hinweis,version,fortschritt,kat FROM courses WHERE status!='live' AND status!='archiv' ORDER BY id DESC").map(c => ({ ...c, platz: warteplatz(c.id) }));
     out.mails = q('SELECT an,betreff,tag,ok FROM mail_log ORDER BY rowid DESC LIMIT 60');
@@ -395,7 +397,7 @@ app.get('/api/state', auth, (req, res) => {
     out.fragenText = Object.fromEntries(M.kurse.map(c => [c.id, c.fragen.map(f => sub(f.f, werte))]));
     out.treffer = Object.fromEntries(werte.map(w => [w.id, q('SELECT id,titel,t,fragen FROM courses WHERE status=\'live\'').filter(c => (c.t + c.fragen).includes('{{' + w.id + '}}')).map(c => c.titel)]));
     out.hr = getS('hr_last', null);
-    out.live = live(); out.nichtEingeladen = q1("SELECT count(*) n FROM people WHERE status='aktiv' AND rolle!='coo' AND vorab IS NULL AND eingeladen IS NULL AND email!=''").n;
+    out.live = live(); out.nichtEingeladen = q1("SELECT count(*) n FROM people WHERE status='aktiv' AND rolle!='coo' AND vorab IS NULL AND eingeladen IS NULL AND email!='' AND id NOT IN (SELECT hid FROM verkn)").n;
     out.update = updateInfo();
     out.ausgetreten = q("SELECT id,name,ort FROM people WHERE status='ausgetreten'");
   }
@@ -777,11 +779,58 @@ app.post('/api/vorab', auth, leit, async (req, res) => {
   if (!name || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || !ORTE.includes(ort) || req.me.rolle == 'tl') return res.status(400).json({ err: 'Bitte Name, gültige E-Mail und Standort angeben.' });
   if (q1("SELECT 1 FROM people WHERE lower(email)=? AND status!='ausgetreten'", email)) return res.status(400).json({ err: 'Diese E-Mail-Adresse gibt es schon.' });
   const id = 'v' + crypto.randomBytes(5).toString('hex');
-  run("INSERT INTO people(id,name,email,ort,rolle,status,start,vorab) VALUES(?,?,?,?,'gm','aktiv',?,1)", id, name, email, ort, today());
+  run("INSERT INTO people(id,name,email,ort,rolle,status,start,vorab,vorab_bis) VALUES(?,?,?,?,'gm','aktiv',?,1,?)", id, name, email, ort, today(), today() + vorabTage());
   await einladen(q1('SELECT * FROM people WHERE id=?', id)); res.json({ ok: 1 });
 });
 app.post('/api/vorab/:id/neu', auth, leit, async (req, res) => { const p = q1("SELECT * FROM people WHERE id=? AND vorab=1 AND status!='ausgetreten'", req.params.id); if (!p || !sieht(req.me, p)) return res.status(404).end(); await einladen(p); res.json({ ok: 1 }); });
-app.post('/api/vorab/:id/beenden', auth, leit, (req, res) => { const p = q1('SELECT * FROM people WHERE id=? AND vorab=1', req.params.id); if (!p || !sieht(req.me, p)) return res.status(404).end(); run("UPDATE people SET status='ausgetreten',pin_hash=NULL,seen=? WHERE id=?", today(), p.id); run('DELETE FROM sessions WHERE pid=?', p.id); run('DELETE FROM push_subs WHERE pid=?', p.id); res.json({ ok: 1 }); });
+const vorabTage = () => Math.max(14, +getS('vorab_tage', 240) || 240);
+const vorabBis = p => p.vorab_bis || ((p.start || today()) + vorabTage());
+function vorabSperren(p) { run("UPDATE people SET status='ausgetreten',pin_hash=NULL,seen=? WHERE id=?", today(), p.id); run('DELETE FROM sessions WHERE pid=?', p.id); run('DELETE FROM push_subs WHERE pid=?', p.id); run('UPDATE invites SET used=-1 WHERE pid=? AND used IS NULL', p.id); run('DELETE FROM verkn WHERE vid=?', p.id); }
+app.post('/api/vorab/:id/beenden', auth, leit, (req, res) => { const p = q1('SELECT * FROM people WHERE id=? AND vorab=1', req.params.id); if (!p || !sieht(req.me, p)) return res.status(404).end(); vorabSperren(p); res.json({ ok: 1 }); });
+app.post('/api/vorab/:id/verlaengern', auth, leit, (req, res) => { const p = q1("SELECT * FROM people WHERE id=? AND vorab=1 AND status!='ausgetreten'", req.params.id); if (!p || !sieht(req.me, p)) return res.status(404).end(); const bis = Math.max(today(), vorabBis(p)) + Math.min(365, Math.max(7, +req.body?.tage || 90)); run('UPDATE people SET vorab_bis=? WHERE id=?', bis, p.id); res.json({ ok: 1, bis }); });
+app.put('/api/vorab-tage', auth, coo, (req, res) => { const t = Math.round(+req.body?.tage); if (!(t >= 14 && t <= 1000)) return res.status(400).json({ err: 'Bitte 14 bis 1000 Tage.' }); setS('vorab_tage', t); res.json({ ok: 1 }); });
+// Vorab-Profil mit einer Person aus dem HR-Sheet zusammenführen (z. B. wenn dort eine andere E-Mail steht)
+function verknuepfen(vid, hid) {
+  const v = q1("SELECT * FROM people WHERE id=? AND vorab=1 AND status!='ausgetreten'", vid), h = q1("SELECT * FROM people WHERE id=? AND vorab IS NULL AND status!='ausgetreten'", hid);
+  if (!v || !h || h.rolle == 'coo') return null;
+  const tabs = q("SELECT name FROM sqlite_master WHERE type='table'").map(t => t.name).filter(t => t != 'people' && t != 'progress' && q(`PRAGMA table_info(${t})`).some(c => c.name == 'pid'));
+  db.exec('BEGIN');
+  try {
+    for (const g of q('SELECT * FROM progress WHERE pid=?', v.id)) {
+      const x = q1('SELECT * FROM progress WHERE pid=? AND cid=?', h.id, g.cid);
+      if (!x) run('UPDATE progress SET pid=? WHERE pid=? AND cid=?', h.id, v.id, g.cid);
+      else { run('UPDATE progress SET views=?,last=?,vers=?,quiz=?,px=?,pv=? WHERE pid=? AND cid=?', (x.views || 0) + (g.views || 0), Math.max(x.last || 0, g.last || 0) || null, Math.max(x.vers || 0, g.vers || 0), x.quiz || g.quiz || null, x.px || g.px || null, x.pv || g.pv || null, h.id, g.cid); run('DELETE FROM progress WHERE pid=? AND cid=?', v.id, g.cid); }
+    }
+    run('UPDATE progress SET pv=? WHERE pv=?', h.id, v.id);
+    for (const t of tabs) { try { run(`UPDATE OR IGNORE ${t} SET pid=? WHERE pid=?`, h.id, v.id); run(`DELETE FROM ${t} WHERE pid=?`, v.id); } catch {} }
+    run('UPDATE people SET pin_hash=COALESCE(pin_hash,?),ds_ack=COALESCE(ds_ack,?),willk=COALESCE(willk,?),prefs=COALESCE(prefs,?),eingeladen=COALESCE(eingeladen,?),fest=?,seen=COALESCE(seen,?) WHERE id=?', v.pin_hash, v.ds_ack, v.willk, v.prefs, today(), today(), v.seen, h.id);
+    if (v.photo && !h.photo) { run('UPDATE people SET photo=?,photo_ok=? WHERE id=?', v.photo, v.photo_ok, h.id); try { fs.renameSync(path.join(DATA, 'photos', v.id + '.jpg'), path.join(DATA, 'photos', h.id + '.jpg')); } catch {} }
+    run('DELETE FROM verkn WHERE vid=? OR hid=?', v.id, h.id); run('DELETE FROM people WHERE id=?', v.id);
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+  const p = q1('SELECT * FROM people WHERE id=?', h.id);
+  notify(p, 'merge|' + h.id, 'Deine Personalnummer bei Showdown Crew', `Du bist jetzt fest im Team. Deine Personalnummer ist <b>${esc(h.id)}</b>. Deine bisherigen Kurse sind übernommen${p.pin_hash == v.pin_hash ? ', und deine PIN bleibt gleich' : ''}. Anmelden kannst du dich mit Personalnummer oder mit dieser E-Mail-Adresse: <b>${esc(p.email || '')}</b>.`, { url: '/' });
+  return p;
+}
+const namensSchluessel = n => slug(String(n || '')).split(/[^a-z0-9]+/).filter(Boolean).sort().join(' ');
+app.post('/api/verknuepfen', auth, (req, res) => {
+  if (RANG[req.me.rolle] < 2) return res.status(403).json({ err: 'Keine Berechtigung.' });
+  const vid = String(req.body?.vid || ''), hid = String(req.body?.hid || '').trim();
+  const v = q1("SELECT * FROM people WHERE id=? AND vorab=1 AND status!='ausgetreten'", vid), h = q1("SELECT * FROM people WHERE id=? AND vorab IS NULL AND status!='ausgetreten'", hid);
+  if (!v || !sieht(req.me, v)) return res.status(404).json({ err: 'Vorab-Person nicht gefunden.' });
+  if (!h || h.rolle == 'coo') return res.status(404).json({ err: 'Unter dieser Personalnummer gibt es niemanden aus dem HR-Sheet.' });
+  if (req.me.rolle != 'coo' && h.ort != req.me.ort) return res.status(403).json({ err: 'Diese Person gehört zu einem anderen Standort. Bitte den COO verknüpfen lassen.' });
+  if (req.body?.pruefen) return res.json({ name: h.name, ort: h.ort, email: h.email });
+  try { verknuepfen(v.id, h.id); } catch (e) { return res.status(500).json({ err: e.message }); }
+  res.json({ ok: 1 });
+});
+app.post('/api/verknuepfen/ablehnen', auth, async (req, res) => {
+  if (RANG[req.me.rolle] < 2) return res.status(403).json({ err: 'Keine Berechtigung.' });
+  const x = q1('SELECT * FROM verkn WHERE vid=? AND hid=?', String(req.body?.vid || ''), String(req.body?.hid || '')); if (!x) return res.json({ ok: 1 });
+  run('DELETE FROM verkn WHERE vid=? AND hid=?', x.vid, x.hid);
+  const h = q1('SELECT * FROM people WHERE id=?', x.hid); if (h && h.email && h.status == 'aktiv' && !h.eingeladen && !q1('SELECT 1 FROM verkn WHERE hid=?', h.id)) await willkommen(h);
+  res.json({ ok: 1 });
+});
 // Vorab-Profil wird zur echten Person, sobald die E-Mail mit Personalnummer auftaucht
 function uebernehmen(neuId, email) {
   const v = email && q1("SELECT * FROM people WHERE lower(email)=lower(?) AND (vorab=1 OR rolle='coo') AND status!='ausgetreten'", email); if (!v || q1('SELECT 1 FROM people WHERE id=?', neuId)) return null;
@@ -789,7 +838,7 @@ function uebernehmen(neuId, email) {
   try {
     run('UPDATE people SET id=?,vorab=NULL,fest=? WHERE id=?', neuId, v.rolle == 'coo' ? null : today(), v.id);
     for (const t of ['progress', 'sessions', 'push_subs', 'aend_ack']) run(`UPDATE ${t} SET pid=? WHERE pid=?`, neuId, v.id);
-    run('UPDATE invites SET pid=? WHERE pid=?', neuId, v.id); run('UPDATE progress SET pv=? WHERE pv=?', neuId, v.id);
+    run('UPDATE invites SET pid=? WHERE pid=?', neuId, v.id); run('UPDATE progress SET pv=? WHERE pv=?', neuId, v.id); run('DELETE FROM verkn WHERE vid=?', v.id);
     db.exec('COMMIT');
   } catch (e) { db.exec('ROLLBACK'); throw e; }
   try { fs.renameSync(path.join(DATA, 'photos', v.id + '.jpg'), path.join(DATA, 'photos', neuId + '.jpg')); } catch {}
@@ -856,7 +905,12 @@ app.post('/api/hr-sync', async (req, res) => {
     { const ev = feld(r, 'eintritt', 'beginn', 'startdatum'); let ed = null, m; if ((m = ev.match(/^(\d{1,2})\.(\d{1,2})\.(\d{2,4})/))) ed = Math.floor(Date.UTC(+m[3] < 100 ? 2000 + +m[3] : +m[3], +m[2] - 1, +m[1]) / 864e5); else if ((m = ev.match(/^(\d{4})-(\d{2})-(\d{2})/))) ed = Math.floor(Date.UTC(+m[1], +m[2] - 1, +m[3]) / 864e5); if (ed) setTimeout(() => run('UPDATE people SET eintritt=? WHERE id=?', ed, id), 0); }
     { const gm = feld(r, 'geburt').match(/^(\d{1,2})\.(\d{1,2})/); const gv = gm && +gm[2] >= 1 && +gm[2] <= 12 && +gm[1] >= 1 && +gm[1] <= 31 ? String(+gm[2]).padStart(2, '0') + '-' + String(+gm[1]).padStart(2, '0') : null; setTimeout(() => run('UPDATE people SET geb=? WHERE id=?', gv, id), 0); }
     if (!alt && st != 'ausgetreten' && uebernehmen(id, email)) { run('UPDATE people SET name=?,ort=?,rolle=?,status=? WHERE id=?', name, ort, rolle, st, id); bericht.uebernommen = (bericht.uebernommen || 0) + 1; continue; }
-    if (!alt) { if (st == 'ausgetreten') continue; run('INSERT INTO people(id,name,email,ort,rolle,status,start) VALUES(?,?,?,?,?,?,?)', id, name, email, ort, rolle, st, today()); bericht.neu++; if (email && st == 'aktiv') await willkommen(q1('SELECT * FROM people WHERE id=?', id)); continue; }
+    if (!alt) { if (st == 'ausgetreten') continue; run('INSERT INTO people(id,name,email,ort,rolle,status,start) VALUES(?,?,?,?,?,?,?)', id, name, email, ort, rolle, st, today()); bericht.neu++;
+      const ns = namensSchluessel(name), kand = ns ? q("SELECT id,name,ort FROM people WHERE vorab=1 AND status!='ausgetreten'").filter(v => namensSchluessel(v.name) == ns) : [];
+      if (kand.length) { for (const v of kand) run('INSERT OR IGNORE INTO verkn VALUES(?,?,?)', v.id, id, today()); bericht.verknuepfen = (bericht.verknuepfen || 0) + 1;
+        for (const l of q("SELECT * FROM people WHERE status='aktiv' AND (rolle='coo' OR (rolle='sl' AND ort=?))", ort)) notify(l, 'verkn|' + id + '|' + l.id, 'Bitte prüfen: Vorab-Profil verknüpfen?', `${esc(name)} (Personalnummer ${esc(id)}) ist neu im HR-Sheet, aber mit einer anderen E-Mail-Adresse als im Vorab-Onboarding. Ist das dieselbe Person? Bitte in der App unter Personen bestätigen, damit die erledigten Kurse übernommen werden.`, { push: true, mail: false, url: '/' });
+        continue; }
+      if (email && st == 'aktiv') await willkommen(q1('SELECT * FROM people WHERE id=?', id)); continue; }
     if (alt.name != name || alt.email != email || alt.ort != ort || alt.rolle != rolleNeu(alt) || alt.status != st) {
       run('UPDATE people SET name=?,email=?,ort=?,rolle=?,status=? WHERE id=?', name, email, ort, rolleNeu(alt), st, id); bericht.geaendert++;
       if (st == 'ausgetreten' && alt.status != 'ausgetreten') { bericht.ausgetreten++; run('DELETE FROM sessions WHERE pid=?', id); run('DELETE FROM push_subs WHERE pid=?', id); try { fs.unlinkSync(path.join(DATA, 'photos', id + '.jpg')); } catch {} run('UPDATE people SET photo=NULL,photo_ok=NULL,pin_hash=NULL,seen=? WHERE id=?', today(), id); }
@@ -996,7 +1050,7 @@ app.post('/api/start', auth, coo, async (req, res) => {
   if (String(req.body?.wort || '').toUpperCase() != 'STARTEN') return res.status(400).json({ err: 'Bestätigung fehlt.' });
   if (live()) return res.json({ ok: 1, n: 0 });
   setS('live', { seit: new Date().toISOString() });
-  const l = q("SELECT * FROM people WHERE status='aktiv' AND rolle!='coo' AND vorab IS NULL AND eingeladen IS NULL AND email!=''");
+  const l = q("SELECT * FROM people WHERE status='aktiv' AND rolle!='coo' AND vorab IS NULL AND eingeladen IS NULL AND email!='' AND id NOT IN (SELECT hid FROM verkn)");
   res.json({ ok: 1, n: l.length });
   for (const p of l) { await willkommen(p); await new Promise(r => setTimeout(r, 400)); }
 });
@@ -1210,6 +1264,12 @@ async function stuendlich() {
     await wochenquizLauf(M, bh, berlinJetzt().tag).catch(e => log('Wochenquiz', e.message));
     await levelLauf(M).catch(e => log('Level', e.message));
     // Geburtstagsgruß um 9 Uhr (Berliner Zeit); am 28.2. auch für 29.2.-Kinder, wenn kein Schaltjahr
+    // Vorab-Zugänge ohne Übernahme ins HR-Sheet: 14 Tage vorher Hinweis an die Leitung, dann automatisch beenden
+    if (bh >= 9) for (const v of q("SELECT * FROM people WHERE vorab=1 AND status!='ausgetreten'")) {
+      const bis = vorabBis(v), leitung = q("SELECT * FROM people WHERE status='aktiv' AND (rolle='coo' OR (rolle='sl' AND ort=?))", v.ort);
+      if (today() >= bis) { vorabSperren(v); for (const l of leitung) await notify(l, 'vorabende|' + v.id + '|' + l.id, 'Vorab-Zugang beendet', `Der Vorab-Zugang von ${esc(v.name)} (${esc(v.ort)}) ist abgelaufen, weil die Person nicht ins HR-Sheet übernommen wurde. Sie kann sich nicht mehr anmelden.`, { mail: false, url: '/' }); }
+      else if (bis - today() <= 14) for (const l of leitung) await notify(l, 'vorabwarn|' + v.id + '|' + bis + '|' + l.id, 'Vorab-Zugang läuft bald ab', `Der Vorab-Zugang von ${esc(v.name)} (${esc(v.ort)}) endet am ${esc(new Date(bis * 864e5).toLocaleDateString('de-DE'))}. Wird die Person übernommen, reicht der Eintrag im HR-Sheet. Sonst kannst du den Zugang auf der Personenseite verlängern.`, { mail: false, url: '/' });
+    }
     if (bh >= 9 && bh <= 20) { const g = gebHeute(), jahr = new Date().getFullYear(), schalt = new Date(jahr, 1, 29).getMonth() == 1, tage = g == '02-28' && !schalt ? ['02-28', '02-29'] : [g];
       for (const p of q(`SELECT * FROM people WHERE status='aktiv' AND geb IN (${tage.map(() => '?').join(',')})`, ...tage)) await notify(p, `geb|${p.id}|${jahr}`, `Alles Gute zum Geburtstag, ${p.name.split(' ')[0]}! 🎉`, 'Das ganze Showdown-Team wünscht dir einen großartigen Tag. Lass dich feiern!', { mail: false, url: '/' }); }
     if (new Date().getDay() == 1 && h >= 8) {
