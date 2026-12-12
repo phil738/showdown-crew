@@ -58,6 +58,7 @@ try { db.exec('ALTER TABLE people ADD COLUMN geb TEXT'); } catch {}
 for (const sql of ['ALTER TABLE schichten ADD COLUMN osid TEXT', 'ALTER TABLE schichten ADD COLUMN ocid TEXT', 'ALTER TABLE schichten ADD COLUMN oeid TEXT', 'ALTER TABLE schichten ADD COLUMN ersatz INTEGER', 'ALTER TABLE schichten ADD COLUMN tag TEXT', 'ALTER TABLE people ADD COLUMN ordio_id TEXT']) try { db.exec(sql); } catch {}
 db.exec('CREATE TABLE IF NOT EXISTS wochenfrage(id INTEGER PRIMARY KEY AUTOINCREMENT,pid TEXT,woche INTEGER,cid INTEGER,fidx INTEGER,antwort INTEGER,richtig INTEGER,ts INTEGER,UNIQUE(pid,woche))');
 try { db.exec('ALTER TABLE people ADD COLUMN lvl INTEGER'); } catch {}
+db.exec('CREATE TABLE IF NOT EXISTS checkl(pid TEXT,tag INTEGER,art TEXT,ts INTEGER,PRIMARY KEY(pid,tag,art))');
 db.exec('CREATE TABLE IF NOT EXISTS offene(id INTEGER PRIMARY KEY AUTOINCREMENT,ort TEXT,start INTEGER,ende INTEGER,position TEXT,frei INTEGER,bewerber INTEGER)');
 try { db.exec('ALTER TABLE offene ADD COLUMN osid TEXT'); } catch {}
 const gebHeute = () => { const t = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Berlin' })); return String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'); };
@@ -356,7 +357,10 @@ app.get('/api/state', auth, (req, res) => {
   const gebIds = new Set(q('SELECT id FROM people WHERE geb=? AND status=\'aktiv\'', gebHeute()).map(x => x.id));
   const offeneS = me.vorab ? [] : q('SELECT * FROM offene WHERE start>? ORDER BY start LIMIT 60', Date.now()).filter(o => me.rolle == 'coo' || o.ort == me.ort);
   const mP = M.leute.find(p => p.id == me.id), monat0 = (() => { const d = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Berlin' })); return tagNr(Date.UTC(d.getFullYear(), d.getMonth(), 1, 12)); })();
-  const out = { level: mP && me.rolle != 'coo' && !me.vorab ? levelVon(punkte(M, mP)) : null, pokal: me.vorab ? null : pokal(M, monat0), wochenfrage: mP && !me.vorab ? wochenfrageFuer(M, mP) : null, wqCfg: req.me.rolle == 'coo' ? wqCfg() : undefined, wrapped: !me.vorab && me.rolle != 'coo' ? wrappedJahr() : (req.me.rolle == 'coo' ? wrappedJahr() : null), vorschau: als ? { als, ort: me.ort } : null, echt: req.me.rolle, ersatzGesucht, ordioSchreiben: !!ENV.ORDIO_API_KEY, offene: offeneS, ordioUrl: ENV.ORDIO_APP_URL || 'https://app.ordio.com', gebHeute: [...gebIds].filter(i => i == me.id || RANG[me.rolle] >= 1 || M.leute.find(p => p.id == i)?.ort == me.ort), sperre: sperrIds, sperreCfg: me.rolle == 'coo' ? sperreCfg() : undefined, letzteSchicht, serie, willkommen: willkT, willkGelesen: !!q1('SELECT willk FROM people WHERE id=?', me.id)?.willk, willkRoh: me.rolle == 'coo' ? (getS('willkommen', null) || WILLK_STD) : undefined, pushAn: !!q1('SELECT 1 FROM push_subs WHERE pid=?', me.id), prefs: prefs(q1('SELECT id,prefs FROM people WHERE id=?', me.id)), ki: !!ENV.GEMINI_API_KEY, post, gesendet, schicht, meineSchichten, dienst, wiki, plaene, standorte, darf: me.rolle == 'coo' ? ['alle', ...ORTE] : me.rolle == 'sl' ? [me.ort] : [], T: M.T, me: P[me.id], orte: ORTE, kurse, P, werte, aend, phasen: M.phasen, vapid: vapid.publicKey, rolle: ROLLE };
+  const clG = heuteGrenzen();
+  const checkl = me.vorab ? [] : q("SELECT tag FROM schichten WHERE pid=? AND tag IN ('erste','letzte') AND start<? AND ende>?", me.id, clG.bis, clG.von).map(x => x.tag).filter((v, i, a) => a.indexOf(v) == i).map(art => ({ art, name: CL_N[art], url: clUrl(art, me.ort), erledigt: !!q1('SELECT 1 FROM checkl WHERE pid=? AND tag=? AND art=?', me.id, clG.T, art) }));
+  const checkHeute = RANG[me.rolle] >= 1 ? q("SELECT s.pid,s.ort,s.tag,s.start,s.ende,COALESCE(p.name,s.name) name FROM schichten s LEFT JOIN people p ON p.id=s.pid WHERE s.tag IN ('erste','letzte') AND s.start<? AND s.ende>? ORDER BY s.ort,s.start", clG.bis, clG.von).filter(x => me.rolle == 'coo' || x.ort == me.ort).map(x => ({ ...x, erledigt: !!(x.pid && q1('SELECT 1 FROM checkl WHERE pid=? AND tag=? AND art=?', x.pid, clG.T, x.tag)) })) : [];
+  const out = { checkl, checkHeute, clCfg: req.me.rolle == 'coo' ? clCfg() : undefined, level: mP && me.rolle != 'coo' && !me.vorab ? levelVon(punkte(M, mP)) : null, pokal: me.vorab ? null : pokal(M, monat0), wochenfrage: mP && !me.vorab ? wochenfrageFuer(M, mP) : null, wqCfg: req.me.rolle == 'coo' ? wqCfg() : undefined, wrapped: !me.vorab && me.rolle != 'coo' ? wrappedJahr() : (req.me.rolle == 'coo' ? wrappedJahr() : null), vorschau: als ? { als, ort: me.ort } : null, echt: req.me.rolle, ersatzGesucht, ordioSchreiben: !!ENV.ORDIO_API_KEY, offene: offeneS, ordioUrl: ENV.ORDIO_APP_URL || 'https://app.ordio.com', gebHeute: [...gebIds].filter(i => i == me.id || RANG[me.rolle] >= 1 || M.leute.find(p => p.id == i)?.ort == me.ort), sperre: sperrIds, sperreCfg: me.rolle == 'coo' ? sperreCfg() : undefined, letzteSchicht, serie, willkommen: willkT, willkGelesen: !!q1('SELECT willk FROM people WHERE id=?', me.id)?.willk, willkRoh: me.rolle == 'coo' ? (getS('willkommen', null) || WILLK_STD) : undefined, pushAn: !!q1('SELECT 1 FROM push_subs WHERE pid=?', me.id), prefs: prefs(q1('SELECT id,prefs FROM people WHERE id=?', me.id)), ki: !!ENV.GEMINI_API_KEY, post, gesendet, schicht, meineSchichten, dienst, wiki, plaene, standorte, darf: me.rolle == 'coo' ? ['alle', ...ORTE] : me.rolle == 'sl' ? [me.ort] : [], T: M.T, me: P[me.id], orte: ORTE, kurse, P, werte, aend, phasen: M.phasen, vapid: vapid.publicKey, rolle: ROLLE };
   if (me.rolle == 'coo') {
     out.entwuerfe = q("SELECT id,titel,status,hinweis,version,fortschritt,kat FROM courses WHERE status!='live' AND status!='archiv' ORDER BY id DESC").map(c => ({ ...c, platz: warteplatz(c.id) }));
     out.mails = q('SELECT an,betreff,tag,ok FROM mail_log ORDER BY rowid DESC LIMIT 60');
@@ -1106,6 +1110,27 @@ app.get('/api/wrapped', auth, (req, res) => {
   const wf = q('SELECT richtig FROM wochenfrage WHERE pid=? AND antwort IS NOT NULL AND ts>=? AND ts<?', me.id, ms0, ms1), xp = punkte(M, me, a, b), pk = pokal(M, a, b);
   res.json({ jahr, name: me.name.split(' ')[0], ort: me.ort, schichten: sch.length, stunden: Math.round(sch.reduce((s, x) => s + (x.ende - x.start), 0) / 3600e3), position: Object.entries(pos).sort((x, y) => y[1] - x[1])[0]?.[0] || null, kollege: kp ? { name: kp.name.split(' ')[0], n: topK[1] } : null, kurse, puenktlich, perfekt, praxis, wfRichtig: wf.filter(x => x.richtig).length, wfGesamt: wf.length, xp, level: levelVon(punkte(M, me)), platz: pk.findIndex(x => x.ort == me.ort) + 1, orte: pk.length });
 });
+// ---------- Checklisten für erste und letzte Schicht ----------
+const CL_N = { erste: 'Checkliste erste Schicht', letzte: 'Checkliste letzte Schicht' };
+const clCfg = () => ({ erste: '', letzte: '', ...getS('checklisten', {}) });
+const clUrl = (art, ort) => { const c = clCfg()[art]; return typeof c == 'object' && c ? (c[ort] || c.alle || '') : (c || ''); };
+const heuteGrenzen = () => { const T = tagNr(Date.now()), a = Date.now() - (Date.now() - new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Berlin' })).getTime()) ; const b = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Berlin' })); b.setHours(0, 0, 0, 0); const off = Date.now() - new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Berlin' })).getTime(); return { T, von: b.getTime() + off, bis: b.getTime() + off + 864e5 }; };
+app.post('/api/checkliste', auth, (req, res) => {
+  const art = req.body?.art; if (!CL_N[art]) return res.status(400).end(); const g = heuteGrenzen();
+  if (!q1('SELECT 1 FROM schichten WHERE pid=? AND tag=? AND start<? AND ende>?', req.me.id, art, g.bis, g.von)) return res.status(400).json({ err: 'Du hast heute keine ' + (art == 'erste' ? 'erste' : 'letzte') + ' Schicht.' });
+  run('INSERT OR REPLACE INTO checkl(pid,tag,art,ts) VALUES(?,?,?,?)', req.me.id, g.T, art, Date.now()); res.json({ ok: 1 });
+});
+app.put('/api/checklisten', auth, coo, (req, res) => { const u = x => { x = String(x || '').trim(); return /^https?:\/\//.test(x) ? x.slice(0, 500) : ''; }; setS('checklisten', { erste: u(req.body?.erste), letzte: u(req.body?.letzte) }); res.json({ ok: 1 }); });
+async function checklistenLauf() {
+  const jetzt = Date.now(), g = heuteGrenzen();
+  for (const x of q("SELECT * FROM schichten WHERE pid IS NOT NULL AND tag IN ('erste','letzte') AND start<? AND ende>?", g.bis, g.von)) {
+    const ziel = x.tag == 'erste' ? x.start : x.ende - 45 * 60e3; if (jetzt < ziel || jetzt > ziel + 3600e3) continue;
+    if (q1('SELECT 1 FROM checkl WHERE pid=? AND tag=? AND art=?', x.pid, g.T, x.tag)) continue;
+    const p = q1("SELECT * FROM people WHERE id=? AND status='aktiv'", x.pid); if (!p) continue;
+    await notify(p, `cl|${x.pid}|${g.T}|${x.tag}`, CL_N[x.tag], x.tag == 'erste' ? 'Du hast heute die erste Schicht. Bitte geh die Checkliste durch und hake sie in der App ab.' : 'Du hast heute die letzte Schicht. Denk vor dem Gehen an die Checkliste und hake sie in der App ab.', { mail: false, url: '/' });
+  }
+}
+setInterval(() => checklistenLauf().catch(e => log('Checklisten', e.message)), 10 * 60e3);
 app.put('/api/sperre', auth, coo, (req, res) => { setS('sperre', { an: !!req.body?.an, tage: Math.max(1, Math.min(60, +req.body?.tage || 3)) }); res.json({ ok: 1 }); });
 async function stuendlich() {
   try {
