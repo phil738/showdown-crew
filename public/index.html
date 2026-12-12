@@ -1,5 +1,5 @@
 <!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><title>Showdown Crew</title>
-<meta name="theme-color" content="#000000"><meta name="crew-v" content="36"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="icon" href="/icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Showdown Crew"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#000000"><meta name="crew-v" content="37"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="icon" href="/icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Showdown Crew"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <style>@font-face{font-family:Figtree;font-weight:400;font-display:swap;src:url(/fonts/figtree-latin-400-normal.woff2) format('woff2')}@font-face{font-family:Figtree;font-weight:600;font-display:swap;src:url(/fonts/figtree-latin-600-normal.woff2) format('woff2')}@font-face{font-family:Figtree;font-weight:800;font-display:swap;src:url(/fonts/figtree-latin-800-normal.woff2) format('woff2')}@font-face{font-family:Figtree;font-weight:900;font-display:swap;src:url(/fonts/figtree-latin-900-normal.woff2) format('woff2')}
 /* Showdown Crew. VOICE Arbeitswerkzeug mit Gameshow-Marke | IDEA Anzeigetafel: Standorte als Punktestand | PICTURE das Werkzeug selbst
 COLOUR Weiß, Petrol #17353d, Orange #ed6c06, Hellblau #bedaf3, Rot nur überfällig | TYPE Figtree | LAYOUT Menü oben, eine Spalte am Handy */
@@ -106,4 +106,58 @@ input::placeholder,textarea::placeholder{color:#6e6e73}
 th{color:var(--m)}
 .lbox{background:rgba(0,0,0,.85)}
 .serie{color:var(--o)}
-</style></head><body><div id="app"><div class="login"><div><img src="/logo-hell.png" alt="Showdown"></div></div></div><div id="toast" role="status"></div><script src="/app.js?v=36"></script><script>['gesturestart','gesturechange'].forEach(t=>document.addEventListener(t,e=>e.preventDefault(),{passive:false}));document.addEventListener('touchmove',e=>{if(e.touches.length>1)e.preventDefault()},{passive:false});</script></body></html>
+
+/* ===== iOS-Feinschliff ===== */
+h1{font-size:clamp(30px,8vw,36px);letter-spacing:-.025em}
+.hb{position:relative}
+.htitle{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);max-width:46%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:800;font-size:17px;opacity:0;transition:opacity .2s;pointer-events:none}
+header.kt .htitle{opacity:1}
+/* Startseite kompakt */
+.hero{flex-direction:row!important;text-align:left!important;padding:14px 16px!important;gap:14px!important;border-radius:18px}
+.hero .ring{width:70px;height:70px}
+.hero .ring b{font-size:17px}
+.hero h1{font-size:19px!important;line-height:1.2;margin:0 0 2px}
+.hero p{font-size:14px}
+.serie{font-size:14px;margin-top:4px}
+/* Abzeichen als Reihe zum Wischen */
+.badges{display:flex!important;overflow-x:auto;gap:14px;padding:4px 2px 8px;margin:4px -16px 8px!important;padding-inline:16px;scroll-snap-type:x mandatory;scrollbar-width:none}
+.badges::-webkit-scrollbar{display:none}
+.bd{flex:none;width:78px;scroll-snap-align:start;font-size:12px;color:var(--t)}
+.bd i{width:60px;height:60px}
+/* Gruppierte Listen wie in den iPhone-Einstellungen */
+.item{background:#1c1c1e;border-top:0;padding:12px 14px;position:relative}
+.item+.item{border-top:.5px solid #2c2c2e}
+.item:not(.item+.item){border-radius:14px 14px 0 0;margin-top:6px}
+.item:not(:has(+.item)){border-radius:0 0 14px 14px;margin-bottom:6px}
+.item:not(.item+.item):not(:has(+.item)){border-radius:14px}
+button.item{padding-right:30px}
+button.item::after{content:'';position:absolute;right:14px;top:50%;width:8px;height:8px;border-right:2px solid #5a5a5f;border-top:2px solid #5a5a5f;transform:translateY(-50%) rotate(45deg)}
+button.item:hover{background:#232325}
+h2+.item,h3+.item,p+.item{margin-top:6px}
+.item.rot b{color:var(--r)}
+.item.rot::after{display:none}
+.zahl{background:var(--o);color:#1c1204;font-weight:800;font-size:13px;min-width:22px;height:22px;border-radius:11px;display:grid;place-items:center;padding:0 7px}
+details.item summary{cursor:pointer;list-style:none}
+details.item summary::-webkit-details-marker{display:none}
+/* Zahlen und gefüllte Symbole in der Leiste */
+.tabs button{position:relative}
+.tz{position:absolute;top:2px;left:calc(50% + 6px);background:var(--o);color:#1c1204;font-style:normal;font-weight:800;font-size:11px;min-width:18px;height:18px;border-radius:9px;display:grid;place-items:center;padding:0 5px;border:2px solid rgba(28,28,30,.9)}
+.tabs button[aria-current] svg{fill:currentColor;fill-opacity:.22}
+/* COO-Übersicht ruhiger */
+.bar{height:8px!important;border-radius:4px;margin:2px 0}
+.bar i{border-radius:4px;background:var(--o)}
+.bar i.g{background:var(--g)}
+.bar i.r{background:var(--r)}
+.big{font-size:24px}
+.big.ok{color:var(--g)}.big.open{color:var(--o)}.big.late{color:var(--r)}
+.site{border-top:.5px solid #2c2c2e}
+/* Profilkopf */
+.phead{text-align:center;margin:6px 0 10px}
+.phead .av,.phead .avw{margin:0 auto 12px}
+.avw{display:block;width:110px;height:110px;position:relative;cursor:pointer}
+.avw .av{width:110px;height:110px}
+.avk{position:absolute;right:2px;bottom:2px;width:34px;height:34px;border-radius:50%;background:var(--o);color:#1c1204;display:grid;place-items:center;border:3px solid #000}
+.avk svg{width:17px;height:17px}
+.phead h1{font-size:26px;margin:0}
+.phead p{color:var(--m);margin:4px auto 0}
+</style></head><body><div id="app"><div class="login"><div><img src="/logo-hell.png" alt="Showdown"></div></div></div><div id="toast" role="status"></div><script src="/app.js?v=37"></script><script>['gesturestart','gesturechange'].forEach(t=>document.addEventListener(t,e=>e.preventDefault(),{passive:false}));document.addEventListener('touchmove',e=>{if(e.touches.length>1)e.preventDefault()},{passive:false});</script></body></html>
