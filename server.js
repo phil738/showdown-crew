@@ -773,6 +773,7 @@ app.post('/api/personen', auth, coo, async (req, res) => {
   const b = req.body, id = String(b.id || '').trim(); if (!/^[\w-]{1,20}$/.test(id) || !b.name || !ORTE.concat('alle').includes(b.ort) || !ROLLE[b.rolle]) return res.status(400).json({ err: 'Bitte Personalnummer, Name, Standort und Rolle angeben.' });
   if (q1('SELECT 1 FROM people WHERE id=?', id)) return res.status(400).json({ err: 'Diese Personalnummer gibt es schon.' });
   const ue = uebernehmen(id, b.email); if (ue) { run('UPDATE people SET name=?,ort=?,rolle=? WHERE id=?', b.name.trim(), b.ort, b.rolle, id); return res.json({ ok: 1, msg: 'Vorab-Profil übernommen. Bisherige Kurse sind angerechnet.' }); }
+  if (b.rolle == 'coo') b.ort = 'alle';
   run("INSERT INTO people(id,name,email,ort,rolle,status,start) VALUES(?,?,?,?,?,'aktiv',?)", id, b.name.trim(), String(b.email || '').trim(), b.ort, b.rolle, today());
   await willkommen(q1('SELECT * FROM people WHERE id=?', id), false, true); res.json({ ok: 1, msg: live() ? undefined : 'Angelegt. Testbetrieb: Die PIN-Mail ging trotzdem raus, weil du die Person von Hand angelegt hast.' });
 });
