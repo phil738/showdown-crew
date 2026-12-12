@@ -31,6 +31,7 @@ try { db.exec('ALTER TABLE people ADD COLUMN telefon TEXT'); } catch {}
 try { db.exec('ALTER TABLE people ADD COLUMN fb_photo TEXT'); } catch {}
 db.exec('CREATE TABLE IF NOT EXISTS ki_fragen(id INTEGER PRIMARY KEY AUTOINCREMENT,pid TEXT,ort TEXT,frage TEXT,antwort TEXT,quellen TEXT,offen INTEGER,ts INTEGER)');
 try { db.exec('ALTER TABLE ki_fragen ADD COLUMN tok_ein INTEGER'); db.exec('ALTER TABLE ki_fragen ADD COLUMN tok_aus INTEGER'); db.exec('ALTER TABLE ki_fragen ADD COLUMN modell TEXT'); } catch {}
+db.exec('CREATE TABLE IF NOT EXISTS ki_wissen(id INTEGER PRIMARY KEY AUTOINCREMENT,frage TEXT,antwort TEXT,ort TEXT,von TEXT,ts INTEGER)');
 db.exec('UPDATE people SET photo_ok=1 WHERE photo IS NOT NULL AND photo_ok IS NULL');
 try { db.exec('ALTER TABLE schichten ADD COLUMN tel TEXT'); } catch {}
 db.exec('CREATE TABLE IF NOT EXISTS invites(token TEXT PRIMARY KEY,pid TEXT,expires INTEGER,used INTEGER)');
@@ -265,6 +266,7 @@ app.get('/api/state', auth, (req, res) => {
     out.entwuerfe = q("SELECT id,titel,status,hinweis,version FROM courses WHERE status!='live' AND status!='archiv' ORDER BY id DESC");
     out.mails = q('SELECT an,betreff,tag,ok FROM mail_log ORDER BY rowid DESC LIMIT 60');
     out.kistat = q1('SELECT count(*) n,sum(tok_ein) ein,sum(tok_aus) aus,max(modell) modell FROM ki_fragen WHERE ts>?', Date.now() - 30 * 864e5);
+    out.kiwissen = q('SELECT * FROM ki_wissen ORDER BY ts DESC');
     out.kioffen = q1('SELECT count(*) n FROM ki_fragen WHERE offen=1').n;
     out.kifragen = q('SELECT f.id,f.frage,f.antwort,f.offen,f.ts,f.ort,f.tok_ein,f.tok_aus,p.name FROM ki_fragen f LEFT JOIN people p ON p.id=f.pid ORDER BY f.ts DESC LIMIT 100');
     out.falsch = Object.fromEntries(M.kurse.map(c => [c.id, q('SELECT idx,n FROM falsch WHERE cid=? ORDER BY n DESC LIMIT 1', c.id)[0]]).filter(x => x[1]).map(([k, v]) => [k, { f: M.kurse.find(c => c.id == k).fragen[v.idx]?.f, n: v.n }]));
@@ -698,6 +700,7 @@ app.post('/api/frage', auth, async (req, res) => {
   for (const c of M.zug(me)) quellen.push({ q: 'Kurs: ' + c.titel, t: Object.entries(N).map(([k, n]) => c.t[k] ? `${n}:\n${W(c.t[k])}` : '').filter(Boolean).join('\n') });
   for (const w of q('SELECT * FROM wiki')) if (w.ort == 'alle' || orte.includes(w.ort)) quellen.push({ q: 'Wiki: ' + w.titel, t: W(w.text) });
   for (const o of orte) { const d = J(q1('SELECT data FROM standorte WHERE ort=?', o)?.data, {}); const t = Object.values(d).filter(x => typeof x == 'string').join('\n'); if (t) quellen.push({ q: 'Standort ' + o, t }); }
+  for (const k of q('SELECT * FROM ki_wissen')) if (k.ort == 'alle' || orte.includes(k.ort)) quellen.push({ q: 'Ergänzung vom COO: ' + k.frage, t: W(k.antwort) });
   if (werte.length) quellen.push({ q: 'Aktuelle Preise und Werte', t: werte.map(w => `${w.name}: ${w.wert}`).join('\n') });
   const verlauf = (Array.isArray(req.body.verlauf) ? req.body.verlauf : []).slice(-3).map(x => `Frage: ${String(x.f || '').slice(0, 300)}\nAntwort: ${String(x.a || '').slice(0, 600)}`).join('\n\n');
   const prompt = `Du bist der Assistent der internen App „Showdown Crew“ von Your Showdown (Gameshow-Teamevents). Du hilfst ${ROLLE[me.rolle]}s am Standort ${me.ort}.
@@ -741,6 +744,16 @@ app.post('/api/diktat', auth, (req, res) => {
     finally { for (const f of [ein, aus]) try { fs.unlinkSync(f); } catch {} }
   });
 });
+app.post('/api/ki-fragen/:id/antwort', auth, coo, (req, res) => {
+  const f = q1('SELECT * FROM ki_fragen WHERE id=?', +req.params.id), t = String(req.body?.antwort || '').trim().slice(0, 4000); if (!f) return res.status(404).end(); if (t.length < 2) return res.status(400).json({ err: 'Bitte eine Antwort eingeben.' });
+  const ort = req.body.ort && ORTE.includes(req.body.ort) ? req.body.ort : 'alle';
+  run('INSERT INTO ki_wissen(frage,antwort,ort,von,ts) VALUES(?,?,?,?,?)', f.frage, t, ort, req.me.name, Date.now());
+  run('UPDATE ki_fragen SET offen=2 WHERE id=?', f.id);
+  const p = q1('SELECT * FROM people WHERE id=?', f.pid); if (p && p.id != req.me.id) notify(p, null, 'Antwort auf deine Frage', `„${esc(f.frage)}“: ${esc(t.slice(0, 300))}`, { mail: false });
+  res.json({ ok: 1 });
+});
+app.delete('/api/ki-wissen/:id', auth, coo, (req, res) => { run('DELETE FROM ki_wissen WHERE id=?', +req.params.id); res.json({ ok: 1 }); });
+app.put('/api/ki-wissen/:id', auth, coo, (req, res) => { const t = String(req.body?.antwort || '').trim().slice(0, 4000); if (t.length < 2) return res.status(400).json({ err: 'Bitte eine Antwort eingeben.' }); run('UPDATE ki_wissen SET antwort=?,ts=? WHERE id=?', t, Date.now(), +req.params.id); res.json({ ok: 1 }); });
 app.post('/api/ki-fragen/:id/erledigt', auth, coo, (req, res) => { run('UPDATE ki_fragen SET offen=2 WHERE id=?', +req.params.id); res.json({ ok: 1 }); });
 app.get('/api/ki-fragen', auth, coo, (req, res) => res.json(q('SELECT f.*,p.name FROM ki_fragen f LEFT JOIN people p ON p.id=f.pid ORDER BY f.ts DESC LIMIT 200').map(x => ({ ...x, quellen: J(x.quellen, []) }))));
 
