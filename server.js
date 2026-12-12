@@ -646,6 +646,12 @@ app.put('/api/kurse/:id', auth, coo, (req, res) => {
   const c = course(q1('SELECT * FROM courses WHERE id=?', id)), fehler = JSON.stringify([c.titel, c.fragen, c.praxis]).includes('[FEHLT]') ? 'Im Titel, in den Quizfragen oder Praxispunkten steht noch [FEHLT].' : !c.kat ? 'Bitte wählen: Spiel, Prozess oder Game-Show-Standard.' : !c.titel ? 'Der Titel fehlt.' : !ORTOK.length ? 'Wähle mindestens einen Standort.' : c.fragen.length != 5 || c.fragen.some(f => !f.f || f.a.some(x => !x)) ? 'Alle 5 Fragen brauchen drei Antworten.' : c.art == 'training' && !c.praxis.length ? 'Ein Training braucht Praxispunkte.' : ['hochgeladen', 'verarbeitung'].includes(c.status) ? 'Das Video wird noch verarbeitet.' : null;
   if (fehler) return res.status(400).json({ err: fehler });
   const ersetzt = b.ersetzt ? course(q1("SELECT * FROM courses WHERE id=? AND status='live'", +b.ersetzt)) : null;
+  if (ersetzt && b.modus == 'still') {
+    // Korrektur ohne neue Version: Inhalt in den bestehenden Kurs übernehmen, niemand muss etwas neu machen
+    run('UPDATE courses SET titel=?,kat=?,art=?,phase=?,frist=?,pfrist=?,orte=?,t=?,fragen=?,praxis=?,video=?,vtt=?,dauer=?,transkript=? WHERE id=?', c.titel, c.kat, c.art, c.phase, c.frist, c.pfrist, JSON.stringify(c.orte), JSON.stringify(c.t), JSON.stringify(c.fragen), JSON.stringify(c.praxis), c.video, c.vtt, c.dauer, c.transkript, ersetzt.id);
+    run('DELETE FROM courses WHERE id=?', id); run("DELETE FROM settings WHERE k=?", 'ersetzt_' + id);
+    return res.json({ ok: 1, id: ersetzt.id, still: 1 });
+  }
   if (ersetzt) {
     // neue Version übernimmt Fortschritt der alten
     run("UPDATE courses SET status='archiv' WHERE id=?", ersetzt.id);
