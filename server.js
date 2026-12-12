@@ -27,6 +27,8 @@ CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY,v TEXT);`);
 try { db.exec('ALTER TABLE people ADD COLUMN vorab INTEGER'); } catch {}
 try { db.exec('ALTER TABLE people ADD COLUMN eingeladen INTEGER'); } catch {}
 try { db.exec('ALTER TABLE schichten ADD COLUMN name TEXT'); } catch {}
+try { db.exec('ALTER TABLE people ADD COLUMN telefon TEXT'); } catch {}
+try { db.exec('ALTER TABLE schichten ADD COLUMN tel TEXT'); } catch {}
 db.exec('CREATE TABLE IF NOT EXISTS invites(token TEXT PRIMARY KEY,pid TEXT,expires INTEGER,used INTEGER)');
 db.exec(`CREATE TABLE IF NOT EXISTS wiki(id INTEGER PRIMARY KEY AUTOINCREMENT,titel TEXT,kat TEXT,ort TEXT,text TEXT,upd INTEGER,von TEXT);
 CREATE TABLE IF NOT EXISTS plaene(id INTEGER PRIMARY KEY AUTOINCREMENT,ort TEXT,datum INTEGER,art TEXT,titel TEXT,datei TEXT,mime TEXT,upd INTEGER,von TEXT);
@@ -193,7 +195,7 @@ app.get('/api/state', auth, (req, res) => {
   const kurseIds = new Set([...(me.rolle == 'coo' ? M.kurse.map(c => c.id) : []), ...M.zug(meP).map(c => c.id), ...leute.flatMap(p => M.zug(p).map(c => c.id))]);
   const kurse = M.kurse.filter(c => kurseIds.has(c.id)).map(c => ({ ...c, t: Object.fromEntries(Object.entries(c.t).map(([k, v]) => [k, sub(v, werte)])), fragen: undefined, transkript: undefined, nfragen: c.fragen.length, video: c.video ? '/media/' + c.video : null, vtt: c.vtt ? '/media/' + c.vtt : null }));
   const P = {};
-  for (const p of [meP, ...leute]) { const z = M.zug(p); P[p.id] = { id: p.id, vorab: !!p.vorab, email: RANG[me.rolle] >= 1 ? p.email : undefined, name: p.name, ort: p.ort, rolle: p.rolle, start: p.start, paus: p.status == 'pausiert', ps: p.rolle == 'coo' ? 'ok' : M.ps(p), phase: M.phase(p), wdh: M.wdh(p), foto: p.photo ? `/api/foto/${p.id}?v=${p.photo}` : null, foto_ok: !!p.photo_ok, ds: !!p.ds_ack, k: Object.fromEntries(z.map(c => { const g = M.G(p, c); return [c.id, { st: M.st(p, c), due: M.due(p, c), pdue: M.pdue(p, c), views: g.views || 0, last: g.last, vers: g.vers || 0, quiz: g.quiz, px: g.px, pv: g.pv && q1('SELECT name FROM people WHERE id=?', g.pv)?.name }]; })) }; }
+  for (const p of [meP, ...leute]) { const z = M.zug(p); P[p.id] = { id: p.id, vorab: !!p.vorab, email: RANG[me.rolle] >= 1 ? p.email : undefined, telefon: RANG[me.rolle] >= 1 ? q1('SELECT telefon FROM people WHERE id=?', p.id)?.telefon || q1('SELECT tel FROM schichten WHERE pid=? AND tel IS NOT NULL ORDER BY start DESC LIMIT 1', p.id)?.tel : undefined, name: p.name, ort: p.ort, rolle: p.rolle, start: p.start, paus: p.status == 'pausiert', ps: p.rolle == 'coo' ? 'ok' : M.ps(p), phase: M.phase(p), wdh: M.wdh(p), foto: p.photo ? `/api/foto/${p.id}?v=${p.photo}` : null, foto_ok: !!p.photo_ok, ds: !!p.ds_ack, k: Object.fromEntries(z.map(c => { const g = M.G(p, c); return [c.id, { st: M.st(p, c), due: M.due(p, c), pdue: M.pdue(p, c), views: g.views || 0, last: g.last, vers: g.vers || 0, quiz: g.quiz, px: g.px, pv: g.pv && q1('SELECT name FROM people WHERE id=?', g.pv)?.name }]; })) }; }
   const aend = q('SELECT * FROM aend ORDER BY id DESC LIMIT 50').map(a => ({ ...a, kurse: J(a.kurse, []), an: undefined, n: J(a.an, []).length, gelesen: q1('SELECT count(*) n FROM aend_ack WHERE aid=?', a.id).n, offen: J(a.an, []).includes(me.id) && !q1('SELECT 1 FROM aend_ack WHERE aid=? AND pid=?', a.id, me.id) }));
   const orteSicht = me.rolle == 'coo' ? ORTE : [me.ort];
   const wiki = q('SELECT id,titel,kat,ort,text,upd,von FROM wiki ORDER BY kat,titel').filter(w => w.ort == 'alle' || orteSicht.includes(w.ort));
@@ -204,7 +206,7 @@ app.get('/api/state', auth, (req, res) => {
   const schichtOrte = me.rolle == 'coo' ? ORTE : [me.ort];
   const schicht = me.rolle == 'coo' || me.rolle == 'sl' ? { positionen: [...new Set(q('SELECT DISTINCT position FROM schichten WHERE start>=?', tagStart(-14)).map(r => r.position).filter(Boolean))], heute: q('SELECT count(*) n FROM schichten WHERE start>=? AND start<?', tagStart(0), tagStart(1)).n, letzte: getS('schicht_last', null), frueh_bis: FRUEH_BIS } : undefined;
   const meineSchichten = q('SELECT start,ende,position,ort FROM schichten WHERE pid=? AND ende>=? ORDER BY start LIMIT 40', me.id, Date.now());
-  const dienst = RANG[me.rolle] < 1 ? [] : q('SELECT s.start,s.ende,s.position,s.ort,COALESCE(p.name,s.name) name FROM schichten s LEFT JOIN people p ON p.id=s.pid WHERE s.start>=? AND s.start<? ORDER BY s.start,p.name', tagStart(0), tagStart(2)).filter(x => orteSicht.includes(x.ort));
+  const dienst = RANG[me.rolle] < 1 ? [] : q('SELECT s.start,s.ende,s.position,s.ort,COALESCE(p.name,s.name) name,p.id pid,CASE WHEN length(p.telefon)>0 THEN p.telefon ELSE s.tel END telefon,p.photo,p.photo_ok FROM schichten s LEFT JOIN people p ON p.id=s.pid WHERE s.start>=? AND s.start<? ORDER BY s.start,name', tagStart(0), tagStart(2)).filter(x => orteSicht.includes(x.ort)).map(({ photo, photo_ok, ...x }) => ({ ...x, foto: photo && photo_ok ? `/api/foto/${x.pid}?v=${photo}` : null }));
   const out = { post, gesendet, schicht, meineSchichten, dienst, wiki, plaene, standorte, darf: me.rolle == 'coo' ? ['alle', ...ORTE] : me.rolle == 'sl' ? [me.ort] : [], T: M.T, me: P[me.id], orte: ORTE, kurse, P, werte, aend, phasen: M.phasen, vapid: vapid.publicKey, rolle: ROLLE };
   if (me.rolle == 'coo') {
     out.entwuerfe = q("SELECT id,titel,status,hinweis,version FROM courses WHERE status!='live' AND status!='archiv' ORDER BY id DESC");
@@ -342,7 +344,7 @@ app.post('/api/schichten-sync', (req, res) => {
 // Direkt aus Ordio holen (alle 30 Minuten, heute bis +7 Tage)
 function schichtenSpeichern(liste, von, bis) {
   db.exec('BEGIN');
-  try { run('DELETE FROM schichten WHERE start>=? AND start<?', von, bis); for (const x of liste) run('INSERT INTO schichten(pid,ort,start,ende,position,name) VALUES(?,?,?,?,?,?)', x.pid || null, x.ort, x.start, x.ende, x.position, x.name || null); db.exec('COMMIT'); }
+  try { run('DELETE FROM schichten WHERE start>=? AND start<?', von, bis); for (const x of liste) run('INSERT INTO schichten(pid,ort,start,ende,position,name,tel) VALUES(?,?,?,?,?,?,?)', x.pid || null, x.ort, x.start, x.ende, x.position, x.name || null, x.tel || null); db.exec('COMMIT'); }
   catch (e) { db.exec('ROLLBACK'); throw e; }
 }
 const ordioPos = (wa, ort) => String(wa || '').replace(/[^\p{L}\p{N} &/-]/gu, '').replace(new RegExp(ort || '§', 'i'), '').replace(/\s+/g, ' ').trim();
@@ -355,9 +357,9 @@ function ordioVerarbeiten(items, von, bis) {
       if (!status.includes(String(c.status))) continue;
       const nr = String(c.employee?.employee_number || '').trim(), mail = String(c.employee?.email || '').trim();
       const p = (nr && q1("SELECT id,ort FROM people WHERE id=? AND status!='ausgetreten'", nr)) || (mail && q1("SELECT id,ort FROM people WHERE lower(email)=lower(?) AND status!='ausgetreten'", mail));
-      const nm = ((c.employee?.first_name || '') + ' ' + (c.employee?.second_name || '')).trim();
-      if (!p) { unbekannt.add(nr || mail || nm); if (ort) liste.push({ pid: null, name: nm || nr, ort, start: st, ende: en, position: ordioPos(sh.branch_working_area?.working_area?.name, ortName) }); continue; }
-      liste.push({ pid: p.id, name: nm, ort: ort || p.ort, start: st, ende: en, position: ordioPos(sh.branch_working_area?.working_area?.name, ortName) });
+      const nm = ((c.employee?.first_name || '') + ' ' + (c.employee?.second_name || '')).trim(), tel = String(c.employee?.phone || '').trim().slice(0, 40);
+      if (!p) { unbekannt.add(nr || mail || nm); if (ort) liste.push({ pid: null, tel, name: nm || nr, ort, start: st, ende: en, position: ordioPos(sh.branch_working_area?.working_area?.name, ortName) }); continue; }
+      liste.push({ pid: p.id, tel, name: nm, ort: ort || p.ort, start: st, ende: en, position: ordioPos(sh.branch_working_area?.working_area?.name, ortName) });
     }
   }
   schichtenSpeichern(liste, von, bis);
@@ -600,12 +602,13 @@ app.post('/api/hr-sync', async (req, res) => {
   const rows = Array.isArray(req.body.rows) ? req.body.rows : [], bericht = { neu: 0, geaendert: 0, ausgetreten: 0, fehler: [] }, ids = new Set();
   const feld = (r, ...n) => { for (const k of Object.keys(r)) if (n.some(x => k.toLowerCase().replace(/[^a-zäöü]/g, '').includes(x))) return String(r[k] ?? '').trim(); return ''; };
   for (const r of rows) {
-    const id = feld(r, 'personalnummer', 'persnr', 'nummer'), name = feld(r, 'name'), email = feld(r, 'email', 'mail'), ortT = feld(r, 'standort', 'ort'), st = statusVon(feld(r, 'status')), rolle = rolleVon(feld(r, 'rolle', 'titel', 'position', 'funktion'), name);
+    const tel = feld(r, 'telefon', 'handy', 'mobil', 'phone'), id = feld(r, 'personalnummer', 'persnr', 'nummer'), name = feld(r, 'name'), email = feld(r, 'email', 'mail'), ortT = feld(r, 'standort', 'ort'), st = statusVon(feld(r, 'status')), rolle = rolleVon(feld(r, 'rolle', 'titel', 'position', 'funktion'), name);
     if (!id) continue; ids.add(id); if (rolle == 'skip') continue;
     const ort = rolle == 'coo' ? 'alle' : ORTE.find(o => slug(o) == slug(ortT)); if (!ort) { bericht.fehler.push(`${id}: Standort „${ortT}“ unbekannt`); continue; }
     if (!email && st == 'aktiv') bericht.fehler.push(`${id}: E-Mail fehlt`);
     const alt = q1('SELECT * FROM people WHERE id=?', id);
     const rolleNeu = alt => alt && alt.rolle == 'tl' && rolle == 'gm' ? 'tl' : rolle;
+    if (tel) setTimeout(() => run('UPDATE people SET telefon=? WHERE id=?', tel.slice(0, 40), id), 0);
     if (!alt && st != 'ausgetreten' && uebernehmen(id, email)) { run('UPDATE people SET name=?,ort=?,rolle=?,status=? WHERE id=?', name, ort, rolle, st, id); bericht.uebernommen = (bericht.uebernommen || 0) + 1; continue; }
     if (!alt) { if (st == 'ausgetreten') continue; run('INSERT INTO people(id,name,email,ort,rolle,status,start) VALUES(?,?,?,?,?,?,?)', id, name, email, ort, rolle, st, today()); bericht.neu++; if (email && st == 'aktiv') await willkommen(q1('SELECT * FROM people WHERE id=?', id)); continue; }
     if (alt.name != name || alt.email != email || alt.ort != ort || alt.rolle != rolleNeu(alt) || alt.status != st) {
@@ -674,6 +677,8 @@ app.use(express.static(path.join(__dirname, 'public'), { maxAge: '1h', setHeader
 app.get('/api/health', (req, res) => res.json({ ok: 1, kurse: q1('SELECT count(*) n FROM courses').n, mail: !!mailer, ki: !!ENV.GEMINI_API_KEY }));
 if (process.argv[2] == 'mailtest') { (async () => { try { await mailer.verify(); console.log('Mailserver OK. Sende Test an', process.argv[3]); await mailer.sendMail({ from: `"Showdown Crew" <${ENV.MAIL_FROM || ENV.SMTP_USER}>`, to: process.argv[3], subject: 'Test von Showdown Crew', html: mailHtml('Test', 'Der E-Mail-Versand funktioniert.') }); console.log('Gesendet.'); } catch (e) { console.log('FEHLER:', e.message); } process.exit(0); })(); }
 app.get(/^\/(?!api|media|plan\/).*/, (req, res) => res.set('Cache-Control', 'no-cache').sendFile(path.join(__dirname, 'public', 'index.html')));
+
+app.use((err, req, res, next) => { log('Fehler', req.method, req.path, err.message); res.status(500).json({ err: 'Da ist etwas schiefgelaufen. Bitte gleich noch einmal versuchen.' }); });
 
 // ---------- Erster Start / Befehle ----------
 const cmd = process.argv[2];
