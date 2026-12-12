@@ -570,10 +570,10 @@ setInterval(stuendlich, 60 * 60e3); setTimeout(stuendlich, 20e3);
 
 // ---------- Oberfläche ----------
 app.get('/sw.js', (req, res) => res.set('Service-Worker-Allowed', '/').sendFile(path.join(__dirname, 'public', 'sw.js')));
-app.use(express.static(path.join(__dirname, 'public'), { maxAge: '1h' }));
+app.use(express.static(path.join(__dirname, 'public'), { maxAge: '1h', setHeaders: (res, f) => { if (/\.(html|js|webmanifest)$/.test(f)) res.set('Cache-Control', 'no-cache'); } }));
 app.get('/api/health', (req, res) => res.json({ ok: 1, kurse: q1('SELECT count(*) n FROM courses').n, mail: !!mailer, ki: !!ENV.GEMINI_API_KEY }));
 if (process.argv[2] == 'mailtest') { (async () => { try { await mailer.verify(); console.log('Mailserver OK. Sende Test an', process.argv[3]); await mailer.sendMail({ from: `"Showdown Crew" <${ENV.MAIL_FROM || ENV.SMTP_USER}>`, to: process.argv[3], subject: 'Test von Showdown Crew', html: mailHtml('Test', 'Der E-Mail-Versand funktioniert.') }); console.log('Gesendet.'); } catch (e) { console.log('FEHLER:', e.message); } process.exit(0); })(); }
-app.get(/^\/(?!api|media|plan\/).*/, (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
+app.get(/^\/(?!api|media|plan\/).*/, (req, res) => res.set('Cache-Control', 'no-cache').sendFile(path.join(__dirname, 'public', 'index.html')));
 
 // ---------- Erster Start / Befehle ----------
 const cmd = process.argv[2];
