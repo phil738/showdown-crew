@@ -25,6 +25,8 @@ CREATE TABLE IF NOT EXISTS mail_log(key TEXT PRIMARY KEY,an TEXT,betreff TEXT,ta
 CREATE TABLE IF NOT EXISTS push_subs(endpoint TEXT PRIMARY KEY,pid TEXT,sub TEXT);
 CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY,v TEXT);`);
 try { db.exec('ALTER TABLE people ADD COLUMN vorab INTEGER'); } catch {}
+try { db.exec('ALTER TABLE people ADD COLUMN eingeladen INTEGER'); } catch {}
+try { db.exec('ALTER TABLE schichten ADD COLUMN name TEXT'); } catch {}
 db.exec('CREATE TABLE IF NOT EXISTS invites(token TEXT PRIMARY KEY,pid TEXT,expires INTEGER,used INTEGER)');
 db.exec(`CREATE TABLE IF NOT EXISTS wiki(id INTEGER PRIMARY KEY AUTOINCREMENT,titel TEXT,kat TEXT,ort TEXT,text TEXT,upd INTEGER,von TEXT);
 CREATE TABLE IF NOT EXISTS plaene(id INTEGER PRIMARY KEY AUTOINCREMENT,ort TEXT,datum INTEGER,art TEXT,titel TEXT,datei TEXT,mime TEXT,upd INTEGER,von TEXT);
@@ -80,8 +82,11 @@ const mailer = ENV.SMTP_USER ? nodemailer.createTransport({ host: ENV.SMTP_HOST 
 let vapid = getS('vapid'); if (!vapid) { vapid = webpush.generateVAPIDKeys(); setS('vapid', vapid); }
 webpush.setVapidDetails('mailto:' + (ENV.MAIL_FROM || ENV.SMTP_USER || 'crew@example.com'), vapid.publicKey, vapid.privateKey);
 const mailHtml = (titel, text, knopf = 'Showdown Crew öffnen', link = BASE_URL) => `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#17353d"><div style="background:#17353d;color:#fff;padding:18px 22px;font-size:20px;font-weight:bold">Showdown Crew</div><div style="padding:22px;border:1px solid #d5dfe3"><h2 style="margin:0 0 12px">${esc(titel)}</h2><p style="font-size:16px;line-height:1.5">${text}</p><p><a href="${link}" style="display:inline-block;background:#ed6c06;color:#1c1204;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:bold">${knopf}</a></p></div><p style="font-size:13px;color:#51676e;padding:12px 22px">Diese E-Mail wurde automatisch verschickt. Bitte nicht antworten. Bei Fragen wende dich an deine Standortleitung.</p></div>`;
-async function notify(p, key, betreff, text, { mail = true, push = true, url = '/' } = {}) {
+// Testbetrieb: Solange die App nicht gestartet ist, gehen automatische Mails und Pushs nur an den COO.
+const live = () => !!getS('live', false);
+async function notify(p, key, betreff, text, { mail = true, push = true, url = '/', force = false } = {}) {
   if (key && q1('SELECT 1 FROM mail_log WHERE key=?', key)) return;
+  if (!live() && !force && p.rolle != 'coo') { log('[Testbetrieb, nicht gesendet] an', p.name, '|', betreff); return; }
   let ok = 0;
   if (mail && p.email) {
     if (mailer) { try { await mailer.sendMail({ from: `"Showdown Crew" <${ENV.MAIL_FROM || ENV.SMTP_USER}>`, to: p.email, subject: betreff, html: mailHtml(betreff, text, undefined, BASE_URL + url) }); ok = 1; } catch (e) { log('Mailfehler', p.id, e.message); } }
@@ -174,7 +179,7 @@ app.post('/api/login', (req, res) => {
 function findeLogin(x) { if (!x) return null; if (x.includes('@')) { const l = q("SELECT * FROM people WHERE lower(email)=lower(?) AND status!='ausgetreten'", x); return l.length == 1 ? l[0] : null; } return q1("SELECT * FROM people WHERE id=? AND status!='ausgetreten'", x); }
 app.post('/api/pin-vergessen', async (req, res) => {
   const p = findeLogin(String(req.body.nr || '').trim());
-  if (p && p.email && !q1('SELECT 1 FROM mail_log WHERE key=?', 'pin|' + p.id + '|' + Math.floor(Date.now() / 6e5))) { const pin = newPin(); run('UPDATE people SET pin_hash=? WHERE id=?', hash(pin), p.id); await notify(p, 'pin|' + p.id + '|' + Math.floor(Date.now() / 6e5), 'Deine neue PIN für Showdown Crew', `${p.vorab ? `Deine Anmeldung: <b>${esc(p.email)}</b>` : `Deine Personalnummer: <b>${esc(p.id)}</b>`}<br>Deine neue PIN: <b style="font-size:22px">${pin}</b>`, { push: false }); }
+  if (p && p.email && !q1('SELECT 1 FROM mail_log WHERE key=?', 'pin|' + p.id + '|' + Math.floor(Date.now() / 6e5))) { const pin = newPin(); run('UPDATE people SET pin_hash=? WHERE id=?', hash(pin), p.id); await notify(p, 'pin|' + p.id + '|' + Math.floor(Date.now() / 6e5), 'Deine neue PIN für Showdown Crew', `${p.vorab ? `Deine Anmeldung: <b>${esc(p.email)}</b>` : `Deine Personalnummer: <b>${esc(p.id)}</b>`}<br>Deine neue PIN: <b style="font-size:22px">${pin}</b>`, { push: false, force: true }); }
   res.json({ ok: 1, msg: 'Falls die Angabe stimmt, kommt gleich eine E-Mail mit neuer PIN.' });
 });
 app.post('/api/logout', (req, res) => { const t = cookie(req).crew; if (t) run('DELETE FROM sessions WHERE token=?', t); res.set('Set-Cookie', 'crew=; Path=/; Max-Age=0').json({ ok: 1 }); });
@@ -199,7 +204,7 @@ app.get('/api/state', auth, (req, res) => {
   const schichtOrte = me.rolle == 'coo' ? ORTE : [me.ort];
   const schicht = me.rolle == 'coo' || me.rolle == 'sl' ? { positionen: [...new Set(q('SELECT DISTINCT position FROM schichten WHERE start>=?', tagStart(-14)).map(r => r.position).filter(Boolean))], heute: q('SELECT count(*) n FROM schichten WHERE start>=? AND start<?', tagStart(0), tagStart(1)).n, letzte: getS('schicht_last', null), frueh_bis: FRUEH_BIS } : undefined;
   const meineSchichten = q('SELECT start,ende,position,ort FROM schichten WHERE pid=? AND ende>=? ORDER BY start LIMIT 40', me.id, Date.now());
-  const dienst = RANG[me.rolle] < 1 ? [] : q('SELECT s.start,s.ende,s.position,s.ort,p.name FROM schichten s JOIN people p ON p.id=s.pid WHERE s.start>=? AND s.start<? ORDER BY s.start,p.name', tagStart(0), tagStart(2)).filter(x => orteSicht.includes(x.ort));
+  const dienst = RANG[me.rolle] < 1 ? [] : q('SELECT s.start,s.ende,s.position,s.ort,COALESCE(p.name,s.name) name FROM schichten s LEFT JOIN people p ON p.id=s.pid WHERE s.start>=? AND s.start<? ORDER BY s.start,p.name', tagStart(0), tagStart(2)).filter(x => orteSicht.includes(x.ort));
   const out = { post, gesendet, schicht, meineSchichten, dienst, wiki, plaene, standorte, darf: me.rolle == 'coo' ? ['alle', ...ORTE] : me.rolle == 'sl' ? [me.ort] : [], T: M.T, me: P[me.id], orte: ORTE, kurse, P, werte, aend, phasen: M.phasen, vapid: vapid.publicKey, rolle: ROLLE };
   if (me.rolle == 'coo') {
     out.entwuerfe = q("SELECT id,titel,status,hinweis,version FROM courses WHERE status!='live' AND status!='archiv' ORDER BY id DESC");
@@ -208,6 +213,7 @@ app.get('/api/state', auth, (req, res) => {
     out.fragenText = Object.fromEntries(M.kurse.map(c => [c.id, c.fragen.map(f => sub(f.f, werte))]));
     out.treffer = Object.fromEntries(werte.map(w => [w.id, q('SELECT id,titel,t,fragen FROM courses WHERE status=\'live\'').filter(c => (c.t + c.fragen).includes('{{' + w.id + '}}')).map(c => c.titel)]));
     out.hr = getS('hr_last', null);
+    out.live = live(); out.nichtEingeladen = q1("SELECT count(*) n FROM people WHERE status='aktiv' AND rolle!='coo' AND vorab IS NULL AND eingeladen IS NULL AND email!=''").n;
     out.update = updateInfo();
     out.ausgetreten = q("SELECT id,name,ort FROM people WHERE status='ausgetreten'");
   }
@@ -336,7 +342,7 @@ app.post('/api/schichten-sync', (req, res) => {
 // Direkt aus Ordio holen (alle 30 Minuten, heute bis +7 Tage)
 function schichtenSpeichern(liste, von, bis) {
   db.exec('BEGIN');
-  try { run('DELETE FROM schichten WHERE start>=? AND start<?', von, bis); for (const x of liste) run('INSERT INTO schichten(pid,ort,start,ende,position) VALUES(?,?,?,?,?)', x.pid, x.ort, x.start, x.ende, x.position); db.exec('COMMIT'); }
+  try { run('DELETE FROM schichten WHERE start>=? AND start<?', von, bis); for (const x of liste) run('INSERT INTO schichten(pid,ort,start,ende,position,name) VALUES(?,?,?,?,?,?)', x.pid || null, x.ort, x.start, x.ende, x.position, x.name || null); db.exec('COMMIT'); }
   catch (e) { db.exec('ROLLBACK'); throw e; }
 }
 const ordioPos = (wa, ort) => String(wa || '').replace(/[^\p{L}\p{N} &/-]/gu, '').replace(new RegExp(ort || '§', 'i'), '').replace(/\s+/g, ' ').trim();
@@ -349,12 +355,13 @@ function ordioVerarbeiten(items, von, bis) {
       if (!status.includes(String(c.status))) continue;
       const nr = String(c.employee?.employee_number || '').trim(), mail = String(c.employee?.email || '').trim();
       const p = (nr && q1("SELECT id,ort FROM people WHERE id=? AND status!='ausgetreten'", nr)) || (mail && q1("SELECT id,ort FROM people WHERE lower(email)=lower(?) AND status!='ausgetreten'", mail));
-      if (!p) { unbekannt.add(nr || mail || ((c.employee?.first_name || '') + ' ' + (c.employee?.second_name || '')).trim()); continue; }
-      liste.push({ pid: p.id, ort: ort || p.ort, start: st, ende: en, position: ordioPos(sh.branch_working_area?.working_area?.name, ortName) });
+      const nm = ((c.employee?.first_name || '') + ' ' + (c.employee?.second_name || '')).trim();
+      if (!p) { unbekannt.add(nr || mail || nm); if (ort) liste.push({ pid: null, name: nm || nr, ort, start: st, ende: en, position: ordioPos(sh.branch_working_area?.working_area?.name, ortName) }); continue; }
+      liste.push({ pid: p.id, name: nm, ort: ort || p.ort, start: st, ende: en, position: ordioPos(sh.branch_working_area?.working_area?.name, ortName) });
     }
   }
   schichtenSpeichern(liste, von, bis);
-  return { gespeichert: liste.length, unbekannt: [...unbekannt], liste };
+  return { gespeichert: liste.filter(x => x.pid).length, ohneApp: liste.filter(x => !x.pid).length, unbekannt: [...unbekannt], liste };
 }
 async function ordioSync() {
   if (!ENV.ORDIO_API_KEY) return { err: 'Kein ORDIO_API_KEY eingetragen.' };
@@ -366,8 +373,8 @@ async function ordioSync() {
     if (!r.ok) { const e = { err: `Ordio antwortet mit ${r.status}${r.status == 401 || r.status == 403 ? ' (Schlüssel oder Header falsch)' : ''}.` }; setS('schicht_last', { zeit: new Date().toLocaleString('de-DE'), quelle: 'Ordio', ...e }); return e; }
     const j = await r.json(); if (j?.data?.has_more || j?.has_more) mehr++; alle.push(...(j?.data?.items || j?.items || []));
   }
-  const rr = ordioVerarbeiten(alle, von, bis); liste.push(...rr.liste); rr.unbekannt.forEach(x => unbekannt.add(x));
-  const b = { zeit: new Date().toLocaleString('de-DE'), quelle: 'Ordio', gespeichert: liste.length, unbekannt: [...unbekannt].slice(0, 20), unvollstaendig: mehr ? `An ${mehr} Tagen hat Ordio nicht alle Schichten geliefert.` : null };
+  const rr = ordioVerarbeiten(alle, von, bis); liste.push(...rr.liste.filter(x => x.pid)); rr.unbekannt.forEach(x => unbekannt.add(x));
+  const b = { zeit: new Date().toLocaleString('de-DE'), quelle: 'Ordio', gespeichert: liste.length, ohneApp: rr.ohneApp, unbekannt: [...unbekannt].slice(0, 20), unvollstaendig: mehr ? `An ${mehr} Tagen hat Ordio nicht alle Schichten geliefert.` : null };
   setS('schicht_last', b); return b;
 }
 if (ENV.ORDIO_API_KEY) { setInterval(() => ordioSync().catch(e => log('Ordio', e.message)), 30 * 60e3); setTimeout(() => ordioSync().catch(e => log('Ordio', e.message)), 15e3); }
@@ -530,7 +537,7 @@ async function einladen(p) {
   const tok = crypto.randomBytes(24).toString('hex'), pin = newPin();
   run('UPDATE invites SET used=-1 WHERE pid=? AND used IS NULL', p.id); run('INSERT INTO invites VALUES(?,?,?,NULL)', tok, p.id, Date.now() + 14 * 864e5);
   run('UPDATE people SET pin_hash=?,fails=0,locked_until=0 WHERE id=?', hash(pin), p.id);
-  await notify(p, 'inv|' + tok, 'Willkommen bei Showdown: dein Onboarding', `Hallo ${esc(p.name.split(' ')[0])},<br>schön, dass du bald bei uns startest! Hier kannst du dich schon vorab auf deine ersten Schichten vorbereiten.<br><br>Der Knopf unten ist 14 Tage gültig und funktioniert einmal. Danach meldest du dich so an:<br>E-Mail: <b>${esc(p.email)}</b><br>PIN: <b style="font-size:22px">${pin}</b>`, { push: false, url: '/einladung/' + tok });
+  await notify(p, 'inv|' + tok, 'Willkommen bei Showdown: dein Onboarding', `Hallo ${esc(p.name.split(' ')[0])},<br>schön, dass du bald bei uns startest! Hier kannst du dich schon vorab auf deine ersten Schichten vorbereiten.<br><br>Der Knopf unten ist 14 Tage gültig und funktioniert einmal. Danach meldest du dich so an:<br>E-Mail: <b>${esc(p.email)}</b><br>PIN: <b style="font-size:22px">${pin}</b>`, { push: false, url: '/einladung/' + tok, force: true });
 }
 app.post('/api/vorab', auth, leit, async (req, res) => {
   const b = req.body, email = String(b.email || '').trim().toLowerCase(), name = String(b.name || '').trim(), ort = req.me.rolle == 'coo' ? b.ort : req.me.ort;
@@ -564,7 +571,7 @@ app.post('/api/personen', auth, coo, async (req, res) => {
   if (q1('SELECT 1 FROM people WHERE id=?', id)) return res.status(400).json({ err: 'Diese Personalnummer gibt es schon.' });
   const ue = uebernehmen(id, b.email); if (ue) { run('UPDATE people SET name=?,ort=?,rolle=? WHERE id=?', b.name.trim(), b.ort, b.rolle, id); return res.json({ ok: 1, msg: 'Vorab-Profil übernommen. Bisherige Kurse sind angerechnet.' }); }
   run("INSERT INTO people(id,name,email,ort,rolle,status,start) VALUES(?,?,?,?,?,'aktiv',?)", id, b.name.trim(), String(b.email || '').trim(), b.ort, b.rolle, today());
-  await willkommen(q1('SELECT * FROM people WHERE id=?', id)); res.json({ ok: 1 });
+  await willkommen(q1('SELECT * FROM people WHERE id=?', id), false, true); res.json({ ok: 1, msg: live() ? undefined : 'Angelegt. Testbetrieb: Die PIN-Mail ging trotzdem raus, weil du die Person von Hand angelegt hast.' });
 });
 app.post('/api/personen/:id/rolle', auth, leit, (req, res) => {
   const p = q1("SELECT * FROM people WHERE id=? AND status!='ausgetreten'", req.params.id), r = req.body.rolle;
@@ -573,10 +580,11 @@ app.post('/api/personen/:id/rolle', auth, leit, (req, res) => {
   notify(p, null, r == 'tl' ? 'Du bist jetzt Teamlead' : 'Deine Rolle wurde geändert', r == 'tl' ? 'Du kannst jetzt Praxisabnahmen machen und siehst deinen Standort. Bitte melde dich einmal neu an.' : 'Du bist jetzt wieder als Game Master eingetragen.', { mail: false });
   res.json({ ok: 1 });
 });
-app.post('/api/personen/:id/pin', auth, leit, async (req, res) => { const p = q1('SELECT * FROM people WHERE id=?', req.params.id); if (!p || !sieht(req.me, p)) return res.status(404).end(); await willkommen(p, true); res.json({ ok: 1 }); });
-async function willkommen(p, neuePin) {
-  const pin = newPin(); run('UPDATE people SET pin_hash=?,fails=0,locked_until=0 WHERE id=?', hash(pin), p.id);
-  await notify(p, `pin|${p.id}|${Date.now()}`, neuePin ? 'Deine neue PIN für Showdown Crew' : 'Willkommen bei Showdown Crew', `${neuePin ? '' : 'Hier lernst du alle Spiele und Abläufe. '}Melde dich an unter <b>${esc(BASE_URL.replace(/^https?:\/\//, ''))}</b><br><br>Personalnummer: <b>${esc(p.id)}</b><br>PIN: <b style="font-size:22px">${pin}</b><br><br>Tipp: Leg die App auf deinen Startbildschirm, dann bekommst du Push-Nachrichten.`, { push: false });
+app.post('/api/personen/:id/pin', auth, leit, async (req, res) => { const p = q1('SELECT * FROM people WHERE id=?', req.params.id); if (!p || !sieht(req.me, p)) return res.status(404).end(); await willkommen(p, true, true); res.json({ ok: 1 }); });
+async function willkommen(p, neuePin, force) {
+  if (!live() && !force && p.rolle != 'coo') return null;
+  const pin = newPin(); run('UPDATE people SET pin_hash=?,fails=0,locked_until=0,eingeladen=? WHERE id=?', hash(pin), today(), p.id);
+  await notify(p, `pin|${p.id}|${Date.now()}`, neuePin ? 'Deine neue PIN für Showdown Crew' : 'Willkommen bei Showdown Crew', `${neuePin ? '' : 'Hier lernst du alle Spiele und Abläufe. '}Melde dich an unter <b>${esc(BASE_URL.replace(/^https?:\/\//, ''))}</b><br><br>Personalnummer: <b>${esc(p.id)}</b><br>PIN: <b style="font-size:22px">${pin}</b><br><br>Tipp: Leg die App auf deinen Startbildschirm, dann bekommst du Push-Nachrichten.`, { push: false, force: true });
   return pin;
 }
 
@@ -619,6 +627,13 @@ function updateInfo() {
   const av = rd('update-available'), [commit, ...text] = (av || '').split('\n');
   return { verfuegbar: av ? { commit: commit.slice(0, 7), text: text.join(' ') } : null, angefragt: fs.existsSync(UF('update-requested')), status: rd('update-status'), version: (rd('.deployed') || 'manuell').slice(0, 7) };
 }
+app.post('/api/start', auth, coo, async (req, res) => {
+  if (live()) return res.json({ ok: 1, n: 0 });
+  setS('live', { seit: new Date().toISOString() });
+  const l = q("SELECT * FROM people WHERE status='aktiv' AND rolle!='coo' AND vorab IS NULL AND eingeladen IS NULL AND email!=''");
+  res.json({ ok: 1, n: l.length });
+  for (const p of l) { await willkommen(p); await new Promise(r => setTimeout(r, 400)); }
+});
 app.post('/api/update', auth, coo, (req, res) => { if (!updateInfo().verfuegbar) return res.status(400).json({ err: 'Kein Update verfügbar.' }); fs.writeFileSync(UF('update-requested'), new Date().toISOString()); res.json({ ok: 1 }); });
 function updatePruefen() {
   const u = updateInfo(), c = q1("SELECT * FROM people WHERE rolle='coo' AND status='aktiv'"); if (!c) return;
