@@ -1,6 +1,6 @@
 {
 // Passen Seitenvorlage und App-Logik nicht zusammen (alter Zwischenspeicher), höchstens einmal je Version neu laden. Die App startet in jedem Fall.
-const CREW_V = '20';
+const CREW_V = '21';
 try { if (document.querySelector('meta[name=crew-v]')?.content !== CREW_V && localStorage.getItem('crew-rl') !== CREW_V) { localStorage.setItem('crew-rl', CREW_V); setTimeout(() => location.reload(), 50); } } catch {}
 const $ = id => document.getElementById(id), app = $('app');
 const e = x => String(x ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -52,7 +52,7 @@ function render() { setTimeout(() => kiRender(false), 0);
   const sc = SC[V.s] && (sek() != 'lernen' || NAV[rolle()].some(n => n[0] == root()) || (['edit'].includes(V.s) && rolle() == 'coo')) ? SC[V.s] : SC[NAV[rolle()][0][0]];
   const r = root();
   const nav = NAV[rolle()], zeigNav = sek() == 'lernen' && (nav.length > 1 || (S.me.rolle == 'coo' && !GMV));
-  app.innerHTML = `<header><div class="hb"><button class="logo" data-a="tab" data-x="lernen" aria-label="Zur Startseite"><img src="/logo-hell.png" alt="Showdown"></button><span class="sp"></span><button class="sbtn" data-a="go" data-x="suche" aria-label="Suche">${ICON.such}</button><button class="av2" data-a="tab" data-x="profil" aria-label="Profil: ${e(S.me.name)}">${S.me.foto ? `<img src="${e(S.me.foto)}" alt="">` : e((S.me.name.match(/\p{L}+/gu) || ['?']).map(w => w[0]).slice(0, 2).join('').toUpperCase())}</button></div>${zeigNav ? `<nav>${nav.map(([k, n]) => `<button data-a="go" data-x="${k}"${k == r ? ' aria-current="page"' : ''}>${n}</button>`).join('')}${S.me.rolle == 'coo' && !GMV ? `<button data-a="gmv" style="color:var(--o)">Game-Master-Ansicht</button>` : ''}</nav>` : ''}</header>${GMV && S.me.rolle == 'coo' ? '<div style="background:var(--o);color:#1c1204;padding:10px 16px;font-weight:800;display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap"><span>Game-Master-Ansicht mit allen Kursen. Zählt nicht in der Statistik.</span><button class="btn" data-a="gmv">Zurück zur COO-Ansicht</button></div>' : ''}<main>${sc()}</main><div class="tabs">${TABS.map(([k, n]) => `<button data-a="tab" data-x="${k}"${sek() == k ? ' aria-current="page"' : ''}>${ICON[k]}<span>${n}</span></button>`).join('')}</div>`;
+  app.innerHTML = `<header><div class="hb"><button class="logo" data-a="tab" data-x="lernen" aria-label="Zur Startseite"><img src="/logo-hell.png" alt="Showdown"></button><span class="sp"></span>${S.ki ? `<button class="kibtn" data-a="kiAuf" aria-label="Crew-KI fragen">${ICON.ki}<span>KI</span>${KI.chat.length ? '<i></i>' : ''}</button>` : ''}<button class="sbtn" data-a="go" data-x="suche" aria-label="Suche">${ICON.such}</button><button class="av2" data-a="tab" data-x="profil" aria-label="Profil: ${e(S.me.name)}">${S.me.foto ? `<img src="${e(S.me.foto)}" alt="">` : e((S.me.name.match(/\p{L}+/gu) || ['?']).map(w => w[0]).slice(0, 2).join('').toUpperCase())}</button></div>${zeigNav ? `<nav>${nav.map(([k, n]) => `<button data-a="go" data-x="${k}"${k == r ? ' aria-current="page"' : ''}>${n}</button>`).join('')}${S.me.rolle == 'coo' && !GMV ? `<button data-a="gmv" style="color:var(--o)">Game-Master-Ansicht</button>` : ''}</nav>` : ''}</header>${GMV && S.me.rolle == 'coo' ? '<div style="background:var(--o);color:#1c1204;padding:10px 16px;font-weight:800;display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap"><span>Game-Master-Ansicht mit allen Kursen. Zählt nicht in der Statistik.</span><button class="btn" data-a="gmv">Zurück zur COO-Ansicht</button></div>' : ''}<main>${sc()}</main><div class="tabs">${TABS.map(([k, n]) => `<button data-a="tab" data-x="${k}"${sek() == k ? ' aria-current="page"' : ''}>${ICON[k]}<span>${n}</span></button>`).join('')}</div>`;
   after();
 }
 const dsT = `<p><b>Was wir speichern:</b> Name, Personalnummer, E-Mail, Telefonnummer (nur für deine Teamleads und Standortleitung sichtbar), Standort, Rolle, deine Schichten aus dem Dienstplan, dein Onboarding- und Kursstand, Quizversuche, Praxisabnahmen, Videoaufrufe und Fristen. Ein Profilfoto, wenn du selbst eins hochlädst oder im Feedback-Tool eins von dir hinterlegt ist.</p><p><b>Wozu:</b> Damit alle sicher geschult sind und wir sehen, wo noch Unterstützung fehlt.</p><p><b>Wer es sieht:</b> Du selbst, deine Teamleads und Standortleitung sowie der COO. Ein freigegebenes Profilfoto und dein Vorname erscheinen in der Gäste-Bewertung.</p><p><b>Wie lange:</b> Solange du bei uns arbeitest. Sechs Monate nach deinem Austritt löschen wir deine Daten automatisch.</p><p><b>Deine Rechte:</b> Du kannst Auskunft, Berichtigung oder Löschung verlangen, der Verarbeitung widersprechen und dich bei der Datenschutzbehörde beschweren.</p><p class="s">Rechtsgrundlage, Verantwortlicher und Kontakt ergänzt die Geschäftsführung.</p>`;
@@ -341,6 +341,7 @@ const A = {
   edit: x => openEdit(+x),
   async kopie(x) { const j = await api(`/api/kurse/${x}/kopie`, {}); openEdit(j.id); },
   kiOffen() { F.kio = true; go('kifragen'); },
+  kiAuf() { if (KI.offen) { kiZu(); return; } KI.offen = true; kiSave(); kiRender(true); setTimeout(() => $('kix')?.focus(), 250); },
   async prSave() { const r = await api('/api/einstellungen', V.pr, 'PUT'); S.prefs = r.prefs; V.pr = null; toast('Gespeichert.'); go('profil'); },
   kio(x) { F.kio = x == 'alle' ? false : x == 'erg' ? 'erg' : true; V.kia = V.kiw = 0; render(); },
   kiaAuf(x) { V.kia = +x || 0; render(); if (x) setTimeout(() => $('kat')?.focus(), 50); },
@@ -413,18 +414,27 @@ const KI = { offen: false, chat: [], busy: false };
 try { const g = JSON.parse(sessionStorage.getItem('crew-ki') || '{}'); KI.chat = g.chat || []; KI.offen = !!g.offen; } catch {}
 const kiSave = () => { try { sessionStorage.setItem('crew-ki', JSON.stringify({ chat: KI.chat.slice(-20), offen: KI.offen })); } catch {} };
 const kiW = document.createElement('div'); kiW.id = 'kiw'; document.body.appendChild(kiW);
+function kiPunkt() { const b = document.querySelector('.kibtn'); if (!b) return; const i = b.querySelector('i'); if (KI.chat.length && !i) b.insertAdjacentHTML('beforeend', '<i></i>'); if (!KI.chat.length && i) i.remove(); }
+function kiZu() { const p = kiW.querySelector('.kip'); KI.offen = false; kiSave(); kiPunkt(); if (!p) { kiRender(true); return; } p.classList.add('weg'); setTimeout(() => kiRender(true), 200); }
+function kiZieh() { const p = kiW.querySelector('.kip'); if (!p) return; let y0 = null, dy = 0;
+  for (const el of p.querySelectorAll('.kigrab,.kih')) { el.style.touchAction = 'none';
+    el.onpointerdown = ev => { if (ev.target.closest('button')) return; y0 = ev.clientY; dy = 0; el.setPointerCapture(ev.pointerId); p.style.transition = 'none'; };
+    el.onpointermove = ev => { if (y0 == null) return; dy = Math.min(0, ev.clientY - y0); p.style.transform = `translateY(${dy}px)`; p.style.opacity = String(Math.max(.3, 1 + dy / 300)); };
+    el.onpointerup = el.onpointercancel = () => { if (y0 == null) return; y0 = null; p.style.transition = ''; if (dy < -60) kiZu(); else { p.style.transform = ''; p.style.opacity = ''; } }; } }
 function kiMsgs() { return KI.chat.length ? KI.chat.map(x => `<div class="kq">${e(x.f)}</div>${x.a == null ? '<div class="ka kdenk"><span class="kdots"><i></i><i></i><i></i></span> Denkt nach …</div>' : `<div class="ka${x.ok === false ? ' kn' : ''}">${md(x.a)}${x.roh != null ? '<span class="kcur"></span>' : ''}${(x.q || []).length ? `<div class="row" style="margin-top:8px;gap:6px">${x.q.map(y => y.a ? `<button class="btn alt kqb" data-k="${y.a}" data-x="${e(y.x)}">${e(y.n)}</button>` : `<span class="tag">${e(y.n)}</span>`).join('')}</div>` : ''}</div>`}`).join('') : '<p class="s" style="margin:4px 0 0">Frag alles zu deinen Kursen, Abläufen, Standorten und Preisen. Die KI antwortet nur aus den Inhalten dieser App. Findet sie nichts, geht deine Frage an den COO.</p>'; }
 function kiRender(voll) {
   if (!S || !S.ki || !S.me) { kiW.innerHTML = ''; return; }
   document.body.classList.toggle('kiauf', KI.offen);
-  if (!KI.offen) { kiW.innerHTML = `<button class="kifab" data-k="auf" aria-label="Crew-KI öffnen">${ICON.ki}${KI.chat.length ? '<i></i>' : ''}</button>`; return; }
+  if (!KI.offen) { kiW.innerHTML = ''; return; }
+  const top = Math.round((document.querySelector('header')?.getBoundingClientRect().bottom || 60) + 6);
   if (!voll && $('kim')) { $('kim').innerHTML = kiMsgs(); $('kis').disabled = KI.busy; $('kim').scrollTop = $('kim').scrollHeight; return; }
-  kiW.innerHTML = `<div class="kip" role="dialog" aria-label="Crew-KI"><div class="kih"><b>${ICON.ki} Crew-KI</b><span class="sp"></span>${KI.chat.length ? '<button class="btn alt kqb" data-k="neu">Neues Thema</button>' : ''}<button class="kix" data-k="zu" aria-label="Minimieren">${I('<path d="M6 9l6 6 6-6"/>')}</button></div><div id="kim" class="kim">${kiMsgs()}</div><form id="kif" class="kif"><textarea id="kix" rows="1" placeholder="${KI.chat.length ? 'Nachfrage …' : 'Deine Frage …'}" aria-label="Frage an die Crew-KI"></textarea><button id="kis" class="btn go" type="submit"${KI.busy ? ' disabled' : ''} aria-label="Senden">${I('<path d="M4 12l16-8-6 16-3-7z"/>')}</button></form></div>`;
+  kiW.innerHTML = `<div class="kip" role="dialog" aria-label="Crew-KI" style="top:${top}px;height:min(560px,calc(100dvh - ${top}px - 90px))"><div class="kih"><b>${ICON.ki} Crew-KI</b><span class="sp"></span>${KI.chat.length ? '<button class="btn alt kqb" data-k="neu">Neues Thema</button>' : ''}<button class="kix" data-k="zu" aria-label="Nach oben schieben">${I('<path d="M6 15l6-6 6 6"/>')}</button></div><div id="kim" class="kim">${kiMsgs()}</div><form id="kif" class="kif"><textarea id="kix" rows="1" placeholder="${KI.chat.length ? 'Nachfrage …' : 'Deine Frage …'}" aria-label="Frage an die Crew-KI"></textarea><button id="kis" class="btn go" type="submit"${KI.busy ? ' disabled' : ''} aria-label="Senden">${I('<path d="M4 12l16-8-6 16-3-7z"/>')}</button></form><div class="kigrab" aria-hidden="true"><i></i></div></div>`;
+  kiZieh();
   $('kim').scrollTop = $('kim').scrollHeight;
 }
 kiW.addEventListener('click', ev => { const b = ev.target.closest('[data-k]'); if (!b) return; const k = b.dataset.k;
   if (k == 'auf') { KI.offen = true; kiSave(); kiRender(true); setTimeout(() => $('kix')?.focus(), 50); }
-  else if (k == 'zu') { KI.offen = false; kiSave(); kiRender(true); }
+  else if (k == 'zu') kiZu();
   else if (k == 'neu') { if (KI.busy) return; KI.chat = []; kiSave(); kiRender(true); $('kix')?.focus(); }
   else { KI.offen = false; kiSave(); kiRender(true); Promise.resolve(A[k]?.(b.dataset.x)).catch(fail); } });
 kiW.addEventListener('keydown', ev => { if (ev.target.id == 'kix' && ev.key == 'Enter' && !ev.shiftKey && matchMedia('(pointer:fine)').matches) { ev.preventDefault(); $('kif').requestSubmit(); } });
