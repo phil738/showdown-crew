@@ -30,6 +30,7 @@ try { db.exec('ALTER TABLE schichten ADD COLUMN name TEXT'); } catch {}
 try { db.exec('ALTER TABLE people ADD COLUMN telefon TEXT'); } catch {}
 try { db.exec('ALTER TABLE people ADD COLUMN fb_photo TEXT'); } catch {}
 db.exec('CREATE TABLE IF NOT EXISTS ki_fragen(id INTEGER PRIMARY KEY AUTOINCREMENT,pid TEXT,ort TEXT,frage TEXT,antwort TEXT,quellen TEXT,offen INTEGER,ts INTEGER)');
+try { db.exec('ALTER TABLE ki_fragen ADD COLUMN tok_ein INTEGER'); db.exec('ALTER TABLE ki_fragen ADD COLUMN tok_aus INTEGER'); db.exec('ALTER TABLE ki_fragen ADD COLUMN modell TEXT'); } catch {}
 db.exec('UPDATE people SET photo_ok=1 WHERE photo IS NOT NULL AND photo_ok IS NULL');
 try { db.exec('ALTER TABLE schichten ADD COLUMN tel TEXT'); } catch {}
 db.exec('CREATE TABLE IF NOT EXISTS invites(token TEXT PRIMARY KEY,pid TEXT,expires INTEGER,used INTEGER)');
@@ -45,6 +46,7 @@ const getS = (k, d) => { const r = q1('SELECT v FROM settings WHERE k=?', k); re
 const setS = (k, v) => run('INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v', k, JSON.stringify(v));
 if (!getS('phasen')) setS('phasen', [{ n: 'Phase 1: Sicherheit', tage: 7 }, { n: 'Phase 2: Abläufe', tage: 14 }, { n: 'Phase 3: Spiele', tage: 21 }]);
 if (!q1('SELECT 1 FROM werte')) run("INSERT INTO werte(id,name,wert) VALUES('soft','Softgetränk 0,3 l','3,90 €')");
+if (!getS('getraenke1')) { run("UPDATE werte SET name='Softgetränke' WHERE id='soft' AND name='Softgetränk 0,3 l'"); for (const [id, n, w] of [['wasser', 'Wasser', '3,90 €'], ['alkohol', 'Alkoholische Getränke', '4,90 €'], ['gluehwein', 'Glühwein', '4,90 €']]) if (!q1('SELECT 1 FROM werte WHERE id=?', id)) run('INSERT INTO werte(id,name,wert) VALUES(?,?,?)', id, n, w); setS('getraenke1', 1); }
 
 // ---------- Hilfsfunktionen ----------
 const today = () => Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / 864e5);
@@ -134,10 +136,10 @@ async function notify(p, key, betreff, text, { mail = true, push = true, url = '
 
 // ---------- Gemini ----------
 const MODEL = ENV.GEMINI_MODEL || 'gemini-flash-latest';
-async function gemini(parts) {
+async function gemini(parts, model = MODEL) {
   if (!ENV.GEMINI_API_KEY) throw new Error('Kein GEMINI_API_KEY eingetragen.');
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': ENV.GEMINI_API_KEY }, body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { responseMimeType: 'application/json', temperature: 0.3 } }) });
-  const j = await r.json(); if (!r.ok) throw new Error(j.error?.message || 'Gemini-Fehler ' + r.status);
+  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': ENV.GEMINI_API_KEY }, body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { responseMimeType: 'application/json', temperature: 0.3 } }) });
+  const j = await r.json(); if (!r.ok) throw new Error(j.error?.message || 'Gemini-Fehler ' + r.status); gemini.last = { ein: j.usageMetadata?.promptTokenCount || 0, aus: (j.usageMetadata?.candidatesTokenCount || 0) + (j.usageMetadata?.thoughtsTokenCount || 0), modell: j.modelVersion || model };
   const txt = j.candidates?.[0]?.content?.parts?.map(x => x.text).join('') || '';
   return JSON.parse(txt.replace(/^```json|```$/g, ''));
 }
@@ -243,7 +245,8 @@ app.get('/api/state', auth, (req, res) => {
   if (me.rolle == 'coo') {
     out.entwuerfe = q("SELECT id,titel,status,hinweis,version FROM courses WHERE status!='live' AND status!='archiv' ORDER BY id DESC");
     out.mails = q('SELECT an,betreff,tag,ok FROM mail_log ORDER BY rowid DESC LIMIT 60');
-    out.kifragen = q('SELECT f.frage,f.antwort,f.offen,f.ts,f.ort,p.name FROM ki_fragen f LEFT JOIN people p ON p.id=f.pid ORDER BY f.ts DESC LIMIT 100');
+    out.kistat = q1('SELECT count(*) n,sum(tok_ein) ein,sum(tok_aus) aus,max(modell) modell FROM ki_fragen WHERE ts>?', Date.now() - 30 * 864e5);
+    out.kifragen = q('SELECT f.frage,f.antwort,f.offen,f.ts,f.ort,f.tok_ein,f.tok_aus,p.name FROM ki_fragen f LEFT JOIN people p ON p.id=f.pid ORDER BY f.ts DESC LIMIT 100');
     out.falsch = Object.fromEntries(M.kurse.map(c => [c.id, q('SELECT idx,n FROM falsch WHERE cid=? ORDER BY n DESC LIMIT 1', c.id)[0]]).filter(x => x[1]).map(([k, v]) => [k, { f: M.kurse.find(c => c.id == k).fragen[v.idx]?.f, n: v.n }]));
     out.fragenText = Object.fromEntries(M.kurse.map(c => [c.id, c.fragen.map(f => sub(f.f, werte))]));
     out.treffer = Object.fromEntries(werte.map(w => [w.id, q('SELECT id,titel,t,fragen FROM courses WHERE status=\'live\'').filter(c => (c.t + c.fragen).includes('{{' + w.id + '}}')).map(c => c.titel)]));
@@ -547,7 +550,7 @@ app.put('/api/kurse/:id', auth, coo, (req, res) => {
   }
   res.json({ ok: 1 });
 });
-app.delete('/api/kurse/:id', auth, coo, (req, res) => { const c = q1('SELECT * FROM courses WHERE id=?', req.params.id); if (!c) return res.status(404).end(); if (c.status == 'live') run("UPDATE courses SET status='archiv' WHERE id=?", c.id); else run('DELETE FROM courses WHERE id=?', c.id); res.json({ ok: 1 }); });
+app.delete('/api/kurse/:id', auth, coo, (req, res) => { const c = q1('SELECT * FROM courses WHERE id=?', req.params.id); if (!c) return res.status(404).end(); if (req.query.endgueltig == '1') { for (const t of ['progress', 'falsch']) try { run(`DELETE FROM ${t} WHERE cid=?`, c.id); } catch {} run('DELETE FROM courses WHERE id=?', c.id); for (const d of ['videos', 'raw']) for (const f of fs.readdirSync(path.join(DATA, d))) if (new RegExp(`^k${c.id}[-.]`).test(f)) try { fs.unlinkSync(path.join(DATA, d, f)); } catch {} log('Kurs gelöscht', c.id, c.titel, 'von', req.me.name); return res.json({ ok: 1 }); } if (c.status == 'live') run("UPDATE courses SET status='archiv' WHERE id=?", c.id); else run('DELETE FROM courses WHERE id=?', c.id); res.json({ ok: 1 }); });
 
 // Werte (Preise)
 app.post('/api/werte', auth, coo, (req, res) => { const n = String(req.body.name || '').trim(), w = String(req.body.wert || '').trim(); if (!n || !w) return res.status(400).json({ err: 'Name und Wert fehlen.' }); const id = slug(n).replace(/-/g, '').slice(0, 12) || 'w' + Date.now(); run('INSERT OR REPLACE INTO werte(id,name,wert) VALUES(?,?,?)', id, n, w); res.json({ ok: 1 }); });
@@ -678,7 +681,7 @@ app.post('/api/frage', auth, async (req, res) => {
   if (werte.length) quellen.push({ q: 'Aktuelle Preise und Werte', t: werte.map(w => `${w.name}: ${w.wert}`).join('\n') });
   const verlauf = (Array.isArray(req.body.verlauf) ? req.body.verlauf : []).slice(-3).map(x => `Frage: ${String(x.f || '').slice(0, 300)}\nAntwort: ${String(x.a || '').slice(0, 600)}`).join('\n\n');
   const prompt = `Du bist der Assistent der internen App „Showdown Crew“ von Your Showdown (Gameshow-Teamevents). Du hilfst ${ROLLE[me.rolle]}s am Standort ${me.ort}.
-Beantworte die Frage AUSSCHLIESSLICH mit den Inhalten unten. Erfinde nichts, ergänze kein Allgemeinwissen über Regeln, Preise oder Abläufe. Steht die Antwort nicht in den Inhalten, sag ehrlich, dass die App dazu nichts enthält, und empfiehl, die Standortleitung oder den Teamlead zu fragen. Kurz, klar, Du-Form, Deutsch. Bei Abläufen nummerierte Schritte, je Schritt eine Zeile, beginnend mit „1. “.
+Beantworte die Frage AUSSCHLIESSLICH mit den Inhalten unten. Erfinde nichts, ergänze kein Allgemeinwissen über Regeln, Preise oder Abläufe. Steht die Antwort nicht in den Inhalten, sag kurz und ehrlich, dass die App dazu noch nichts enthält, und setze beantwortet auf false. Verweise NICHT an Standortleitung oder Teamlead, die Frage wird automatisch an den COO weitergeleitet. Kurz, klar, Du-Form, Deutsch. Bei Abläufen nummerierte Schritte, je Schritt eine Zeile, beginnend mit „1. “.
 Antworte nur mit JSON: {"antwort": string, "quellen": [Namen der genutzten Inhalte genau wie angegeben], "beantwortet": boolean}.
 ${verlauf ? '\nBisheriges Gespräch:\n' + verlauf + '\n' : ''}
 INHALTE:
@@ -686,10 +689,12 @@ ${quellen.map(x => `### ${x.q}\n${x.t}`).join('\n\n').slice(0, 300000)}
 
 FRAGE: ${frage}`;
   try {
-    const j = await gemini([{ text: prompt }]), qs = (Array.isArray(j.quellen) ? j.quellen : []).filter(x => quellen.some(y => y.q == x)).slice(0, 4);
+    const j = await gemini([{ text: prompt }], ENV.GEMINI_KI_MODEL || MODEL), u = gemini.last || {}, qs = (Array.isArray(j.quellen) ? j.quellen : []).filter(x => quellen.some(y => y.q == x)).slice(0, 4);
     const ziele = qs.map(x => { if (x.startsWith('Kurs: ')) { const c = M.zug(me).find(c => c.titel == x.slice(6)); return c && { n: x, a: 'kurs', x: c.id }; } if (x.startsWith('Wiki: ')) { const w = q1('SELECT id FROM wiki WHERE titel=?', x.slice(6)); return w && { n: x, a: 'wikia', x: w.id }; } if (x.startsWith('Standort ')) return { n: x, a: 'tab', x: 'standort' }; return { n: x }; }).filter(Boolean);
-    run('INSERT INTO ki_fragen(pid,ort,frage,antwort,quellen,offen,ts) VALUES(?,?,?,?,?,?,?)', me.id, me.ort, frage, s2(j.antwort), JSON.stringify(qs), j.beantwortet === false ? 1 : 0, Date.now());
-    res.json({ antwort: s2(j.antwort), quellen: ziele, beantwortet: j.beantwortet !== false });
+    run('INSERT INTO ki_fragen(pid,ort,frage,antwort,quellen,offen,ts,tok_ein,tok_aus,modell) VALUES(?,?,?,?,?,?,?,?,?,?)', me.id, me.ort, frage, s2(j.antwort), JSON.stringify(qs), j.beantwortet === false ? 1 : 0, Date.now(), u.ein, u.aus, u.modell);
+    let antwort = s2(j.antwort);
+    if (j.beantwortet === false) { antwort += '\n\nIch habe deine Frage an den COO weitergeleitet, damit die Antwort in die App kommt.'; for (const c of q("SELECT * FROM people WHERE rolle='coo' AND status='aktiv'")) if (c.id != me.id) notify(c, null, 'Offene KI-Frage', `${me.name} (${me.ort}): ${frage}`, { mail: false, url: '/#kifragen' }); }
+    res.json({ antwort, quellen: ziele, beantwortet: j.beantwortet !== false });
   } catch (e) { log('KI-Frage', e.message); res.status(502).json({ err: 'Die KI ist gerade nicht erreichbar. Bitte gleich noch einmal versuchen.' }); }
 });
 app.get('/api/ki-fragen', auth, coo, (req, res) => res.json(q('SELECT f.*,p.name FROM ki_fragen f LEFT JOIN people p ON p.id=f.pid ORDER BY f.ts DESC LIMIT 200').map(x => ({ ...x, quellen: J(x.quellen, []) }))));
