@@ -333,6 +333,42 @@ app.post('/api/schichten-sync', (req, res) => {
   setS('schicht_last', { zeit: new Date().toLocaleString('de-DE'), ...bericht, unbekannt: bericht.unbekannt.slice(0, 20) });
   res.json(bericht);
 });
+// Direkt aus Ordio holen (alle 30 Minuten, heute bis +7 Tage)
+function schichtenSpeichern(liste, von, bis) {
+  db.exec('BEGIN');
+  try { run('DELETE FROM schichten WHERE start>=? AND start<?', von, bis); for (const x of liste) run('INSERT INTO schichten(pid,ort,start,ende,position) VALUES(?,?,?,?,?)', x.pid, x.ort, x.start, x.ende, x.position); db.exec('COMMIT'); }
+  catch (e) { db.exec('ROLLBACK'); throw e; }
+}
+const ordioPos = (wa, ort) => String(wa || '').replace(/[^\p{L}\p{N} &/-]/gu, '').replace(new RegExp(ort || '§', 'i'), '').replace(/\s+/g, ' ').trim();
+async function ordioSync() {
+  if (!ENV.ORDIO_API_KEY) return { err: 'Kein ORDIO_API_KEY eingetragen.' };
+  const status = (ENV.ORDIO_STATUS || '2').split(',').map(s => s.trim()), von = tagStart(0), bis = tagStart(8), liste = [], unbekannt = new Set(); let mehr = 0;
+  const kopf = { 'content-type': 'application/json', accept: 'application/json', [ENV.ORDIO_AUTH_HEADER || 'Authorization']: (ENV.ORDIO_AUTH_PREFIX ?? 'Bearer ') + ENV.ORDIO_API_KEY };
+  for (let t = 0; t < 8; t++) {
+    const d0 = new Date(tagStart(t)), d1 = new Date(tagStart(t + 1) - 1000);
+    const r = await fetch(`https://api.ordio.com/api/v3/companies/${ENV.ORDIO_COMPANY || 2299}/search-shifts`, { method: 'POST', headers: kopf, body: JSON.stringify({ start: d0.toISOString().replace('.000Z', '+00:00'), end: d1.toISOString().replace('.000Z', '+00:00') }) });
+    if (!r.ok) { const e = { err: `Ordio antwortet mit ${r.status}${r.status == 401 || r.status == 403 ? ' (Schlüssel oder Header falsch)' : ''}.` }; setS('schicht_last', { zeit: new Date().toLocaleString('de-DE'), quelle: 'Ordio', ...e }); return e; }
+    const j = await r.json(), items = j?.data?.items || []; if (j?.data?.has_more) mehr++;
+    for (const sh of items) {
+      const ortName = sh.branch_working_area?.branch?.name || '', ort = ORTE.find(o => slug(ortName).includes(slug(o))), st = Date.parse(sh.time_frame?.gte), en = Date.parse(sh.time_frame?.lte);
+      if (!st || !en) continue;
+      for (const c of sh.candidates || []) {
+        if (!status.includes(String(c.status))) continue;
+        const nr = String(c.employee?.employee_number || '').trim(), mail = String(c.employee?.email || '').trim();
+        const p = (nr && q1("SELECT id,ort FROM people WHERE id=? AND status!='ausgetreten'", nr)) || (mail && q1("SELECT id,ort FROM people WHERE lower(email)=lower(?) AND status!='ausgetreten'", mail));
+        if (!p) { unbekannt.add(nr || mail || ((c.employee?.first_name || '') + ' ' + (c.employee?.second_name || '')).trim()); continue; }
+        liste.push({ pid: p.id, ort: ort || p.ort, start: st, ende: en, position: ordioPos(sh.branch_working_area?.working_area?.name, ortName) });
+      }
+    }
+  }
+  schichtenSpeichern(liste, von, bis);
+  const b = { zeit: new Date().toLocaleString('de-DE'), quelle: 'Ordio', gespeichert: liste.length, unbekannt: [...unbekannt].slice(0, 20), unvollstaendig: mehr ? `An ${mehr} Tagen hat Ordio nicht alle Schichten geliefert.` : null };
+  setS('schicht_last', b); return b;
+}
+if (ENV.ORDIO_API_KEY) { setInterval(() => ordioSync().catch(e => log('Ordio', e.message)), 30 * 60e3); setTimeout(() => ordioSync().catch(e => log('Ordio', e.message)), 15e3); }
+app.post('/api/ordio-sync', auth, coo, async (req, res) => { try { res.json(await ordioSync()); } catch (e) { res.status(502).json({ err: e.message }); } });
+if (process.argv[2] == 'ordiotest') ordioSync().then(r => { console.log(JSON.stringify(r, null, 1)); process.exit(0); }, e => { console.log('FEHLER:', e.message); process.exit(1); });
+
 // 3 Stunden vor der Schicht an offene Kurse erinnern
 async function schichtErinnerung() {
   try {
@@ -583,4 +619,4 @@ if (cmd == 'coo') {
   const pin = newPin(); run('UPDATE people SET pin_hash=? WHERE id=?', hash(pin), nr); console.log(`\nCOO-Zugang angelegt.\nPersonalnummer: ${nr}\nPIN: ${pin}\n`); process.exit(0);
 } else if (cmd == 'demo') {
   require('./demo')({ q, q1, run, today, hash, ORTE }); console.log('Beispieldaten angelegt (PIN aller Beispielpersonen: 123456).'); process.exit(0);
-} else if (cmd != 'mailtest') app.listen(PORT, '127.0.0.1', () => log(`Showdown Crew läuft auf Port ${PORT} (${BASE_URL}). Mail: ${mailer ? 'an' : 'aus'}, KI: ${ENV.GEMINI_API_KEY ? 'an' : 'aus'}`));
+} else if (cmd != 'mailtest' && cmd != 'ordiotest') app.listen(PORT, '127.0.0.1', () => log(`Showdown Crew läuft auf Port ${PORT} (${BASE_URL}). Mail: ${mailer ? 'an' : 'aus'}, KI: ${ENV.GEMINI_API_KEY ? 'an' : 'aus'}`));

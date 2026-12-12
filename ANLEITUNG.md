@@ -59,3 +59,14 @@ Die App nimmt Schichten über `POST https://crew.yourshowdown.com/api/schichten-
 Inhalt: `{"von":"2026-12-12T00:00:00+01:00","bis":"2026-12-20T00:00:00+01:00","schichten":[{"personalnummer":"1007","email":"","standort":"Berlin","start":"2026-12-12T10:00:00+01:00","ende":"2026-12-12T16:00:00+01:00","position":"Runner"}]}`
 Alle Schichten im Zeitraum von–bis werden ersetzt. Zuordnung über Personalnummer, sonst E-Mail. Frühschicht = Beginn vor 14 Uhr (änderbar mit FRUEH_BIS in /etc/crew.env).
 Damit gibt es: Schichten-Bereich mit eigenen Schichten und „Heute im Dienst“, Nachrichten an z. B. „Frühschicht heute, nur Runner“, und eine Push-Erinnerung 3 Stunden vor Schichtbeginn bei offenen Kursen.
+
+## Ordio direkt anbinden
+In /etc/crew.env ergänzen und `systemctl restart crew`:
+```
+ORDIO_API_KEY=dein-ordio-schlüssel
+ORDIO_COMPANY=2299
+ORDIO_AUTH_HEADER=Authorization
+ORDIO_AUTH_PREFIX=Bearer 
+```
+Header-Name und Präfix stehen in Make unter Verbindungen → „Ordio API“. Test: `cd /opt/crew && set -a && . /etc/crew.env && set +a && sudo -E -u crew node server.js ordiotest`
+Die App holt dann alle 30 Minuten die Schichten von heute bis in 7 Tagen. Gezählt werden Einsätze mit Kandidat-Status 2 (änderbar mit ORDIO_STATUS).

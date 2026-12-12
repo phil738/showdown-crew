@@ -142,7 +142,7 @@ const SC = {
     return `<div class="nar"><h1>Nachricht senden</h1><form id="nsf"><label for="ns_t">Betreff</label><input id="ns_t" maxlength="80" required value="${e(V.nt)}"><label for="ns_x">Nachricht</label><textarea id="ns_x" rows="4" maxlength="2000" required>${e(V.nx)}</textarea>
     ${S.me.rolle == 'coo' ? `<h3>Standorte</h3>${S.orte.map(o => ck('orte', o, e(o))).join('')}` : ''}
     <h3>Wer</h3>${ck('rollen', 'gm', 'Game Master')}${ck('rollen', 'tl', 'Teamleads')}${S.me.rolle == 'coo' ? ck('rollen', 'sl', 'Standortleitungen') : ''}${ck('rollen', 'vorab', 'Vorab-Onboarding')}
-    <h3>Schicht</h3>${ohne ? '<p class="s">Die Schichtdaten aus Ordio sind noch nicht angebunden. Bis dahin geht nur „Alle“.</p>' : `<p class="s">Schichtdaten zuletzt am ${e(sch.letzte.zeit)}, heute ${sch.heute} Schichten.</p>`}${F_.map(([v, n]) => `<label class="opt"><input type="radio" name="nsf_f" value="${v}"${z.filter == v ? ' checked' : ''}${ohne && v != 'alle' ? ' disabled' : ''}> ${n}</label>`).join('')}
+    <h3>Schicht</h3>${ohne ? '<p class="s">Die Schichtdaten aus Ordio sind noch nicht angebunden. Bis dahin geht nur „Alle“.</p>' : `<p class="s">${sch.letzte.err ? `<b class="late">${e(sch.letzte.err)}</b> ` : ''}Schichtdaten zuletzt am ${e(sch.letzte.zeit)}, heute ${sch.heute} Schichten.${sch.letzte.unvollstaendig ? ' ' + e(sch.letzte.unvollstaendig) : ''}${sch.letzte.unbekannt?.length ? ` Nicht zugeordnet: ${sch.letzte.unbekannt.map(e).join(', ')}.` : ''}</p>`}${S.me.rolle == 'coo' ? '<button class="back" type="button" data-a="ordio">Jetzt mit Ordio abgleichen</button>' : ''}${F_.map(([v, n]) => `<label class="opt"><input type="radio" name="nsf_f" value="${v}"${z.filter == v ? ' checked' : ''}${ohne && v != 'alle' ? ' disabled' : ''}> ${n}</label>`).join('')}
     ${sch.positionen?.length ? `<h3>Nur diese Positionen</h3><p class="s">Leer lassen = alle Positionen.</p>${sch.positionen.map(p => ck('positionen', p, e(p))).join('')}` : ''}
     <label class="ck" style="margin-top:12px"><input type="checkbox" id="ns_m"${z.mail ? ' checked' : ''}> Zusätzlich per E-Mail senden</label>
     <div class="box" id="ns_v">Empfänger werden gezählt …</div><button class="btn go w">Senden</button></form>
@@ -239,6 +239,7 @@ const A = {
   pneu() { V.pneu = !V.pneu; render(); }, plan: x => go('plan', { id: +x }),
   async pdel(x) { if (!V.sicher) { V.sicher = 1; toast('Zum Löschen noch einmal tippen.'); return; } await api('/api/plaene/' + x, undefined, 'DELETE'); await load(); go('plaene'); toast('Gelöscht'); },
   sedit() { go('standorte', { ort: Object.keys(S.standorte).includes(F.so) ? F.so : Object.keys(S.standorte)[0] }); }, sort(x) { F.so = x; go('standort'); },
+  async ordio() { toast('Ordio wird abgefragt …'); const r = await api('/api/ordio-sync', {}).catch(fail); if (r) { await load(); render(); toast(r.err || `${r.gespeichert} Schichten übernommen.`); } },
   async nlesen(x) { await api(`/api/nachricht/${x}/gelesen`, {}); await load(); render(); },
   async einl() { try { await api('/api/einladung', { token: location.pathname.split('/')[2] }); history.replaceState(null, '', '/'); await load(); route(); } catch (y) { $('le').textContent = y.message; } },
   async vorabNeu(x) { await api(`/api/vorab/${x}/neu`, {}).then(() => toast('Neue Einladung verschickt.')).catch(fail); },
