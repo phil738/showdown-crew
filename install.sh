@@ -32,7 +32,7 @@ ufw allow 22/tcp && ufw allow 80/tcp && ufw allow 443/tcp && ufw --force enable
 echo ">> App einrichten …"
 id crew >/dev/null 2>&1 || useradd --system --home /opt/crew --shell /usr/sbin/nologin crew
 mkdir -p /opt/crew /var/lib/crew
-cp -r server.js demo.js package.json package-lock.json public /opt/crew/
+cp -r server.js demo.js package.json package-lock.json public inhalte /opt/crew/
 cd /opt/crew && npm ci --omit=dev --no-audit --no-fund && cd - >/dev/null
 chown -R crew:crew /opt/crew /var/lib/crew
 if [ ! -f /etc/crew.env ]; then

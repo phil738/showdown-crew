@@ -231,8 +231,7 @@ app.post('/api/foto', auth, (req, res) => {
   const chunks = []; let n = 0; req.on('data', d => { n += d.length; if (n < 2e6) chunks.push(d); }); req.on('end', () => {
     if (n >= 2e6) return res.status(413).json({ err: 'Das Foto ist zu groß.' });
     const b = Buffer.concat(chunks); if (b[0] != 0xff || b[1] != 0xd8) return res.status(400).json({ err: 'Bitte ein JPG-Foto.' });
-    const v = Date.now().toString(36); fs.writeFileSync(path.join(DATA, 'photos', req.me.id + '.jpg'), b); run('UPDATE people SET photo=?,photo_ok=NULL WHERE id=?', v, req.me.id);
-    for (const l of q("SELECT * FROM people WHERE ort=? AND rolle IN ('sl','tl') AND status='aktiv'", req.me.ort)) notify(l, 'foto|' + req.me.id + '|' + v, 'Profilfoto freigeben', `${esc(req.me.name)} hat ein Profilfoto hochgeladen.`, { mail: false });
+    const v = Date.now().toString(36); fs.writeFileSync(path.join(DATA, 'photos', req.me.id + '.jpg'), b); run('UPDATE people SET photo=?,photo_ok=? WHERE id=?', v, today(), req.me.id);
     res.json({ ok: 1 });
   });
 });
@@ -679,6 +678,16 @@ if (process.argv[2] == 'mailtest') { (async () => { try { await mailer.verify();
 app.get(/^\/(?!api|media|plan\/).*/, (req, res) => res.set('Cache-Control', 'no-cache').sendFile(path.join(__dirname, 'public', 'index.html')));
 
 app.use((err, req, res, next) => { log('Fehler', req.method, req.path, err.message); res.status(500).json({ err: 'Da ist etwas schiefgelaufen. Bitte gleich noch einmal versuchen.' }); });
+
+// ---------- Startinhalte (nur einmal je Version, überschreibt nichts) ----------
+try {
+  const si = JSON.parse(fs.readFileSync(path.join(__dirname, 'inhalte', 'startinhalte.json'), 'utf8'));
+  if ((getS('startinhalte', 0) || 0) < si.version) {
+    for (const [ort, d] of Object.entries(si.standorte || {})) if (ORTE.includes(ort) && !q1('SELECT 1 FROM standorte WHERE ort=?', ort)) run('INSERT INTO standorte(ort,data,upd,von) VALUES(?,?,?,?)', ort, JSON.stringify(d), today(), 'Website yourshowdown.com');
+    for (const w of si.wiki || []) if (!q1('SELECT 1 FROM wiki WHERE titel=?', w.titel)) run('INSERT INTO wiki(titel,kat,ort,text,upd,von) VALUES(?,?,?,?,?,?)', w.titel, w.kat, w.ort || 'alle', w.text, today(), 'Website yourshowdown.com');
+    setS('startinhalte', si.version);
+  }
+} catch (e) { log('Startinhalte', e.message); }
 
 // ---------- Erster Start / Befehle ----------
 const cmd = process.argv[2];
