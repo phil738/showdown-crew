@@ -1,0 +1,45 @@
+# Showdown Crew – Installation
+
+## Vorbereitung
+- Server: IONOS VPS, Ubuntu 24.04, IP 31.70.67.77
+- DNS: A-Eintrag `crew` → 31.70.67.77
+- Google-App-Passwort für das Absenderkonto
+- Gemini-API-Schlüssel mit aktiver Abrechnung
+
+## Installation (Windows, PowerShell)
+1. Diese ZIP-Datei in den Ordner „Downloads“ legen.
+2. PowerShell öffnen und hochladen:
+   `scp $HOME\Downloads\showdown-crew.zip root@31.70.67.77:/root/`
+   Beim ersten Mal mit `yes` bestätigen, dann das root-Passwort von IONOS eingeben.
+3. Auf dem Server anmelden: `ssh root@31.70.67.77`
+4. Entpacken und installieren:
+   `apt-get install -y unzip && unzip -o showdown-crew.zip && bash crew/install.sh`
+5. Fragen beantworten. Am Ende stehen deine PIN und zwei Schlüssel (HR_TOKEN, FEEDBACK_KEY). Notieren.
+6. https://crew.yourshowdown.com öffnen und anmelden.
+
+## HR-Sheet anbinden
+1. HR-Sheet öffnen → Erweiterungen → Apps Script.
+2. Inhalt von `hr-sync.gs` einfügen, bei `HR_TOKEN` den Schlüssel eintragen.
+3. Funktion `einrichten` auswählen → Ausführen → Berechtigungen erlauben.
+Danach gleicht das Sheet stündlich ab. Pflichtspalten: Personalnummer, Name, E-Mail, Standort, Rolle. Optional: Status (aktiv, pausiert, ausgetreten).
+Neue Personen bekommen automatisch ihre PIN per E-Mail.
+
+## Feedback-Tool anbinden
+`GET https://crew.yourshowdown.com/api/public/team/berlin?key=FEEDBACK_KEY`
+Standorte: muenchen, berlin, duesseldorf, hamburg. Antwort: `[{"nr","vorname","foto"}]`, foto ist ein Bildlink oder null.
+
+## Später
+- Neue Version: ZIP hochladen, entpacken, `bash crew/update.sh`
+- Status: `systemctl status crew` · Protokoll: `journalctl -u crew -f`
+- Einstellungen: `nano /etc/crew.env`, danach `systemctl restart crew`
+- Backups: täglich in /var/lib/crew/backup (14 Tage). Für Sicherheit gegen Serverausfall zusätzlich das IONOS-Backup buchen.
+
+## Automatische Updates über GitHub (einmalig einrichten)
+Auf dem Server als root:
+1. `ssh-keygen -t ed25519 -N "" -f /root/.ssh/crew_deploy -C crew-server -q && cat /root/.ssh/crew_deploy.pub`
+2. Die ausgegebene Zeile auf GitHub eintragen: Repository → Settings → Deploy keys → Add deploy key, Titel „Crew-Server“, KEIN Haken bei „Allow write access“.
+3. `GIT_SSH_COMMAND="ssh -i /root/.ssh/crew_deploy -o StrictHostKeyChecking=accept-new" git clone git@github.com:phil738/showdown-crew.git /opt/crew-src && bash /opt/crew-src/deploy/setup-auto-update.sh`
+
+Danach prüft der Server alle 10 Minuten auf neue Versionen. In der App erscheint „Update verfügbar“ mit dem Knopf „Update einspielen“.
+Ganz automatisch ohne Knopf: in /etc/crew.env die Zeile `AUTO_UPDATE=1` ergänzen.
+Schlägt ein Update fehl, läuft automatisch die vorige Version weiter. Protokoll: `journalctl -u crew-update -n 50`
