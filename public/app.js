@@ -1,7 +1,7 @@
 {
-// Passen Seitenvorlage und App-Logik nicht zusammen (alter Zwischenspeicher), einmal frisch laden.
-const CREW_V = '4';
-if (document.querySelector('meta[name=crew-v]')?.content !== CREW_V) { let n = 0; try { n = +sessionStorage.getItem('crew-reload') || 0; sessionStorage.setItem('crew-reload', n + 1); } catch {} if (n < 2) { fetch('/', { cache: 'reload' }).finally(() => location.reload()); throw new Error('Neue Version wird geladen'); } }
+// Passen Seitenvorlage und App-Logik nicht zusammen (alter Zwischenspeicher), höchstens einmal je Version neu laden. Die App startet in jedem Fall.
+const CREW_V = '5';
+try { if (document.querySelector('meta[name=crew-v]')?.content !== CREW_V && localStorage.getItem('crew-rl') !== CREW_V) { localStorage.setItem('crew-rl', CREW_V); setTimeout(() => location.reload(), 50); } } catch {}
 const $ = id => document.getElementById(id), app = $('app');
 const e = x => String(x ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const fd = n => n ? new Date(n * 864e5).toLocaleDateString('de-DE', { timeZone: 'UTC', day: 'numeric', month: 'numeric', year: 'numeric' }) : '';
