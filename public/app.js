@@ -1,6 +1,6 @@
 {
 // Passen Seitenvorlage und App-Logik nicht zusammen (alter Zwischenspeicher), höchstens einmal je Version neu laden. Die App startet in jedem Fall.
-const CREW_V = '12';
+const CREW_V = '13';
 try { if (document.querySelector('meta[name=crew-v]')?.content !== CREW_V && localStorage.getItem('crew-rl') !== CREW_V) { localStorage.setItem('crew-rl', CREW_V); setTimeout(() => location.reload(), 50); } } catch {}
 const $ = id => document.getElementById(id), app = $('app');
 const e = x => String(x ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -382,9 +382,9 @@ async function kiMic() {
   r.ondataavailable = ev => ev.data.size && teile.push(ev.data);
   r.onstop = async () => { st.getTracks().forEach(t => t.stop()); clearTimeout(KI.recT); KI.rec = null; KI.tipp = true; kiRender(true);
     try { const b = new Blob(teile, { type: r.mimeType || typ }), x = await fetch('/api/diktat', { method: 'POST', headers: { 'content-type': b.type || 'application/octet-stream' }, body: b }), j = await x.json(); if (!x.ok) throw new Error(j.err);
-      KI.tipp = false; kiRender(true); const t = $('kix'); if (!j.text) { toast('Ich habe nichts verstanden. Bitte noch einmal.'); return; } t.value = (t.value ? t.value + ' ' : '') + j.text; t.dispatchEvent(new Event('input', { bubbles: true })); t.focus(); }
+      KI.tipp = false; kiRender(true); const t = $('kix'); if (!j.text) { toast(j.dauer < 0.5 ? 'Die Aufnahme war leer. Bitte Mikrofon-Zugriff prüfen.' : 'Ich habe nichts verstanden. Bitte noch einmal.'); return; } t.value = (t.value ? t.value + ' ' : '') + j.text; t.dispatchEvent(new Event('input', { bubbles: true })); t.focus(); }
     catch (y) { KI.tipp = false; kiRender(true); toast(y.message || 'Das hat nicht geklappt.'); } };
-  r.start(); KI.rec = r; KI.recT = setTimeout(() => KI.rec?.stop(), 60000); kiRender(true);
+  r.start(1000); KI.rec = r; KI.recT = setTimeout(() => KI.rec?.stop(), 60000); kiRender(true);
 }
 function kiLetzte(schreibt) { const m = $('kim'); if (!m) return; const el = m.querySelector('.ka:last-child'), x = KI.chat[KI.chat.length - 1]; if (!el || !x) return; el.innerHTML = md(schreibt && (x.a.match(/\*\*/g) || []).length % 2 ? x.a.replace(/\*\*(?!.*\*\*)/s, '') : x.a) + (schreibt ? '<span class="kcur"></span>' : ''); el.classList.remove('kdenk'); const unten = m.scrollHeight - m.scrollTop - m.clientHeight < 80; if (unten) m.scrollTop = m.scrollHeight; }
 load().then(route);

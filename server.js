@@ -733,10 +733,11 @@ app.post('/api/diktat', auth, (req, res) => {
     if (n < 1000) return res.status(400).json({ err: 'Die Aufnahme ist leer.' });
     const id = crypto.randomBytes(6).toString('hex'), ein = path.join(DATA, 'raw', `diktat-${id}`), aus = ein + '.mp3';
     try {
-      fs.writeFileSync(ein, Buffer.concat(chunks)); await ff(['-i', ein, '-t', '90', '-ac', '1', '-ar', '16000', '-b:a', '32k', aus]);
+      fs.writeFileSync(ein, Buffer.concat(chunks)); await ff(['-i', ein, '-t', '90', '-ac', '1', '-ar', '16000', '-af', 'dynaudnorm', '-b:a', '32k', aus]);
+      const dauer = await dauerVon(aus).catch(() => 0); log('Diktat', req.me.id, req.headers['content-type'], n, 'Bytes', Math.round(dauer * 10) / 10, 's');
       let text = ''; await geminiStream([{ inlineData: { mimeType: 'audio/mp3', data: fs.readFileSync(aus).toString('base64') } }, { text: 'Schreibe diese deutsche Sprachnachricht wörtlich als Text ab. Nur der gesprochene Text, ohne Zusätze, ohne Anführungszeichen. Ist nichts Verständliches zu hören, antworte mit einem leeren Text.' }], MODEL, t => text += t);
-      res.json({ text: text.trim() });
-    } catch (e) { log('Diktat', e.message); res.status(502).json({ err: 'Die Aufnahme konnte nicht umgewandelt werden. Bitte noch einmal versuchen oder tippen.' }); }
+      log('Diktat Ergebnis', text.trim().length, 'Zeichen'); res.json({ text: text.trim(), dauer });
+    } catch (e) { log('Diktat Fehler', e.message); res.status(502).json({ err: 'Die Aufnahme konnte nicht umgewandelt werden. Bitte noch einmal versuchen oder tippen.' + (req.me.rolle == 'coo' ? ' (' + e.message.slice(0, 160) + ')' : '') }); }
     finally { for (const f of [ein, aus]) try { fs.unlinkSync(f); } catch {} }
   });
 });
