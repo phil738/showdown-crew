@@ -715,9 +715,10 @@ ${quellen.map(x => `### ${x.q}\n${x.t}`).join('\n\n').slice(0, 300000)}
 FRAGE: ${frage}`;
   res.set({ 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache', 'x-accel-buffering': 'no' }); res.flushHeaders?.();
   const send = o => res.write(JSON.stringify(o) + '\n');
-  let voll = '', gesendet = 0;
+  let voll = '', gesendet = 0; const t0 = Date.now(); let t1 = 0;
   try {
-    const u = await geminiStream(prompt, ENV.GEMINI_KI_MODEL || MODEL, t => { voll += t; const k = voll.indexOf('§'), sicher = k >= 0 ? k : Math.max(gesendet, voll.length - 1); if (sicher > gesendet) { send({ t: voll.slice(gesendet, sicher) }); gesendet = sicher; } });
+    const u = await geminiStream(prompt, ENV.GEMINI_KI_MODEL || MODEL, t => { if (!t1) t1 = Date.now(); voll += t; const k = voll.indexOf('§'), sicher = k >= 0 ? k : Math.max(gesendet, voll.length - 1); if (sicher > gesendet) { send({ t: voll.slice(gesendet, sicher) }); gesendet = sicher; } });
+    log('KI-Frage', `${u.modell}, ${u.ein} Tokens rein, erstes Wort nach ${((t1 - t0) / 1000).toFixed(1)} s, fertig nach ${((Date.now() - t0) / 1000).toFixed(1)} s`);
     const k = voll.indexOf('§§'), text = (k >= 0 ? voll.slice(0, k) : voll).trim(), meta = k >= 0 ? voll.slice(k) : '';
     if (gesendet < text.length) send({ t: text.slice(gesendet) });
     const offen = /§§STATUS:\s*offen/i.test(meta), qs = ((meta.match(/§§QUELLEN:([^\n]*)/) || [])[1] || '').split('|').map(x => x.trim()).filter(x => quellen.some(y => y.q == x)).slice(0, 4);
