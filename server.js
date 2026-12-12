@@ -28,7 +28,11 @@ try { db.exec('ALTER TABLE people ADD COLUMN vorab INTEGER'); } catch {}
 db.exec('CREATE TABLE IF NOT EXISTS invites(token TEXT PRIMARY KEY,pid TEXT,expires INTEGER,used INTEGER)');
 db.exec(`CREATE TABLE IF NOT EXISTS wiki(id INTEGER PRIMARY KEY AUTOINCREMENT,titel TEXT,kat TEXT,ort TEXT,text TEXT,upd INTEGER,von TEXT);
 CREATE TABLE IF NOT EXISTS plaene(id INTEGER PRIMARY KEY AUTOINCREMENT,ort TEXT,datum INTEGER,art TEXT,titel TEXT,datei TEXT,mime TEXT,upd INTEGER,von TEXT);
-CREATE TABLE IF NOT EXISTS standorte(ort TEXT PRIMARY KEY,data TEXT,upd INTEGER,von TEXT);`);
+CREATE TABLE IF NOT EXISTS standorte(ort TEXT PRIMARY KEY,data TEXT,upd INTEGER,von TEXT);
+CREATE TABLE IF NOT EXISTS schichten(id INTEGER PRIMARY KEY AUTOINCREMENT,pid TEXT,ort TEXT,start INTEGER,ende INTEGER,position TEXT);
+CREATE INDEX IF NOT EXISTS schichten_start ON schichten(start);
+CREATE TABLE IF NOT EXISTS nachrichten(id INTEGER PRIMARY KEY AUTOINCREMENT,von TEXT,von_name TEXT,titel TEXT,text TEXT,ziel TEXT,an TEXT,zeit INTEGER);
+CREATE TABLE IF NOT EXISTS nachricht_gelesen(nid INTEGER,pid TEXT,zeit INTEGER,PRIMARY KEY(nid,pid));`);
 const q = (sql, ...a) => db.prepare(sql).all(...a), q1 = (sql, ...a) => db.prepare(sql).get(...a), run = (sql, ...a) => db.prepare(sql).run(...a);
 const getS = (k, d) => { const r = q1('SELECT v FROM settings WHERE k=?', k); return r ? JSON.parse(r.v) : d; };
 const setS = (k, v) => run('INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v', k, JSON.stringify(v));
@@ -190,7 +194,13 @@ app.get('/api/state', auth, (req, res) => {
   const wiki = q('SELECT id,titel,kat,ort,text,upd,von FROM wiki ORDER BY kat,titel').filter(w => w.ort == 'alle' || orteSicht.includes(w.ort));
   const plaene = q('SELECT id,ort,datum,art,titel,mime,upd FROM plaene WHERE datum>=? ORDER BY datum,art', M.T - 45).filter(p => orteSicht.includes(p.ort));
   const standorte = Object.fromEntries(orteSicht.map(o => { const r = q1('SELECT * FROM standorte WHERE ort=?', o); return [o, { ...J(r?.data, {}), upd: r?.upd, team: q("SELECT name,rolle FROM people WHERE ort=? AND rolle IN ('sl','tl') AND status='aktiv' ORDER BY rolle DESC,name", o) }]; }));
-  const out = { wiki, plaene, standorte, darf: me.rolle == 'coo' ? ['alle', ...ORTE] : me.rolle == 'sl' ? [me.ort] : [], T: M.T, me: P[me.id], orte: ORTE, kurse, P, werte, aend, phasen: M.phasen, vapid: vapid.publicKey, rolle: ROLLE };
+  const post = q('SELECT * FROM nachrichten WHERE zeit>? ORDER BY id DESC LIMIT 200', Date.now() - 60 * 864e5).filter(n => J(n.an, []).includes(me.id)).slice(0, 30).map(n => ({ id: n.id, titel: n.titel, text: n.text, von: n.von_name, zeit: n.zeit, gelesen: !!q1('SELECT 1 FROM nachricht_gelesen WHERE nid=? AND pid=?', n.id, me.id) }));
+  const gesendet = me.rolle == 'coo' || me.rolle == 'sl' ? q('SELECT * FROM nachrichten WHERE ' + (me.rolle == 'coo' ? '1' : 'von=?') + ' ORDER BY id DESC LIMIT 30', ...(me.rolle == 'coo' ? [] : [me.id])).map(n => ({ id: n.id, titel: n.titel, von: n.von_name, zeit: n.zeit, n: J(n.an, []).length, gelesen: q1('SELECT count(*) n FROM nachricht_gelesen WHERE nid=?', n.id).n, ziel: J(n.ziel, {}) })) : undefined;
+  const schichtOrte = me.rolle == 'coo' ? ORTE : [me.ort];
+  const schicht = me.rolle == 'coo' || me.rolle == 'sl' ? { positionen: [...new Set(q('SELECT DISTINCT position FROM schichten WHERE start>=?', tagStart(-14)).map(r => r.position).filter(Boolean))], heute: q('SELECT count(*) n FROM schichten WHERE start>=? AND start<?', tagStart(0), tagStart(1)).n, letzte: getS('schicht_last', null), frueh_bis: FRUEH_BIS } : undefined;
+  const meineSchichten = q('SELECT start,ende,position,ort FROM schichten WHERE pid=? AND ende>=? ORDER BY start LIMIT 40', me.id, Date.now());
+  const dienst = q('SELECT s.start,s.ende,s.position,s.ort,p.name FROM schichten s JOIN people p ON p.id=s.pid WHERE s.start>=? AND s.start<? ORDER BY s.start,p.name', tagStart(0), tagStart(2)).filter(x => orteSicht.includes(x.ort));
+  const out = { post, gesendet, schicht, meineSchichten, dienst, wiki, plaene, standorte, darf: me.rolle == 'coo' ? ['alle', ...ORTE] : me.rolle == 'sl' ? [me.ort] : [], T: M.T, me: P[me.id], orte: ORTE, kurse, P, werte, aend, phasen: M.phasen, vapid: vapid.publicKey, rolle: ROLLE };
   if (me.rolle == 'coo') {
     out.entwuerfe = q("SELECT id,titel,status,hinweis,version FROM courses WHERE status!='live' AND status!='archiv' ORDER BY id DESC");
     out.mails = q('SELECT an,betreff,tag,ok FROM mail_log ORDER BY rowid DESC LIMIT 60');
@@ -299,6 +309,68 @@ app.put('/api/standort/:ort', auth, (req, res) => {
 });
 // alte Pläne nach 60 Tagen aufräumen
 setInterval(() => { for (const p of q('SELECT * FROM plaene WHERE datum<?', today() - 60)) { try { fs.unlinkSync(path.join(DATA, 'plaene', p.datei)); } catch {} run('DELETE FROM plaene WHERE id=?', p.id); } }, 6 * 3600e3);
+
+// ---------- Schichten (aus Ordio, z. B. über Make) ----------
+const FRUEH_BIS = +ENV.FRUEH_BIS || 14;
+const tagStart = (off = 0) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + off); return d.getTime(); };
+app.post('/api/schichten-sync', (req, res) => {
+  const tok = ENV.SCHICHT_TOKEN || ENV.HR_TOKEN; if (!tok || req.get('x-token') !== tok) return res.status(403).json({ err: 'Falscher Schlüssel' });
+  const l = Array.isArray(req.body.schichten) ? req.body.schichten : [], von = Date.parse(req.body.von) || tagStart(0), bis = Date.parse(req.body.bis) || tagStart(8), bericht = { gespeichert: 0, unbekannt: [] };
+  db.exec('BEGIN');
+  try {
+    run('DELETE FROM schichten WHERE start>=? AND start<?', von, bis);
+    for (const x of l) {
+      const nr = String(x.personalnummer ?? x.nr ?? '').trim(), mail = String(x.email ?? '').trim(), p = (nr && q1('SELECT id,ort FROM people WHERE id=?', nr)) || (mail && q1("SELECT id,ort FROM people WHERE lower(email)=lower(?) AND status!='ausgetreten'", mail));
+      const st = Date.parse(x.start), en = Date.parse(x.ende ?? x.end);
+      if (!p) { bericht.unbekannt.push(nr || mail || String(x.name || '?')); continue; }
+      if (!st || !en) continue;
+      const ort = ORTE.find(o => slug(o) == slug(String(x.standort || ''))) || p.ort;
+      run('INSERT INTO schichten(pid,ort,start,ende,position) VALUES(?,?,?,?,?)', p.id, ort, st, en, String(x.position || x.rolle || '').trim().slice(0, 40));
+      bericht.gespeichert++;
+    }
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); return res.status(400).json({ err: e.message }); }
+  setS('schicht_last', { zeit: new Date().toLocaleString('de-DE'), ...bericht, unbekannt: bericht.unbekannt.slice(0, 20) });
+  res.json(bericht);
+});
+// 3 Stunden vor der Schicht an offene Kurse erinnern
+async function schichtErinnerung() {
+  try {
+    const jetzt = Date.now(), M = model();
+    for (const sch of q('SELECT * FROM schichten WHERE start>? AND start<=?', jetzt + 2.5 * 3600e3, jetzt + 3 * 3600e3)) {
+      const p = M.leute.find(x => x.id == sch.pid); if (!p || p.status != 'aktiv' || p.rolle == 'coo') continue;
+      const offen = M.zug(p).filter(c => M.st(p, c) != 'ok'); if (!offen.length) continue;
+      const uhr = new Date(sch.start).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+      await notify(p, 'schicht|' + sch.pid + '|' + sch.start, `Vor deiner Schicht um ${uhr}`, `Du hast noch ${offen.length == 1 ? 'einen offenen Kurs' : offen.length + ' offene Kurse'}: ${offen.slice(0, 3).map(c => esc(c.titel)).join(', ')}. Am besten erledigst du ${offen.length == 1 ? 'ihn' : 'sie'} vor Schichtbeginn.`, { mail: false, url: '/#kurs-' + offen[0].id });
+    }
+  } catch (e) { log('Schichterinnerung', e.message); }
+}
+setInterval(schichtErinnerung, 10 * 60e3);
+
+// ---------- Nachrichten an Teams ----------
+function empfaenger(me, z) {
+  const orte = me.rolle == 'coo' ? (z.orte || []).filter(o => ORTE.includes(o)) : [me.ort];
+  const rollen = new Set(z.rollen?.length ? z.rollen : ['gm', 'tl', 'sl']);
+  const pos = new Set((z.positionen || []).map(x => String(x).toLowerCase()));
+  let l = q("SELECT * FROM people WHERE status='aktiv' AND rolle!='coo'").filter(p => orte.includes(p.ort) && p.id != me.id && (p.vorab ? rollen.has('vorab') : rollen.has(p.rolle)));
+  const f = z.filter || 'alle';
+  if (f != 'alle' || pos.size) {
+    const von = f == 'morgen' ? tagStart(1) : tagStart(0), bis = f == 'morgen' ? tagStart(2) : tagStart(1), jetzt = Date.now();
+    const sch = q('SELECT * FROM schichten WHERE start>=? AND start<?', von, bis).filter(x => orte.includes(x.ort)).filter(x => f == 'jetzt' ? x.start <= jetzt && x.ende >= jetzt : f == 'frueh' ? new Date(x.start).getHours() < FRUEH_BIS : f == 'spaet' ? new Date(x.start).getHours() >= FRUEH_BIS : true).filter(x => !pos.size || pos.has(String(x.position).toLowerCase()));
+    const ids = new Set(sch.map(x => x.pid)); l = l.filter(p => ids.has(p.id));
+  }
+  return l;
+}
+app.post('/api/nachricht/vorschau', auth, leit, (req, res) => { if (req.me.rolle == 'tl') return res.status(403).end(); const l = empfaenger(req.me, req.body); res.json({ n: l.length, namen: l.slice(0, 30).map(p => p.name) }); });
+app.post('/api/nachricht', auth, leit, async (req, res) => {
+  if (req.me.rolle == 'tl') return res.status(403).json({ err: 'Nachrichten senden dürfen COO und Standortleitungen.' });
+  const b = req.body, titel = String(b.titel || '').trim().slice(0, 80), text = String(b.text || '').trim().slice(0, 2000); if (!titel || !text) return res.status(400).json({ err: 'Betreff und Text fehlen.' });
+  const l = empfaenger(req.me, b); if (!l.length) return res.status(400).json({ err: 'Diese Auswahl trifft niemanden.' });
+  const r = run('INSERT INTO nachrichten(von,von_name,titel,text,ziel,an,zeit) VALUES(?,?,?,?,?,?,?)', req.me.id, req.me.name, titel, text, JSON.stringify({ orte: req.me.rolle == 'coo' ? b.orte : [req.me.ort], rollen: b.rollen, filter: b.filter, positionen: b.positionen }), JSON.stringify(l.map(p => p.id)), Date.now());
+  res.json({ ok: 1, n: l.length });
+  for (const p of l) await notify(p, 'msg|' + r.lastInsertRowid + '|' + p.id, titel, `${esc(text).replace(/\n/g, '<br>')}<br><br><small>von ${esc(req.me.name)}</small>`, { mail: !!b.mail, url: '/#post' });
+});
+app.post('/api/nachricht/:id/gelesen', auth, (req, res) => { run('INSERT OR IGNORE INTO nachricht_gelesen VALUES(?,?,?)', +req.params.id, req.me.id, Date.now()); res.json({ ok: 1 }); });
 
 // Medien nur für Angemeldete
 app.get('/media/:f', auth, (req, res) => { const f = path.basename(req.params.f); const p = path.join(DATA, 'videos', f); if (!fs.existsSync(p)) return res.status(404).end(); res.set('Cache-Control', 'private, max-age=86400'); res.sendFile(p); });

@@ -53,3 +53,9 @@ Unten in der App gibt es die Leiste Lernen, Wiki, Pläne, Standort, Profil und o
 - Wiki: COO schreibt Artikel für alle Standorte oder einen Standort, Standortleitungen für ihren Standort.
 - Pläne: Ablauf- und Slotpläne als PDF oder Bild je Standort und Tag. Hochladen: COO und Standortleitung. Nach 60 Tagen werden alte Pläne gelöscht.
 - Standort: Adresse, Zeiten, Kontakte, Notfall, Technik, Sonstiges. Das Team wird automatisch angezeigt.
+
+## Schichten aus Ordio und Nachrichten
+Die App nimmt Schichten über `POST https://crew.yourshowdown.com/api/schichten-sync` an (Header `x-token: HR_TOKEN`, optional eigener `SCHICHT_TOKEN` in /etc/crew.env).
+Inhalt: `{"von":"2026-12-12T00:00:00+01:00","bis":"2026-12-20T00:00:00+01:00","schichten":[{"personalnummer":"1007","email":"","standort":"Berlin","start":"2026-12-12T10:00:00+01:00","ende":"2026-12-12T16:00:00+01:00","position":"Runner"}]}`
+Alle Schichten im Zeitraum von–bis werden ersetzt. Zuordnung über Personalnummer, sonst E-Mail. Frühschicht = Beginn vor 14 Uhr (änderbar mit FRUEH_BIS in /etc/crew.env).
+Damit gibt es: Schichten-Bereich mit eigenen Schichten und „Heute im Dienst“, Nachrichten an z. B. „Frühschicht heute, nur Runner“, und eine Push-Erinnerung 3 Stunden vor Schichtbeginn bei offenen Kursen.
