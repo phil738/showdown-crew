@@ -1,5 +1,5 @@
 <!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><title>Showdown Crew</title>
-<meta name="theme-color" content="#000000"><meta name="crew-v" content="37"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="icon" href="/icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Showdown Crew"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#000000"><meta name="crew-v" content="38"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="icon" href="/icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Showdown Crew"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <style>@font-face{font-family:Figtree;font-weight:400;font-display:swap;src:url(/fonts/figtree-latin-400-normal.woff2) format('woff2')}@font-face{font-family:Figtree;font-weight:600;font-display:swap;src:url(/fonts/figtree-latin-600-normal.woff2) format('woff2')}@font-face{font-family:Figtree;font-weight:800;font-display:swap;src:url(/fonts/figtree-latin-800-normal.woff2) format('woff2')}@font-face{font-family:Figtree;font-weight:900;font-display:swap;src:url(/fonts/figtree-latin-900-normal.woff2) format('woff2')}
 /* Showdown Crew. VOICE Arbeitswerkzeug mit Gameshow-Marke | IDEA Anzeigetafel: Standorte als Punktestand | PICTURE das Werkzeug selbst
 COLOUR Weiß, Petrol #17353d, Orange #ed6c06, Hellblau #bedaf3, Rot nur überfällig | TYPE Figtree | LAYOUT Menü oben, eine Spalte am Handy */
@@ -110,7 +110,8 @@ th{color:var(--m)}
 /* ===== iOS-Feinschliff ===== */
 h1{font-size:clamp(30px,8vw,36px);letter-spacing:-.025em}
 .hb{position:relative}
-.htitle{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);max-width:46%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:800;font-size:17px;opacity:0;transition:opacity .2s;pointer-events:none}
+.hb .sp{display:none}
+.htitle{flex:1 1 0;min-width:0;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:800;font-size:16px;padding:0 6px;opacity:0;transition:opacity .2s;pointer-events:none}
 header.kt .htitle{opacity:1}
 /* Startseite kompakt */
 .hero{flex-direction:row!important;text-align:left!important;padding:14px 16px!important;gap:14px!important;border-radius:18px}
@@ -160,4 +161,4 @@ details.item summary::-webkit-details-marker{display:none}
 .avk svg{width:17px;height:17px}
 .phead h1{font-size:26px;margin:0}
 .phead p{color:var(--m);margin:4px auto 0}
-</style></head><body><div id="app"><div class="login"><div><img src="/logo-hell.png" alt="Showdown"></div></div></div><div id="toast" role="status"></div><script src="/app.js?v=37"></script><script>['gesturestart','gesturechange'].forEach(t=>document.addEventListener(t,e=>e.preventDefault(),{passive:false}));document.addEventListener('touchmove',e=>{if(e.touches.length>1)e.preventDefault()},{passive:false});</script></body></html>
+</style></head><body><div id="app"><div class="login"><div><img src="/logo-hell.png" alt="Showdown"></div></div></div><div id="toast" role="status"></div><script src="/app.js?v=38"></script><script>['gesturestart','gesturechange'].forEach(t=>document.addEventListener(t,e=>e.preventDefault(),{passive:false}));document.addEventListener('touchmove',e=>{if(e.touches.length>1)e.preventDefault()},{passive:false});</script></body></html>
