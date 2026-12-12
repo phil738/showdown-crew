@@ -774,6 +774,21 @@ app.post('/api/ki-fragen/:id/antwort', auth, coo, (req, res) => {
   const p = q1('SELECT * FROM people WHERE id=?', f.pid); if (p && p.id != req.me.id) notify(p, null, 'Antwort auf deine Frage', `„${esc(f.frage)}“: ${esc(t.slice(0, 300))}`, { mail: false });
   res.json({ ok: 1 });
 });
+function kiWissenCsv() {
+  const z = v => '"' + String(v ?? '').replace(/"/g, '""').replace(/\r?\n/g, ' ') + '"';
+  const zeilen = q('SELECT * FROM ki_wissen ORDER BY ts DESC').map(w => [new Date(w.ts).toLocaleDateString('de-DE', { timeZone: 'Europe/Berlin' }), w.ort == 'alle' ? 'Alle Standorte' : w.ort, w.frage, w.antwort, w.von].map(z).join(';'));
+  return '﻿' + ['Datum', 'Gilt für', 'Frage', 'Antwort', 'Von'].map(z).join(';') + '\r\n' + zeilen.join('\r\n') + '\r\n';
+}
+const csvName = () => `KI-Ergaenzungen-${new Date().toISOString().slice(0, 10)}.csv`;
+app.get('/api/ki-wissen.csv', auth, coo, (req, res) => { res.set({ 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="${csvName()}"`, 'cache-control': 'no-store' }).send(kiWissenCsv()); });
+app.post('/api/ki-wissen/mail', auth, coo, async (req, res) => {
+  if (!mailer) return res.status(400).json({ err: 'Der Mailversand ist nicht eingerichtet.' });
+  if (!req.me.email) return res.status(400).json({ err: 'Für dein Konto ist keine E-Mail-Adresse hinterlegt.' });
+  const n = q1('SELECT count(*) n FROM ki_wissen').n;
+  try { await mailer.sendMail({ from: `"Showdown Crew" <${ENV.MAIL_FROM || ENV.SMTP_USER}>`, to: req.me.email, subject: 'Export: KI-Ergänzungen', html: mailHtml('Export: KI-Ergänzungen', `Im Anhang findest du alle ${n} Antworten, die du für die Crew-KI ergänzt hast, als CSV-Datei.`), attachments: [{ filename: csvName(), content: kiWissenCsv(), contentType: 'text/csv; charset=utf-8' }] });
+    run('INSERT INTO mail_log(key,an,betreff,tag,ok) VALUES(?,?,?,?,?)', crypto.randomUUID(), req.me.name, 'Export: KI-Ergänzungen', today(), 1); res.json({ ok: 1, an: req.me.email });
+  } catch (e) { log('CSV-Mail', e.message); res.status(502).json({ err: 'Die E-Mail konnte nicht gesendet werden.' }); }
+});
 app.delete('/api/ki-wissen/:id', auth, coo, (req, res) => { run('DELETE FROM ki_wissen WHERE id=?', +req.params.id); res.json({ ok: 1 }); });
 app.put('/api/ki-wissen/:id', auth, coo, (req, res) => { const t = String(req.body?.antwort || '').trim().slice(0, 4000); if (t.length < 2) return res.status(400).json({ err: 'Bitte eine Antwort eingeben.' }); run('UPDATE ki_wissen SET antwort=?,ts=? WHERE id=?', t, Date.now(), +req.params.id); res.json({ ok: 1 }); });
 app.post('/api/ki-fragen/:id/erledigt', auth, coo, (req, res) => { run('UPDATE ki_fragen SET offen=2 WHERE id=?', +req.params.id); res.json({ ok: 1 }); });
