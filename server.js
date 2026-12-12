@@ -574,7 +574,8 @@ async function willkommen(p, neuePin) {
 }
 
 // HR-Abgleich aus dem Google Sheet (per Apps Script)
-const rolleVon = s => { s = String(s || '').toLowerCase(); return /coo|geschäftsf|operations/.test(s) ? 'coo' : /standort/.test(s) ? 'sl' : /team/.test(s) ? 'tl' : 'gm'; };
+// Bewusst streng: Volle Rechte (COO) nur bei exakt „COO“, sonst Standortleitung, Teamlead oder Game Master.
+const rolleVon = s => { s = String(s || '').toLowerCase().trim(); return /^(coo|chief operating officer)$/.test(s) ? 'coo' : /standortleit|store manager|location manager/.test(s) ? 'sl' : /team ?lead|teamleit|schichtleit|shift lead/.test(s) ? 'tl' : 'gm'; };
 const statusVon = s => { s = String(s || '').toLowerCase(); return /aus|ende|inaktiv|gekünd/.test(s) ? 'ausgetreten' : /paus|eltern|krank|ruh/.test(s) ? 'pausiert' : 'aktiv'; };
 app.post('/api/hr-sync', async (req, res) => {
   if (!ENV.HR_TOKEN || req.get('x-token') !== ENV.HR_TOKEN) return res.status(403).json({ err: 'Falscher Schlüssel' });

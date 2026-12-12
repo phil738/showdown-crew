@@ -8,7 +8,7 @@ const CREW_URL = 'https://crew.yourshowdown.com/api/hr-sync';
 const HR_TOKEN = 'HIER_DEN_HR_TOKEN_EINFÜGEN';
 const BLATT = '';            // Name des Tabellenblatts, leer = erstes Blatt
 const SHEET_ID = '';         // nur nötig, wenn das Skript nicht über das Sheet geöffnet wurde: ID aus der Sheet-Adresse
-const SPALTEN = { 'Personalnummer': ['personalnummer', 'pers.-nr', 'pers.-nr.', 'persnr', 'mitarbeiternummer', 'personal-nr.', 'nr'], 'Name': ['name', 'vollständiger name'], 'E-Mail': ['e-mail', 'email', 'mail', 'e-mail-adresse'], 'Standort': ['standort', 'filiale', 'ort'], 'Rolle': ['rolle', 'position', 'funktion'], 'Status': ['status'] };
+const SPALTEN = { 'Personalnummer': ['personalnummer', 'pnr.', 'pnr', 'pers.-nr', 'pers.-nr.', 'persnr', 'mitarbeiternummer', 'personal-nr.', 'nr'], 'Name': ['name', 'vollständiger name'], 'E-Mail': ['e-mail', 'email', 'mail', 'e-mail-adresse'], 'Standort': ['standort', 'filiale', 'ort'], 'Rolle': ['rolle', 'titel', 'position', 'funktion'], 'Status': ['status'] };
 
 function crewAbgleich() {
   const ss = SHEET_ID ? SpreadsheetApp.openById(SHEET_ID) : SpreadsheetApp.getActiveSpreadsheet(), sh = BLATT ? ss.getSheetByName(BLATT) : ss.getSheets()[0];
@@ -18,11 +18,15 @@ function crewAbgleich() {
   for (const [ziel, namen] of Object.entries(SPALTEN)) idx[ziel] = finde(namen);
   // Vor- und Nachname in getrennten Spalten? Dann zusammensetzen.
   const iVor = finde(['vorname', 'first name']), iNach = finde(['nachname', 'name', 'last name', 'familienname']);
+  const iAus = finde(['austrittsdatum', 'austritt', 'vertragsende']);
   const getrennt = idx['Name'] < 0 || (iVor >= 0 && iNach >= 0 && iVor !== iNach);
   for (const [ziel, i] of Object.entries(idx)) if (i < 0 && ziel !== 'Status' && !(ziel === 'Name' && getrennt && iVor >= 0)) throw new Error('Spalte fehlt im Sheet: ' + ziel + '. Gefunden: ' + kopf.join(', '));
   const rows = zeilen.filter(z => z[idx['Personalnummer']]).map(z => {
     const r = Object.fromEntries(Object.entries(idx).map(([k, i]) => [k, i < 0 ? 'aktiv' : z[i]]));
     if (getrennt && iVor >= 0) r['Name'] = [z[iVor], iNach >= 0 ? z[iNach] : ''].join(' ').trim();
+    // Austrittsdatum erreicht? Dann ausgetreten.
+    const aus = iAus >= 0 ? String(z[iAus]).trim().match(/^(\d{1,2})\.(\d{1,2})\.(\d{2,4})$/) : null;
+    if (aus) { const d = new Date((+aus[3] < 100 ? 2000 : 0) + +aus[3], +aus[2] - 1, +aus[1]); if (d <= new Date()) r['Status'] = 'ausgetreten'; }
     return r;
   });
   const r = UrlFetchApp.fetch(CREW_URL, { method: 'post', contentType: 'application/json', headers: { 'x-token': HR_TOKEN }, payload: JSON.stringify({ rows }), muteHttpExceptions: true });
