@@ -143,6 +143,25 @@ async function gemini(parts, model = MODEL) {
   const txt = j.candidates?.[0]?.content?.parts?.map(x => x.text).join('') || '';
   return JSON.parse(txt.replace(/^```json|```$/g, ''));
 }
+// Streaming ohne langes Nachdenken: probiert die Denk-Einstellung, die das Modell versteht, und merkt sie sich
+let denkCfg = null;
+async function geminiStream(text, model, onText) {
+  const parts = typeof text == 'string' ? [{ text }] : text;
+  if (!ENV.GEMINI_API_KEY) throw new Error('Kein GEMINI_API_KEY eingetragen.');
+  const varianten = denkCfg ? [denkCfg == 'keins' ? null : denkCfg] : [{ thinkingLevel: 'minimal' }, { thinkingBudget: 0 }, null];
+  for (const v of varianten) {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': ENV.GEMINI_API_KEY }, body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { temperature: 0.2, maxOutputTokens: 1200, ...(v ? { thinkingConfig: v } : {}) } }) });
+    if (!r.ok) { const f = await r.text(); if (r.status == 400 && /thinking/i.test(f) && v) continue; throw new Error('Gemini ' + r.status + ' ' + f.slice(0, 200)); }
+    denkCfg = v || 'keins';
+    const rd = r.body.getReader(), dec = new TextDecoder(); let puf = '', u = {};
+    for (;;) { const { done, value } = await rd.read(); if (done) break; puf += dec.decode(value, { stream: true }); let n;
+      while ((n = puf.indexOf('\n')) >= 0) { const z = puf.slice(0, n).trim(); puf = puf.slice(n + 1); if (!z.startsWith('data:')) continue; let j; try { j = JSON.parse(z.slice(5)); } catch { continue; }
+        const t = (j.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join(''); if (t) onText(t);
+        if (j.usageMetadata) u = { ein: j.usageMetadata.promptTokenCount || 0, aus: (j.usageMetadata.candidatesTokenCount || 0) + (j.usageMetadata.thoughtsTokenCount || 0), modell: j.modelVersion || model }; } }
+    return u;
+  }
+  throw new Error('Gemini: keine passende Einstellung');
+}
 const AUFTRAG = (werte) => `Du erstellst interne Schulungskurse für Game Master einer Gameshow (Showdown). Nutze NUR Informationen aus dem Material. Erfinde keine Regeln, Zahlen oder Abläufe. Fehlt etwas für einen Abschnitt, schreibe dort "[FEHLT] " und was fehlt. Einfaches, klares Deutsch, Du-Form.
 Wenn ein Wert aus dieser Liste vorkommt, ersetze ihn durch das Kürzel in doppelten geschweiften Klammern: ${werte.map(w => `${w.name} = ${w.wert} -> {{${w.id}}}`).join('; ')}.
 Antworte nur mit JSON: {"titel":string,"worum":string,"neu":string,"vorb":string (eine Zeile pro Punkt),"ablauf":string (ein Schritt pro Zeile),"fehler":string (einer pro Zeile),"stoer":string,"fragen":[genau 5 x {"f":string,"a":[richtige Antwort, falsche, falsche]}],"praxis":[3 beobachtbare Punkte für eine Praxisabnahme]}. Fragen nur zu Fakten aus dem Material; falsche Antworten plausibel, aber eindeutig falsch.`;
@@ -246,7 +265,8 @@ app.get('/api/state', auth, (req, res) => {
     out.entwuerfe = q("SELECT id,titel,status,hinweis,version FROM courses WHERE status!='live' AND status!='archiv' ORDER BY id DESC");
     out.mails = q('SELECT an,betreff,tag,ok FROM mail_log ORDER BY rowid DESC LIMIT 60');
     out.kistat = q1('SELECT count(*) n,sum(tok_ein) ein,sum(tok_aus) aus,max(modell) modell FROM ki_fragen WHERE ts>?', Date.now() - 30 * 864e5);
-    out.kifragen = q('SELECT f.frage,f.antwort,f.offen,f.ts,f.ort,f.tok_ein,f.tok_aus,p.name FROM ki_fragen f LEFT JOIN people p ON p.id=f.pid ORDER BY f.ts DESC LIMIT 100');
+    out.kioffen = q1('SELECT count(*) n FROM ki_fragen WHERE offen=1').n;
+    out.kifragen = q('SELECT f.id,f.frage,f.antwort,f.offen,f.ts,f.ort,f.tok_ein,f.tok_aus,p.name FROM ki_fragen f LEFT JOIN people p ON p.id=f.pid ORDER BY f.ts DESC LIMIT 100');
     out.falsch = Object.fromEntries(M.kurse.map(c => [c.id, q('SELECT idx,n FROM falsch WHERE cid=? ORDER BY n DESC LIMIT 1', c.id)[0]]).filter(x => x[1]).map(([k, v]) => [k, { f: M.kurse.find(c => c.id == k).fragen[v.idx]?.f, n: v.n }]));
     out.fragenText = Object.fromEntries(M.kurse.map(c => [c.id, c.fragen.map(f => sub(f.f, werte))]));
     out.treffer = Object.fromEntries(werte.map(w => [w.id, q('SELECT id,titel,t,fragen FROM courses WHERE status=\'live\'').filter(c => (c.t + c.fragen).includes('{{' + w.id + '}}')).map(c => c.titel)]));
@@ -681,22 +701,46 @@ app.post('/api/frage', auth, async (req, res) => {
   if (werte.length) quellen.push({ q: 'Aktuelle Preise und Werte', t: werte.map(w => `${w.name}: ${w.wert}`).join('\n') });
   const verlauf = (Array.isArray(req.body.verlauf) ? req.body.verlauf : []).slice(-3).map(x => `Frage: ${String(x.f || '').slice(0, 300)}\nAntwort: ${String(x.a || '').slice(0, 600)}`).join('\n\n');
   const prompt = `Du bist der Assistent der internen App „Showdown Crew“ von Your Showdown (Gameshow-Teamevents). Du hilfst ${ROLLE[me.rolle]}s am Standort ${me.ort}.
-Beantworte die Frage AUSSCHLIESSLICH mit den Inhalten unten. Erfinde nichts, ergänze kein Allgemeinwissen über Regeln, Preise oder Abläufe. Steht die Antwort nicht in den Inhalten, sag kurz und ehrlich, dass die App dazu noch nichts enthält, und setze beantwortet auf false. Verweise NICHT an Standortleitung oder Teamlead, die Frage wird automatisch an den COO weitergeleitet. Kurz, klar, Du-Form, Deutsch. Bei Abläufen nummerierte Schritte, je Schritt eine Zeile, beginnend mit „1. “.
-Antworte nur mit JSON: {"antwort": string, "quellen": [Namen der genutzten Inhalte genau wie angegeben], "beantwortet": boolean}.
+Beantworte die Frage AUSSCHLIESSLICH mit den Inhalten unten. Erfinde nichts, ergänze kein Allgemeinwissen über Regeln, Preise oder Abläufe. Steht die Antwort nicht in den Inhalten, sag in einem Satz, dass die App dazu noch nichts enthält. Verweise NICHT an Standortleitung oder Teamlead. Kurz, klar, Du-Form, Deutsch, ohne Einleitung. Bei Abläufen nummerierte Schritte, je Schritt eine Zeile, beginnend mit „1. “. Fett mit **Wort**.
+Schreibe zuerst nur die Antwort als Text. Ganz am Ende, jeweils in einer eigenen Zeile:
+§§QUELLEN: Namen der genutzten Inhalte genau wie nach ### angegeben, getrennt mit |
+§§STATUS: beantwortet  (oder: offen, wenn die Inhalte die Frage nicht beantworten)
 ${verlauf ? '\nBisheriges Gespräch:\n' + verlauf + '\n' : ''}
 INHALTE:
 ${quellen.map(x => `### ${x.q}\n${x.t}`).join('\n\n').slice(0, 300000)}
 
 FRAGE: ${frage}`;
+  res.set({ 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache', 'x-accel-buffering': 'no' }); res.flushHeaders?.();
+  const send = o => res.write(JSON.stringify(o) + '\n');
+  let voll = '', gesendet = 0;
   try {
-    const j = await gemini([{ text: prompt }], ENV.GEMINI_KI_MODEL || MODEL), u = gemini.last || {}, qs = (Array.isArray(j.quellen) ? j.quellen : []).filter(x => quellen.some(y => y.q == x)).slice(0, 4);
+    const u = await geminiStream(prompt, ENV.GEMINI_KI_MODEL || MODEL, t => { voll += t; const k = voll.indexOf('§'), sicher = k >= 0 ? k : Math.max(gesendet, voll.length - 1); if (sicher > gesendet) { send({ t: voll.slice(gesendet, sicher) }); gesendet = sicher; } });
+    const k = voll.indexOf('§§'), text = (k >= 0 ? voll.slice(0, k) : voll).trim(), meta = k >= 0 ? voll.slice(k) : '';
+    if (gesendet < text.length) send({ t: text.slice(gesendet) });
+    const offen = /§§STATUS:\s*offen/i.test(meta), qs = ((meta.match(/§§QUELLEN:([^\n]*)/) || [])[1] || '').split('|').map(x => x.trim()).filter(x => quellen.some(y => y.q == x)).slice(0, 4);
     const ziele = qs.map(x => { if (x.startsWith('Kurs: ')) { const c = M.zug(me).find(c => c.titel == x.slice(6)); return c && { n: x, a: 'kurs', x: c.id }; } if (x.startsWith('Wiki: ')) { const w = q1('SELECT id FROM wiki WHERE titel=?', x.slice(6)); return w && { n: x, a: 'wikia', x: w.id }; } if (x.startsWith('Standort ')) return { n: x, a: 'tab', x: 'standort' }; return { n: x }; }).filter(Boolean);
-    run('INSERT INTO ki_fragen(pid,ort,frage,antwort,quellen,offen,ts,tok_ein,tok_aus,modell) VALUES(?,?,?,?,?,?,?,?,?,?)', me.id, me.ort, frage, s2(j.antwort), JSON.stringify(qs), j.beantwortet === false ? 1 : 0, Date.now(), u.ein, u.aus, u.modell);
-    let antwort = s2(j.antwort);
-    if (j.beantwortet === false) { antwort += '\n\nIch habe deine Frage an den COO weitergeleitet, damit die Antwort in die App kommt.'; for (const c of q("SELECT * FROM people WHERE rolle='coo' AND status='aktiv'")) if (c.id != me.id) notify(c, null, 'Offene KI-Frage', `${me.name} (${me.ort}): ${frage}`, { mail: false, url: '/#kifragen' }); }
-    res.json({ antwort, quellen: ziele, beantwortet: j.beantwortet !== false });
-  } catch (e) { log('KI-Frage', e.message); res.status(502).json({ err: 'Die KI ist gerade nicht erreichbar. Bitte gleich noch einmal versuchen.' }); }
+    run('INSERT INTO ki_fragen(pid,ort,frage,antwort,quellen,offen,ts,tok_ein,tok_aus,modell) VALUES(?,?,?,?,?,?,?,?,?,?)', me.id, me.ort, frage, text, JSON.stringify(qs), offen ? 1 : 0, Date.now(), u.ein, u.aus, u.modell);
+    let zusatz = '';
+    if (offen) { zusatz = '\n\nIch habe deine Frage an den COO weitergeleitet, damit die Antwort in die App kommt.'; for (const c of q("SELECT * FROM people WHERE rolle='coo' AND status='aktiv'")) if (c.id != me.id) notify(c, null, 'Offene KI-Frage', `${me.name} (${me.ort}): ${frage}`, { mail: false, url: '/#kifragen' }); }
+    send({ ende: 1, antwort: text + zusatz, zusatz, quellen: ziele, beantwortet: !offen }); res.end();
+  } catch (e) { log('KI-Frage', e.message); send({ fehler: 'Die KI ist gerade nicht erreichbar. Bitte gleich noch einmal versuchen.' }); res.end(); }
 });
+// Sprachnachricht -> Text (Aufnahme im Browser, Umwandlung mit ffmpeg, Abschrift mit Gemini)
+app.post('/api/diktat', auth, (req, res) => {
+  const chunks = []; let n = 0; req.on('data', d => { n += d.length; if (n < 6e6) chunks.push(d); });
+  req.on('end', async () => {
+    if (n >= 6e6) return res.status(400).json({ err: 'Die Aufnahme ist zu lang. Bitte höchstens 1 Minute.' });
+    if (n < 1000) return res.status(400).json({ err: 'Die Aufnahme ist leer.' });
+    const id = crypto.randomBytes(6).toString('hex'), ein = path.join(DATA, 'raw', `diktat-${id}`), aus = ein + '.mp3';
+    try {
+      fs.writeFileSync(ein, Buffer.concat(chunks)); await ff(['-i', ein, '-t', '90', '-ac', '1', '-ar', '16000', '-b:a', '32k', aus]);
+      let text = ''; await geminiStream([{ inlineData: { mimeType: 'audio/mp3', data: fs.readFileSync(aus).toString('base64') } }, { text: 'Schreibe diese deutsche Sprachnachricht wörtlich als Text ab. Nur der gesprochene Text, ohne Zusätze, ohne Anführungszeichen. Ist nichts Verständliches zu hören, antworte mit einem leeren Text.' }], MODEL, t => text += t);
+      res.json({ text: text.trim() });
+    } catch (e) { log('Diktat', e.message); res.status(502).json({ err: 'Die Aufnahme konnte nicht umgewandelt werden. Bitte noch einmal versuchen oder tippen.' }); }
+    finally { for (const f of [ein, aus]) try { fs.unlinkSync(f); } catch {} }
+  });
+});
+app.post('/api/ki-fragen/:id/erledigt', auth, coo, (req, res) => { run('UPDATE ki_fragen SET offen=2 WHERE id=?', +req.params.id); res.json({ ok: 1 }); });
 app.get('/api/ki-fragen', auth, coo, (req, res) => res.json(q('SELECT f.*,p.name FROM ki_fragen f LEFT JOIN people p ON p.id=f.pid ORDER BY f.ts DESC LIMIT 200').map(x => ({ ...x, quellen: J(x.quellen, []) }))));
 
 app.post('/api/start', auth, coo, async (req, res) => {
