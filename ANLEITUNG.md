@@ -43,3 +43,7 @@ Auf dem Server als root:
 Danach prüft der Server alle 10 Minuten auf neue Versionen. In der App erscheint „Update verfügbar“ mit dem Knopf „Update einspielen“.
 Ganz automatisch ohne Knopf: in /etc/crew.env die Zeile `AUTO_UPDATE=1` ergänzen.
 Schlägt ein Update fehl, läuft automatisch die vorige Version weiter. Protokoll: `journalctl -u crew-update -n 50`
+
+## Vorab-Onboarding (neue Leute ohne Personalnummer)
+In der App unter Personen (COO) oder Mein Standort (Standortleitung) auf „Vorab einladen“. Die Person bekommt einen Link (14 Tage gültig, einmalig) und eine PIN und meldet sich danach mit E-Mail und PIN an. Sie sieht nur die Onboarding-Kurse und zählt nicht in der Standort-Statistik.
+Sobald sie mit derselben E-Mail-Adresse im HR-Sheet steht (oder von Hand mit Personalnummer angelegt wird), wird das Vorab-Profil übernommen: alle erledigten Kurse zählen, die PIN bleibt, sie bekommt eine Mail mit ihrer Personalnummer.
