@@ -199,7 +199,7 @@ app.get('/api/state', auth, (req, res) => {
   const schichtOrte = me.rolle == 'coo' ? ORTE : [me.ort];
   const schicht = me.rolle == 'coo' || me.rolle == 'sl' ? { positionen: [...new Set(q('SELECT DISTINCT position FROM schichten WHERE start>=?', tagStart(-14)).map(r => r.position).filter(Boolean))], heute: q('SELECT count(*) n FROM schichten WHERE start>=? AND start<?', tagStart(0), tagStart(1)).n, letzte: getS('schicht_last', null), frueh_bis: FRUEH_BIS } : undefined;
   const meineSchichten = q('SELECT start,ende,position,ort FROM schichten WHERE pid=? AND ende>=? ORDER BY start LIMIT 40', me.id, Date.now());
-  const dienst = q('SELECT s.start,s.ende,s.position,s.ort,p.name FROM schichten s JOIN people p ON p.id=s.pid WHERE s.start>=? AND s.start<? ORDER BY s.start,p.name', tagStart(0), tagStart(2)).filter(x => orteSicht.includes(x.ort));
+  const dienst = RANG[me.rolle] < 1 ? [] : q('SELECT s.start,s.ende,s.position,s.ort,p.name FROM schichten s JOIN people p ON p.id=s.pid WHERE s.start>=? AND s.start<? ORDER BY s.start,p.name', tagStart(0), tagStart(2)).filter(x => orteSicht.includes(x.ort));
   const out = { post, gesendet, schicht, meineSchichten, dienst, wiki, plaene, standorte, darf: me.rolle == 'coo' ? ['alle', ...ORTE] : me.rolle == 'sl' ? [me.ort] : [], T: M.T, me: P[me.id], orte: ORTE, kurse, P, werte, aend, phasen: M.phasen, vapid: vapid.publicKey, rolle: ROLLE };
   if (me.rolle == 'coo') {
     out.entwuerfe = q("SELECT id,titel,status,hinweis,version FROM courses WHERE status!='live' AND status!='archiv' ORDER BY id DESC");
