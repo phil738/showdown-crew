@@ -185,12 +185,13 @@ async function geminiStream1(text, model, onText) {
 }
 const AUFTRAG = (werte) => `Du erstellst interne Schulungskurse für Game Master einer Gameshow (Showdown). Nutze NUR Informationen aus dem Material. Erfinde keine Regeln, Zahlen oder Abläufe. Fehlt etwas für einen Abschnitt, schreibe dort "[FEHLT] " und was fehlt. Einfaches, klares Deutsch, Du-Form.
 Wenn ein Wert aus dieser Liste vorkommt, ersetze ihn durch das Kürzel in doppelten geschweiften Klammern: ${werte.map(w => `${w.name} = ${w.wert} -> {{${w.id}}}`).join('; ')}.
-Antworte nur mit JSON: {"titel":string,"worum":string,"neu":string,"vorb":string (eine Zeile pro Punkt),"ablauf":string (ein Schritt pro Zeile),"fehler":string (einer pro Zeile),"stoer":string,"fragen":[genau 5 x {"f":string,"a":[richtige Antwort, falsche, falsche]}],"praxis":[3 beobachtbare Punkte für eine Praxisabnahme]}. Fragen nur zu Fakten aus dem Material; falsche Antworten plausibel, aber eindeutig falsch.`;
+Antworte nur mit JSON: {"titel":string,"worum":string,"neu":string (nur füllen, wenn das Material ausdrücklich eine Änderung gegenüber vorher beschreibt, sonst leer lassen, ohne [FEHLT]),"vorb":string (eine Zeile pro Punkt),"ablauf":string (ein Schritt pro Zeile),"fehler":string (einer pro Zeile),"stoer":string,"fragen":[genau 5 x {"f":string,"a":[richtige Antwort, falsche, falsche]}],"praxis":[3 beobachtbare Punkte für eine Praxisabnahme]}. Fragen nur zu Fakten aus dem Material; falsche Antworten plausibel, aber eindeutig falsch.`;
 const s2 = x => Array.isArray(x) ? x.join('\n') : String(x ?? '');
 function applyKI(id, j, extra = {}) {
   const t = Object.fromEntries(['worum', 'neu', 'vorb', 'ablauf', 'fehler', 'stoer'].map(k => [k, s2(j[k])]));
   const fragen = (j.fragen || []).slice(0, 5).map(x => ({ f: s2(x.f), a: [0, 1, 2].map(i => s2(x.a?.[i])) }));
   while (fragen.length < 5) fragen.push({ f: '', a: ['', '', ''] });
+  { const c = q1('SELECT version FROM courses WHERE id=?', id); if (!(c?.version > 1) && !getS('ersetzt_' + id, 0)) t.neu = ''; }
   run('UPDATE courses SET titel=?,t=?,fragen=?,praxis=?,status=?,hinweis=? WHERE id=?', s2(j.titel), JSON.stringify(t), JSON.stringify(fragen), JSON.stringify((j.praxis || []).slice(0, 5).map(s2)), 'pruefen', extra.hinweis || null, id);
 }
 const vttTime = s => { s = Math.max(0, +s || 0); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = (s % 60).toFixed(3).padStart(6, '0'); return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${x}`; };
@@ -781,7 +782,7 @@ app.post('/api/frage', auth, async (req, res) => {
   const M = model(), werte = q('SELECT * FROM werte'), W = t => String(t || '').replace(/\{\{(\w+)\}\}/g, (m, k) => werte.find(w => w.id == k)?.wert ?? m);
   const orte = me.rolle == 'coo' ? ORTE : [me.ort], N = { worum: 'Worum geht es', neu: 'Was ist neu', vorb: 'Vorbereitung', ablauf: 'Ablauf', fehler: 'Typische Fehler', stoer: 'Störungen' };
   const quellen = [];
-  for (const c of M.zug(me)) quellen.push({ q: 'Kurs: ' + c.titel, t: Object.entries(N).map(([k, n]) => c.t[k] ? `${n}:\n${W(c.t[k])}` : '').filter(Boolean).join('\n') });
+  for (const c of M.zug(me)) quellen.push({ q: 'Kurs: ' + c.titel, t: Object.entries(N).map(([k, n]) => c.t[k] && !/^\s*\[FEHLT\]/i.test(c.t[k]) ? `${n}:\n${W(c.t[k])}` : '').filter(Boolean).join('\n') });
   for (const w of q('SELECT * FROM wiki')) if (w.ort == 'alle' || orte.includes(w.ort)) quellen.push({ q: 'Wiki: ' + w.titel, t: W(w.text) });
   for (const o of orte) { const d = J(q1('SELECT data FROM standorte WHERE ort=?', o)?.data, {}); const t = Object.values(d).filter(x => typeof x == 'string').join('\n'); if (t) quellen.push({ q: 'Standort ' + o, t }); }
   for (const k of q('SELECT * FROM ki_wissen')) if (k.ort == 'alle' || orte.includes(k.ort)) quellen.push({ q: 'Info: ' + k.frage, t: W(k.antwort) });
