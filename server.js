@@ -10,7 +10,7 @@ const DATA = path.resolve(ENV.DATA_DIR || path.join(__dirname, 'data'));
 const PORT = +ENV.PORT || 3000;
 const BASE_URL = (ENV.BASE_URL || `http://localhost:${PORT}`).replace(/\/$/, '');
 const ORTE = (ENV.STANDORTE || 'München,Berlin,Düsseldorf,Hamburg').split(',').map(s => s.trim());
-for (const d of ['videos', 'raw', 'photos', 'backup']) fs.mkdirSync(path.join(DATA, d), { recursive: true });
+for (const d of ['videos', 'raw', 'photos', 'backup', 'plaene']) fs.mkdirSync(path.join(DATA, d), { recursive: true });
 const db = new DatabaseSync(path.join(DATA, 'crew.db'));
 db.exec(`PRAGMA journal_mode=WAL;PRAGMA foreign_keys=ON;
 CREATE TABLE IF NOT EXISTS people(id TEXT PRIMARY KEY,name TEXT,email TEXT,ort TEXT,rolle TEXT,status TEXT DEFAULT 'aktiv',start INTEGER,pin_hash TEXT,fails INTEGER DEFAULT 0,locked_until INTEGER DEFAULT 0,ds_ack INTEGER,photo TEXT,photo_ok INTEGER,seen INTEGER);
@@ -26,6 +26,9 @@ CREATE TABLE IF NOT EXISTS push_subs(endpoint TEXT PRIMARY KEY,pid TEXT,sub TEXT
 CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY,v TEXT);`);
 try { db.exec('ALTER TABLE people ADD COLUMN vorab INTEGER'); } catch {}
 db.exec('CREATE TABLE IF NOT EXISTS invites(token TEXT PRIMARY KEY,pid TEXT,expires INTEGER,used INTEGER)');
+db.exec(`CREATE TABLE IF NOT EXISTS wiki(id INTEGER PRIMARY KEY AUTOINCREMENT,titel TEXT,kat TEXT,ort TEXT,text TEXT,upd INTEGER,von TEXT);
+CREATE TABLE IF NOT EXISTS plaene(id INTEGER PRIMARY KEY AUTOINCREMENT,ort TEXT,datum INTEGER,art TEXT,titel TEXT,datei TEXT,mime TEXT,upd INTEGER,von TEXT);
+CREATE TABLE IF NOT EXISTS standorte(ort TEXT PRIMARY KEY,data TEXT,upd INTEGER,von TEXT);`);
 const q = (sql, ...a) => db.prepare(sql).all(...a), q1 = (sql, ...a) => db.prepare(sql).get(...a), run = (sql, ...a) => db.prepare(sql).run(...a);
 const getS = (k, d) => { const r = q1('SELECT v FROM settings WHERE k=?', k); return r ? JSON.parse(r.v) : d; };
 const setS = (k, v) => run('INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v', k, JSON.stringify(v));
@@ -183,7 +186,11 @@ app.get('/api/state', auth, (req, res) => {
   const P = {};
   for (const p of [meP, ...leute]) { const z = M.zug(p); P[p.id] = { id: p.id, vorab: !!p.vorab, email: RANG[me.rolle] >= 1 ? p.email : undefined, name: p.name, ort: p.ort, rolle: p.rolle, start: p.start, paus: p.status == 'pausiert', ps: p.rolle == 'coo' ? 'ok' : M.ps(p), phase: M.phase(p), wdh: M.wdh(p), foto: p.photo ? `/api/foto/${p.id}?v=${p.photo}` : null, foto_ok: !!p.photo_ok, ds: !!p.ds_ack, k: Object.fromEntries(z.map(c => { const g = M.G(p, c); return [c.id, { st: M.st(p, c), due: M.due(p, c), pdue: M.pdue(p, c), views: g.views || 0, last: g.last, vers: g.vers || 0, quiz: g.quiz, px: g.px, pv: g.pv && q1('SELECT name FROM people WHERE id=?', g.pv)?.name }]; })) }; }
   const aend = q('SELECT * FROM aend ORDER BY id DESC LIMIT 50').map(a => ({ ...a, kurse: J(a.kurse, []), an: undefined, n: J(a.an, []).length, gelesen: q1('SELECT count(*) n FROM aend_ack WHERE aid=?', a.id).n, offen: J(a.an, []).includes(me.id) && !q1('SELECT 1 FROM aend_ack WHERE aid=? AND pid=?', a.id, me.id) }));
-  const out = { T: M.T, me: P[me.id], orte: ORTE, kurse, P, werte, aend, phasen: M.phasen, vapid: vapid.publicKey, rolle: ROLLE };
+  const orteSicht = me.rolle == 'coo' ? ORTE : [me.ort];
+  const wiki = q('SELECT id,titel,kat,ort,text,upd,von FROM wiki ORDER BY kat,titel').filter(w => w.ort == 'alle' || orteSicht.includes(w.ort));
+  const plaene = q('SELECT id,ort,datum,art,titel,mime,upd FROM plaene WHERE datum>=? ORDER BY datum,art', M.T - 45).filter(p => orteSicht.includes(p.ort));
+  const standorte = Object.fromEntries(orteSicht.map(o => { const r = q1('SELECT * FROM standorte WHERE ort=?', o); return [o, { ...J(r?.data, {}), upd: r?.upd, team: q("SELECT name,rolle FROM people WHERE ort=? AND rolle IN ('sl','tl') AND status='aktiv' ORDER BY rolle DESC,name", o) }]; }));
+  const out = { wiki, plaene, standorte, darf: me.rolle == 'coo' ? ['alle', ...ORTE] : me.rolle == 'sl' ? [me.ort] : [], T: M.T, me: P[me.id], orte: ORTE, kurse, P, werte, aend, phasen: M.phasen, vapid: vapid.publicKey, rolle: ROLLE };
   if (me.rolle == 'coo') {
     out.entwuerfe = q("SELECT id,titel,status,hinweis,version FROM courses WHERE status!='live' AND status!='archiv' ORDER BY id DESC");
     out.mails = q('SELECT an,betreff,tag,ok FROM mail_log ORDER BY rowid DESC LIMIT 60');
@@ -255,6 +262,43 @@ app.post('/api/abnahme', auth, leit, (req, res) => {
   res.json({ ok: 1 });
 });
 app.post('/api/aend/:id/gelesen', auth, (req, res) => { run('INSERT OR IGNORE INTO aend_ack VALUES(?,?,?)', +req.params.id, req.me.id, today()); res.json({ ok: 1 }); });
+
+// ---------- Wiki, Pläne, Standortinfos ----------
+const darfOrt = (me, ort) => me.rolle == 'coo' || (me.rolle == 'sl' && ort == me.ort);
+app.post('/api/wiki', auth, (req, res) => {
+  const b = req.body, ort = b.ort == 'alle' || ORTE.includes(b.ort) ? b.ort : null, alt = b.id ? q1('SELECT * FROM wiki WHERE id=?', +b.id) : null;
+  if (!ort || !darfOrt(req.me, ort) || (alt && !darfOrt(req.me, alt.ort))) return res.status(403).json({ err: 'Das darfst du nicht bearbeiten.' });
+  const titel = String(b.titel || '').trim().slice(0, 120), kat = String(b.kat || 'Allgemein').trim().slice(0, 40) || 'Allgemein', text = String(b.text || '').slice(0, 50000);
+  if (!titel) return res.status(400).json({ err: 'Der Titel fehlt.' });
+  if (alt) run('UPDATE wiki SET titel=?,kat=?,ort=?,text=?,upd=?,von=? WHERE id=?', titel, kat, ort, text, today(), req.me.name, alt.id);
+  else b.id = Number(run('INSERT INTO wiki(titel,kat,ort,text,upd,von) VALUES(?,?,?,?,?,?)', titel, kat, ort, text, today(), req.me.name).lastInsertRowid);
+  res.json({ ok: 1, id: +b.id });
+});
+app.delete('/api/wiki/:id', auth, (req, res) => { const w = q1('SELECT * FROM wiki WHERE id=?', +req.params.id); if (!w || !darfOrt(req.me, w.ort)) return res.status(403).end(); run('DELETE FROM wiki WHERE id=?', w.id); res.json({ ok: 1 }); });
+app.post('/api/plaene', auth, (req, res) => {
+  let bb; try { bb = Busboy({ headers: req.headers, limits: { fileSize: 30e6, files: 1, fields: 10 } }); } catch { return res.status(400).json({ err: 'Keine Datei.' }); }
+  const f = {}; let datei = null, mime = null, zu = false;
+  bb.on('field', (k, v) => f[k] = v);
+  bb.on('file', (n, file, info) => { if (!/^(application\/pdf|image\/(jpeg|png|webp))$/.test(info.mimeType)) { file.resume(); return; } mime = info.mimeType; datei = 'p' + Date.now() + crypto.randomBytes(3).toString('hex') + { 'application/pdf': '.pdf', 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' }[mime]; file.on('limit', () => zu = true); file.pipe(fs.createWriteStream(path.join(DATA, 'plaene', datei))); });
+  bb.on('close', () => {
+    const ort = req.me.rolle == 'coo' ? f.ort : req.me.ort, datum = +f.datum, art = f.art == 'slot' ? 'slot' : 'ablauf';
+    const weg = e => { if (datei) try { fs.unlinkSync(path.join(DATA, 'plaene', datei)); } catch {} res.status(400).json({ err: e }); };
+    if (!darfOrt(req.me, ort) || !ORTE.includes(ort)) return weg('Das darfst du nicht.');
+    if (zu) return weg('Die Datei ist größer als 30 MB.'); if (!datei) return weg('Bitte ein PDF oder Bild auswählen.'); if (!datum) return weg('Das Datum fehlt.');
+    run('INSERT INTO plaene(ort,datum,art,titel,datei,mime,upd,von) VALUES(?,?,?,?,?,?,?,?)', ort, datum, art, String(f.titel || '').trim().slice(0, 80) || (art == 'slot' ? 'Slotplan' : 'Ablaufplan'), datei, mime, today(), req.me.name);
+    res.json({ ok: 1 });
+  });
+  req.pipe(bb);
+});
+app.delete('/api/plaene/:id', auth, (req, res) => { const p = q1('SELECT * FROM plaene WHERE id=?', +req.params.id); if (!p || !darfOrt(req.me, p.ort)) return res.status(403).end(); try { fs.unlinkSync(path.join(DATA, 'plaene', p.datei)); } catch {} run('DELETE FROM plaene WHERE id=?', p.id); res.json({ ok: 1 }); });
+app.get('/plan/:id', auth, (req, res) => { const p = q1('SELECT * FROM plaene WHERE id=?', +req.params.id); if (!p || (req.me.rolle != 'coo' && p.ort != req.me.ort)) return res.status(404).end(); res.set('Cache-Control', 'private, max-age=600').type(p.mime); res.sendFile(path.join(DATA, 'plaene', p.datei)); });
+app.put('/api/standort/:ort', auth, (req, res) => {
+  const ort = req.params.ort; if (!ORTE.includes(ort) || !darfOrt(req.me, ort)) return res.status(403).json({ err: 'Das darfst du nicht bearbeiten.' });
+  const d = Object.fromEntries(['adresse', 'zeiten', 'kontakte', 'notfall', 'technik', 'sonstiges'].map(k => [k, String(req.body[k] || '').slice(0, 10000)]));
+  run('INSERT INTO standorte(ort,data,upd,von) VALUES(?,?,?,?) ON CONFLICT(ort) DO UPDATE SET data=excluded.data,upd=excluded.upd,von=excluded.von', ort, JSON.stringify(d), today(), req.me.name); res.json({ ok: 1 });
+});
+// alte Pläne nach 60 Tagen aufräumen
+setInterval(() => { for (const p of q('SELECT * FROM plaene WHERE datum<?', today() - 60)) { try { fs.unlinkSync(path.join(DATA, 'plaene', p.datei)); } catch {} run('DELETE FROM plaene WHERE id=?', p.id); } }, 6 * 3600e3);
 
 // Medien nur für Angemeldete
 app.get('/media/:f', auth, (req, res) => { const f = path.basename(req.params.f); const p = path.join(DATA, 'videos', f); if (!fs.existsSync(p)) return res.status(404).end(); res.set('Cache-Control', 'private, max-age=86400'); res.sendFile(p); });
@@ -457,7 +501,7 @@ app.get('/sw.js', (req, res) => res.set('Service-Worker-Allowed', '/').sendFile(
 app.use(express.static(path.join(__dirname, 'public'), { maxAge: '1h' }));
 app.get('/api/health', (req, res) => res.json({ ok: 1, kurse: q1('SELECT count(*) n FROM courses').n, mail: !!mailer, ki: !!ENV.GEMINI_API_KEY }));
 if (process.argv[2] == 'mailtest') { (async () => { try { await mailer.verify(); console.log('Mailserver OK. Sende Test an', process.argv[3]); await mailer.sendMail({ from: `"Showdown Crew" <${ENV.MAIL_FROM || ENV.SMTP_USER}>`, to: process.argv[3], subject: 'Test von Showdown Crew', html: mailHtml('Test', 'Der E-Mail-Versand funktioniert.') }); console.log('Gesendet.'); } catch (e) { console.log('FEHLER:', e.message); } process.exit(0); })(); }
-app.get(/^\/(?!api|media).*/, (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
+app.get(/^\/(?!api|media|plan\/).*/, (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
 
 // ---------- Erster Start / Befehle ----------
 const cmd = process.argv[2];

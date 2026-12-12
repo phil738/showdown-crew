@@ -47,3 +47,9 @@ Schlägt ein Update fehl, läuft automatisch die vorige Version weiter. Protokol
 ## Vorab-Onboarding (neue Leute ohne Personalnummer)
 In der App unter Personen (COO) oder Mein Standort (Standortleitung) auf „Vorab einladen“. Die Person bekommt einen Link (14 Tage gültig, einmalig) und eine PIN und meldet sich danach mit E-Mail und PIN an. Sie sieht nur die Onboarding-Kurse und zählt nicht in der Standort-Statistik.
 Sobald sie mit derselben E-Mail-Adresse im HR-Sheet steht (oder von Hand mit Personalnummer angelegt wird), wird das Vorab-Profil übernommen: alle erledigten Kurse zählen, die PIN bleibt, sie bekommt eine Mail mit ihrer Personalnummer.
+
+## Wiki, Pläne, Standort
+Unten in der App gibt es die Leiste Lernen, Wiki, Pläne, Standort, Profil und oben die Lupe für die Suche über alles.
+- Wiki: COO schreibt Artikel für alle Standorte oder einen Standort, Standortleitungen für ihren Standort.
+- Pläne: Ablauf- und Slotpläne als PDF oder Bild je Standort und Tag. Hochladen: COO und Standortleitung. Nach 60 Tagen werden alte Pläne gelöscht.
+- Standort: Adresse, Zeiten, Kontakte, Notfall, Technik, Sonstiges. Das Team wird automatisch angezeigt.
