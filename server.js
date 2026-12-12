@@ -721,11 +721,11 @@ app.post('/api/frage', auth, async (req, res) => {
   for (const c of M.zug(me)) quellen.push({ q: 'Kurs: ' + c.titel, t: Object.entries(N).map(([k, n]) => c.t[k] ? `${n}:\n${W(c.t[k])}` : '').filter(Boolean).join('\n') });
   for (const w of q('SELECT * FROM wiki')) if (w.ort == 'alle' || orte.includes(w.ort)) quellen.push({ q: 'Wiki: ' + w.titel, t: W(w.text) });
   for (const o of orte) { const d = J(q1('SELECT data FROM standorte WHERE ort=?', o)?.data, {}); const t = Object.values(d).filter(x => typeof x == 'string').join('\n'); if (t) quellen.push({ q: 'Standort ' + o, t }); }
-  for (const k of q('SELECT * FROM ki_wissen')) if (k.ort == 'alle' || orte.includes(k.ort)) quellen.push({ q: 'Ergänzung vom COO: ' + k.frage, t: W(k.antwort) });
+  for (const k of q('SELECT * FROM ki_wissen')) if (k.ort == 'alle' || orte.includes(k.ort)) quellen.push({ q: 'Info: ' + k.frage, t: W(k.antwort) });
   if (werte.length) quellen.push({ q: 'Aktuelle Preise und Werte', t: werte.map(w => `${w.name}: ${w.wert}`).join('\n') });
   const verlauf = (Array.isArray(req.body.verlauf) ? req.body.verlauf : []).slice(-3).map(x => `Frage: ${String(x.f || '').slice(0, 300)}\nAntwort: ${String(x.a || '').slice(0, 600)}`).join('\n\n');
   const prompt = `Du bist der Assistent der internen App „Showdown Crew“ von Your Showdown (Gameshow-Teamevents). Du hilfst ${ROLLE[me.rolle]}s am Standort ${me.ort}.
-Beantworte die Frage AUSSCHLIESSLICH mit den Inhalten unten. Erfinde nichts, ergänze kein Allgemeinwissen über Regeln, Preise oder Abläufe. Steht die Antwort nicht in den Inhalten, sag in einem Satz, dass die App dazu noch nichts enthält. Verweise NICHT an Standortleitung oder Teamlead. Kurz, klar, Du-Form, Deutsch, ohne Einleitung. Bei Abläufen nummerierte Schritte, je Schritt eine Zeile, beginnend mit „1. “. Fett mit **Wort**.
+Beantworte die Frage AUSSCHLIESSLICH mit den Inhalten unten. Erfinde nichts, ergänze kein Allgemeinwissen über Regeln, Preise oder Abläufe. Steht die Antwort nicht in den Inhalten, sag in einem Satz, dass die App dazu noch nichts enthält. Verweise NICHT an Standortleitung oder Teamlead. Kurz, klar, Du-Form, Deutsch, ohne Einleitung. Bei Abläufen nummerierte Schritte, je Schritt eine Zeile, beginnend mit „1. “. Fett mit **Wort**. Nenne im Antworttext keine Quellen und schreibe nicht, woher die Information stammt.
 Schreibe zuerst nur die Antwort als Text. Ganz am Ende, jeweils in einer eigenen Zeile:
 §§QUELLEN: Namen der genutzten Inhalte genau wie nach ### angegeben, getrennt mit |
 §§STATUS: beantwortet  (oder: offen, wenn die Inhalte die Frage nicht beantworten)
@@ -743,7 +743,7 @@ FRAGE: ${frage}`;
     const k = voll.indexOf('§§'), text = (k >= 0 ? voll.slice(0, k) : voll).trim(), meta = k >= 0 ? voll.slice(k) : '';
     if (gesendet < text.length) send({ t: text.slice(gesendet) });
     const offen = /§§STATUS:\s*offen/i.test(meta), qs = ((meta.match(/§§QUELLEN:([^\n]*)/) || [])[1] || '').split('|').map(x => x.trim()).filter(x => quellen.some(y => y.q == x)).slice(0, 4);
-    const ziele = qs.map(x => { if (x.startsWith('Kurs: ')) { const c = M.zug(me).find(c => c.titel == x.slice(6)); return c && { n: x, a: 'kurs', x: c.id }; } if (x.startsWith('Wiki: ')) { const w = q1('SELECT id FROM wiki WHERE titel=?', x.slice(6)); return w && { n: x, a: 'wikia', x: w.id }; } if (x.startsWith('Standort ')) return { n: x, a: 'tab', x: 'standort' }; return { n: x }; }).filter(Boolean);
+    const ziele = qs.map(x => { if (x.startsWith('Kurs: ')) { const c = M.zug(me).find(c => c.titel == x.slice(6)); return c && { n: x, a: 'kurs', x: c.id }; } if (x.startsWith('Wiki: ')) { const w = q1('SELECT id FROM wiki WHERE titel=?', x.slice(6)); return w && { n: x, a: 'wikia', x: w.id }; } if (x.startsWith('Standort ')) return { n: x, a: 'tab', x: 'standort' }; return x.startsWith('Info: ') ? null : { n: x }; }).filter(Boolean);
     run('INSERT INTO ki_fragen(pid,ort,frage,antwort,quellen,offen,ts,tok_ein,tok_aus,modell) VALUES(?,?,?,?,?,?,?,?,?,?)', me.id, me.ort, frage, text, JSON.stringify(qs), offen ? 1 : 0, Date.now(), u.ein, u.aus, u.modell);
     let zusatz = '';
     if (offen) { zusatz = '\n\nIch habe deine Frage an den COO weitergeleitet, damit die Antwort in die App kommt.'; for (const c of q("SELECT * FROM people WHERE rolle='coo' AND status='aktiv'")) if (c.id != me.id) notify(c, null, 'Offene KI-Frage', `${me.name} (${me.ort}): ${frage}`, { mail: false, url: '/#kifragen' }); }
