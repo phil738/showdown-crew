@@ -38,6 +38,7 @@ db.exec("UPDATE courses SET vbearb=NULL WHERE vbearb='läuft'");
 db.exec('CREATE TABLE IF NOT EXISTS ki_fragen(id INTEGER PRIMARY KEY AUTOINCREMENT,pid TEXT,ort TEXT,frage TEXT,antwort TEXT,quellen TEXT,offen INTEGER,ts INTEGER)');
 try { db.exec('ALTER TABLE ki_fragen ADD COLUMN tok_ein INTEGER'); db.exec('ALTER TABLE ki_fragen ADD COLUMN tok_aus INTEGER'); db.exec('ALTER TABLE ki_fragen ADD COLUMN modell TEXT'); } catch {}
 db.exec('CREATE TABLE IF NOT EXISTS ki_wissen(id INTEGER PRIMARY KEY AUTOINCREMENT,frage TEXT,antwort TEXT,ort TEXT,von TEXT,ts INTEGER)');
+db.exec('CREATE TABLE IF NOT EXISTS erinnert(k TEXT PRIMARY KEY,tag INTEGER)');
 db.exec('UPDATE people SET photo_ok=1 WHERE photo IS NOT NULL AND photo_ok IS NULL');
 try { db.exec('ALTER TABLE schichten ADD COLUMN tel TEXT'); } catch {}
 db.exec('CREATE TABLE IF NOT EXISTS invites(token TEXT PRIMARY KEY,pid TEXT,expires INTEGER,used INTEGER)');
@@ -338,7 +339,8 @@ app.get('/api/state', auth, (req, res) => {
   const willkT = (() => { const ph = M.phasen, vi = ph.findIndex(x => x.vor), p = M.leute.find(x => x.id == me.id) || me, d = vi >= 0 ? (p.start || today()) + ph[vi].tage : null; return String(getS('willkommen', null) || WILLK_STD).replace(/\{\{vorname\}\}/g, me.name.split(' ')[0]).replace(/\{\{standort\}\}/g, me.ort == 'alle' ? 'Deutschland' : me.ort).replace(/\{\{vorphase\}\}/g, vi >= 0 ? ph[vi].n : 'Vor dem Start').replace(/\{\{frist\}\}/g, d ? new Date(d * 864e5).toLocaleDateString('de-DE', { timeZone: 'UTC', day: 'numeric', month: 'long' }) : 'deinem ersten Arbeitstag'); })();
   const letzteSchicht = q1('SELECT max(ende) e FROM schichten WHERE pid=? AND ende<?', me.id, Date.now())?.e || null;
   const serie = (() => { const pm = M.leute.find(x => x.id == me.id); if (!pm || me.rolle == 'coo') return 0; let n = 0; for (const c of M.zug(pm).filter(c => M.G(pm, c).quiz).sort((a, b) => M.G(pm, b).quiz - M.G(pm, a).quiz)) { if (M.G(pm, c).quiz <= M.due(pm, c)) n++; else break; } return n; })();
-  const out = { letzteSchicht, serie, willkommen: willkT, willkGelesen: !!q1('SELECT willk FROM people WHERE id=?', me.id)?.willk, willkRoh: me.rolle == 'coo' ? (getS('willkommen', null) || WILLK_STD) : undefined, pushAn: !!q1('SELECT 1 FROM push_subs WHERE pid=?', me.id), prefs: prefs(q1('SELECT id,prefs FROM people WHERE id=?', me.id)), ki: !!ENV.GEMINI_API_KEY, post, gesendet, schicht, meineSchichten, dienst, wiki, plaene, standorte, darf: me.rolle == 'coo' ? ['alle', ...ORTE] : me.rolle == 'sl' ? [me.ort] : [], T: M.T, me: P[me.id], orte: ORTE, kurse, P, werte, aend, phasen: M.phasen, vapid: vapid.publicKey, rolle: ROLLE };
+  const sperrIds = RANG[me.rolle] >= 1 ? M.leute.filter(p => sieht(me, p) && sperrKurse(M, p).length).map(p => p.id) : [];
+  const out = { sperre: sperrIds, sperreCfg: me.rolle == 'coo' ? sperreCfg() : undefined, letzteSchicht, serie, willkommen: willkT, willkGelesen: !!q1('SELECT willk FROM people WHERE id=?', me.id)?.willk, willkRoh: me.rolle == 'coo' ? (getS('willkommen', null) || WILLK_STD) : undefined, pushAn: !!q1('SELECT 1 FROM push_subs WHERE pid=?', me.id), prefs: prefs(q1('SELECT id,prefs FROM people WHERE id=?', me.id)), ki: !!ENV.GEMINI_API_KEY, post, gesendet, schicht, meineSchichten, dienst, wiki, plaene, standorte, darf: me.rolle == 'coo' ? ['alle', ...ORTE] : me.rolle == 'sl' ? [me.ort] : [], T: M.T, me: P[me.id], orte: ORTE, kurse, P, werte, aend, phasen: M.phasen, vapid: vapid.publicKey, rolle: ROLLE };
   if (me.rolle == 'coo') {
     out.entwuerfe = q("SELECT id,titel,status,hinweis,version,fortschritt,kat FROM courses WHERE status!='live' AND status!='archiv' ORDER BY id DESC").map(c => ({ ...c, platz: warteplatz(c.id) }));
     out.mails = q('SELECT an,betreff,tag,ok FROM mail_log ORDER BY rowid DESC LIMIT 60');
@@ -941,24 +943,56 @@ function updatePruefen() {
 setInterval(updatePruefen, 5 * 60e3); setTimeout(updatePruefen, 30e3);
 
 // ---------- Zeitgesteuert: Erinnerungen, Verzug, Wochenbericht, Löschfristen, Backup ----------
+// Dienstplan-Sperre: wer Kurse zu lange überfällig hat, wird Mo/Di gewarnt (Frist Di 23:59), Mi bekommt die Leitung die Liste
+const sperreCfg = () => ({ an: true, tage: 3, ...getS('sperre', {}) });
+const sperrKurse = (M, p) => { const c = sperreCfg(); if (!c.an || p.rolle == 'coo' || p.vorab || p.status != 'aktiv') return []; return M.zug(p).filter(k => M.st(p, k) == 'late' && M.T - M.due(p, k) >= c.tage); };
+const berlinJetzt = () => { if (ENV.TEST_BERLIN) { const [tag, h] = ENV.TEST_BERLIN.split(',').map(Number); return { tag, h }; } const t = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Berlin' })); return { tag: t.getDay(), h: t.getHours() }; };
+async function sperreLauf(M) {
+  const { tag, h } = berlinJetzt(), wo = M.T - ((tag + 6) % 7), betroffen = M.leute.map(p => [p, sperrKurse(M, p)]).filter(([, l]) => l.length);
+  const text = l => `Du hast ${l.length == 1 ? 'einen Kurs' : l.length + ' Kurse'} schon länger nicht erledigt: ${l.slice(0, 4).map(c => '<b>' + esc(c.titel) + '</b>').join(', ')}.<br>Bitte erledige ${l.length == 1 ? 'ihn' : 'sie'} bis <b>Dienstag, 23:59 Uhr</b>. Sonst können wir dich im nächsten Dienstplan leider nicht einplanen.`;
+  if (tag == 1 && h >= 10) for (const [p, l] of betroffen) await notify(p, `sperre1|${p.id}|${wo}`, 'Wichtig: Kurse bis Dienstag erledigen', text(l), { mail: kursMail(p), url: '/#kurs-' + l[0].id });
+  if (tag == 2 && h >= 17) for (const [p, l] of betroffen) await notify(p, `sperre2|${p.id}|${wo}`, 'Letzte Erinnerung: heute bis 23:59 Uhr', text(l), { mail: kursMail(p), url: '/#kurs-' + l[0].id });
+  if (tag == 3 && h >= 8 && betroffen.length) {
+    const liste = l => l.map(([p, k]) => `${esc(p.name)} (${esc(p.ort)}): ${k.map(c => esc(c.titel)).join(', ')}`).join('<br>');
+    for (const sl of M.leute.filter(x => x.rolle == 'sl' && x.status == 'aktiv')) { const l = betroffen.filter(([p]) => p.ort == sl.ort); if (l.length) await notify(sl, `sperreL|${sl.id}|${wo}`, `Dienstplan: ${l.length} ${l.length == 1 ? 'Person' : 'Personen'} nicht einplanen`, `Diese Personen haben überfällige Kurse trotz Erinnerung nicht erledigt:<br>${liste(l)}`, { mail: true, url: '/#home' }); }
+    for (const co of q("SELECT * FROM people WHERE rolle='coo' AND status='aktiv'")) await notify(co, `sperreL|${co.id}|${wo}`, `Dienstplan: ${betroffen.length} ${betroffen.length == 1 ? 'Person' : 'Personen'} nicht einplanen`, `Überfällige Kurse trotz Erinnerung nicht erledigt:<br>${liste(betroffen)}`, { mail: true, url: '/#home' });
+  }
+}
+app.put('/api/sperre', auth, coo, (req, res) => { setS('sperre', { an: !!req.body?.an, tage: Math.max(1, Math.min(60, +req.body?.tage || 3)) }); res.json({ ok: 1 }); });
 async function stuendlich() {
   try {
     const T = today();
     for (const w of q('SELECT * FROM werte WHERE pend_tag IS NOT NULL AND pend_tag<=?', T)) setWert(w, w.pend_wert);
     const M = model(), h = new Date().getHours();
-    if (h >= 9 && h <= 19) for (const p of M.leute.filter(p => p.status == 'aktiv' && p.rolle != 'coo')) for (const c of M.zug(p)) {
-      const s = M.st(p, c); if (s == 'ok') continue;
-      const d = s == 'prax' || s == 'plate' ? M.pdue(p, c) : M.due(p, c), was = s == 'prax' || s == 'plate' ? 'Praxisabnahme' : 'Video und Quiz';
-      if (s == 'late' && T >= d + 1) await notify(p, `late|${p.id}|${c.id}|${d}`, 'Überfällig: ' + c.titel, `Die Frist für ${was} war am ${fd(d)}. Bitte hol es so schnell wie möglich nach.`, { mail: kursMail(p), url: '/#kurs-' + c.id });
-      if ((s == 'late' || s == 'plate') && T >= d + 3) for (const l of M.leute.filter(l => l.ort == p.ort && (l.rolle == 'sl' || l.rolle == 'tl') && l.status == 'aktiv' && l.id != p.id)) await notify(l, `esc|${l.id}|${p.id}|${c.id}|${d}`, `Seit 3 Tagen überfällig: ${p.name}`, `${esc(p.name)} hat „${esc(c.titel)}“ (${was}) seit dem ${fd(d)} nicht erledigt.`, { url: '/#person-' + p.id });
+    // Überfällig: je Person eine gebündelte Nachricht, Eskalation an die Leitung ebenfalls gebündelt
+    const schon = k => !!(q1('SELECT 1 FROM erinnert WHERE k=?', k) || q1('SELECT 1 FROM mail_log WHERE key=?', k)), merke = k => run('INSERT OR IGNORE INTO erinnert(k,tag) VALUES(?,?)', k, T);
+    const bh = berlinJetzt().h;
+    if (bh >= 9 && bh <= 19) {
+      const eskal = {};
+      for (const p of M.leute.filter(p => p.status == 'aktiv' && p.rolle != 'coo')) {
+        const neu = [], esk = [];
+        for (const c of M.zug(p)) {
+          const s = M.st(p, c); if (s != 'late' && s != 'plate') continue;
+          const d = s == 'plate' ? M.pdue(p, c) : M.due(p, c);
+          if (s == 'late' && T >= d + 1 && !schon(`late|${p.id}|${c.id}|${d}`)) neu.push([c, d]);
+          if (T >= d + 3 && !schon(`esc|${p.id}|${c.id}|${d}`)) esk.push([c, d, s]);
+        }
+        if (neu.length) { await notify(p, `lateB|${p.id}|${T}`, neu.length == 1 ? 'Überfällig: ' + neu[0][0].titel : `${neu.length} Kurse sind überfällig`, `Die Frist ist abgelaufen für: ${neu.map(([c, d]) => `<b>${esc(c.titel)}</b> (bis ${fd(d)})`).join(', ')}. Bitte hol ${neu.length == 1 ? 'ihn' : 'sie'} so schnell wie möglich nach.`, { mail: kursMail(p), url: '/#kurs-' + neu[0][0].id }); neu.forEach(([c, d]) => merke(`late|${p.id}|${c.id}|${d}`)); }
+        if (esk.length) { (eskal[p.ort] = eskal[p.ort] || []).push([p, esk]); esk.forEach(([c, d]) => merke(`esc|${p.id}|${c.id}|${d}`)); }
+      }
+      for (const [ort, l] of Object.entries(eskal)) for (const le of M.leute.filter(x => x.ort == ort && (x.rolle == 'sl' || x.rolle == 'tl') && x.status == 'aktiv')) {
+        const fuer = l.filter(([p]) => p.id != le.id); if (!fuer.length) continue;
+        await notify(le, `escB|${le.id}|${T}`, fuer.length == 1 ? `Seit 3 Tagen überfällig: ${fuer[0][0].name}` : `${fuer.length} Personen seit 3 Tagen überfällig`, fuer.map(([p, k]) => `<b>${esc(p.name)}</b>: ${k.map(([c, , st]) => esc(c.titel) + (st == 'plate' ? ' (Praxis)' : '')).join(', ')}`).join('<br>') + '<br>Bitte sprich die Person an' + (fuer.some(([, k]) => k.some(x => x[2] == 'plate')) ? ' oder nimm die Praxis ab.' : '.'), { mail: false, url: '/#home' });
+      }
     }
+    await sperreLauf(M).catch(e => log('Sperre', e.message));
     if (new Date().getDay() == 1 && h >= 8) {
       const co = q1("SELECT * FROM people WHERE rolle='coo' AND status='aktiv'"), l = M.leute.filter(p => p.rolle != 'coo' && p.status == 'aktiv' && !p.vorab);
       if (co) await notify(co, 'woche|' + T, 'Wochenbericht Showdown Crew', ORTE.map(o => { const x = l.filter(p => p.ort == o), n = x.length ? Math.round(100 * x.filter(p => M.ps(p) != 'late').length / x.length) : 0; return `<b>${o}:</b> ${n} % aktuell, ${x.filter(p => M.ps(p) == 'late').length} überfällig`; }).join('<br>'), { push: false });
     }
     // Daten Ausgetretener nach 6 Monaten löschen
     for (const p of q("SELECT id FROM people WHERE status='ausgetreten' AND seen < ?", T - 183)) { run('DELETE FROM progress WHERE pid=?', p.id); run('DELETE FROM aend_ack WHERE pid=?', p.id); run('DELETE FROM people WHERE id=?', p.id); }
-    run('DELETE FROM sessions WHERE expires<?', Date.now());
+    run('DELETE FROM sessions WHERE expires<?', Date.now()); run('DELETE FROM erinnert WHERE tag<?', T - 200);
     if (h == 3 || !fs.existsSync(path.join(DATA, 'backup', `crew-${T}.db`))) { db.exec(`VACUUM INTO '${path.join(DATA, 'backup', `crew-${T}.db`).replace(/'/g, "''")}'`); for (const f of fs.readdirSync(path.join(DATA, 'backup'))) { const d = +f.match(/crew-(\d+)\.db/)?.[1]; if (d && d < T - 14) fs.unlinkSync(path.join(DATA, 'backup', f)); } }
   } catch (e) { log('Zeitplanfehler', e.message); }
 }
