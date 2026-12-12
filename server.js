@@ -392,7 +392,18 @@ async function ordioHeaderSuchen() {
   }
   return null;
 }
-if (process.argv[2] == 'ordiotest' && ENV.ORDIO_API_KEY && !ENV.ORDIO_AUTH_HEADER) ordioHeaderSuchen().then(t => { if (!t) { console.log('\nKeine Variante hat funktioniert. Stimmt der Schlüssel?'); process.exit(1); } console.log(`\nFunktioniert! Bitte in /etc/crew.env ergänzen:\nORDIO_AUTH_HEADER=${t[0]}\nORDIO_AUTH_PREFIX=${t[1]}\nDanach: systemctl restart crew`); process.exit(0); });
+if (process.argv[2] == 'ordiodiagnose') (async () => {
+  const kopf = { 'content-type': 'application/json', accept: 'application/json', [ENV.ORDIO_AUTH_HEADER || 'Authorization']: (ENV.ORDIO_AUTH_PREFIX ?? 'Bearer ') + ENV.ORDIO_API_KEY };
+  for (let t = 0; t < 8; t++) {
+    const d0 = new Date(tagStart(t)), d1 = new Date(tagStart(t + 1) - 1000);
+    const r = await fetch(`https://api.ordio.com/api/v3/companies/${ENV.ORDIO_COMPANY || 2299}/search-shifts`, { method: 'POST', headers: kopf, body: JSON.stringify({ start: d0.toISOString().replace('.000Z', '+00:00'), end: d1.toISOString().replace('.000Z', '+00:00') }) });
+    const j = await r.json().catch(() => ({})), it = j?.data?.items || [], st = {}, orte = {};
+    it.forEach(s => { orte[s.branch_working_area?.branch?.name] = (orte[s.branch_working_area?.branch?.name] || 0) + 1; (s.candidates || []).forEach(c => st[c.status] = (st[c.status] || 0) + 1); });
+    console.log(d0.toLocaleDateString('de-DE'), 'HTTP', r.status, '| Schichten:', it.length, '| has_more:', j?.data?.has_more, '| Standorte:', JSON.stringify(orte), '| Kandidaten-Status:', JSON.stringify(st), it[0] ? '| Felder: ' + Object.keys(it[0]).join(',') : '', !it.length ? '| Antwort: ' + JSON.stringify(j).slice(0, 200) : '');
+  }
+  process.exit(0);
+})();
+else if (process.argv[2] == 'ordiotest' && ENV.ORDIO_API_KEY && !ENV.ORDIO_AUTH_HEADER) ordioHeaderSuchen().then(t => { if (!t) { console.log('\nKeine Variante hat funktioniert. Stimmt der Schlüssel?'); process.exit(1); } console.log(`\nFunktioniert! Bitte in /etc/crew.env ergänzen:\nORDIO_AUTH_HEADER=${t[0]}\nORDIO_AUTH_PREFIX=${t[1]}\nDanach: systemctl restart crew`); process.exit(0); });
 else if (process.argv[2] == 'ordiotest') ordioSync().then(r => { console.log(JSON.stringify(r, null, 1)); process.exit(0); }, e => { console.log('FEHLER:', e.message); process.exit(1); });
 
 // 3 Stunden vor der Schicht an offene Kurse erinnern
@@ -645,4 +656,4 @@ if (cmd == 'coo') {
   const pin = newPin(); run('UPDATE people SET pin_hash=? WHERE id=?', hash(pin), nr); console.log(`\nCOO-Zugang angelegt.\nPersonalnummer: ${nr}\nPIN: ${pin}\n`); process.exit(0);
 } else if (cmd == 'demo') {
   require('./demo')({ q, q1, run, today, hash, ORTE }); console.log('Beispieldaten angelegt (PIN aller Beispielpersonen: 123456).'); process.exit(0);
-} else if (cmd != 'mailtest' && cmd != 'ordiotest') app.listen(PORT, '127.0.0.1', () => log(`Showdown Crew läuft auf Port ${PORT} (${BASE_URL}). Mail: ${mailer ? 'an' : 'aus'}, KI: ${ENV.GEMINI_API_KEY ? 'an' : 'aus'}`));
+} else if (!['mailtest', 'ordiotest', 'ordiodiagnose'].includes(cmd)) app.listen(PORT, '127.0.0.1', () => log(`Showdown Crew läuft auf Port ${PORT} (${BASE_URL}). Mail: ${mailer ? 'an' : 'aus'}, KI: ${ENV.GEMINI_API_KEY ? 'an' : 'aus'}`));
