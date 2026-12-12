@@ -51,6 +51,24 @@ CREATE TABLE IF NOT EXISTS nachricht_gelesen(nid INTEGER,pid TEXT,zeit INTEGER,P
 const q = (sql, ...a) => db.prepare(sql).all(...a), q1 = (sql, ...a) => db.prepare(sql).get(...a), run = (sql, ...a) => db.prepare(sql).run(...a);
 const getS = (k, d) => { const r = q1('SELECT v FROM settings WHERE k=?', k); return r ? JSON.parse(r.v) : d; };
 const setS = (k, v) => run('INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v', k, JSON.stringify(v));
+try { db.exec('ALTER TABLE people ADD COLUMN fest INTEGER'); } catch {}
+try { db.exec('ALTER TABLE people ADD COLUMN willk INTEGER'); } catch {}
+// Phase „Vor dem Start“ als erste Phase (für Eingeladene), danach Onboarding-Phasen
+if (!getS('vorphase1', 0)) { let ph = getS('phasen', []); if (!ph.some(x => x.vor)) { if (!ph.length) ph = [{ n: 'Onboarding Phase 1', tage: 14 }, { n: 'Onboarding Phase 2', tage: 30 }, { n: 'Onboarding Phase 3', tage: 60 }]; else run('UPDATE courses SET phase=phase+1 WHERE phase>0'); ph.unshift({ n: 'Vor dem Start', tage: 14, vor: true }); setS('phasen', ph); } setS('vorphase1', 1); }
+const WILLK_STD = `# Herzlich willkommen bei Your Showdown, {{vorname}}!
+
+Schön, dass du bald Teil unserer Crew in {{standort}} bist. In dieser App bereitest du dich auf deine ersten Schichten vor.
+
+# Was jetzt auf dich zukommt
+1. **{{vorphase}}:** Unter „Lernen“ findest du deine ersten Kurse. Jeder hat ein kurzes Video und ein Quiz mit 5 Fragen. Bitte erledige sie bis zum **{{frist}}**.
+2. **Deine ersten Schichten:** Vor Ort zeigt dir dein Teamlead die Spiele in der Praxis und hakt sie ab.
+3. **Onboarding Phase 1 bis 3:** Nach deinem Start schalten sich nach und nach weitere Kurse frei. Alles, was du vorher schon gemacht hast, bleibt erhalten.
+
+# Gut zu wissen
+- Du kannst die App wie eine normale App auf deinem Handy installieren. Dann bekommst du Push-Nachrichten, zum Beispiel bei neuen Kursen.
+- Fragen? Oben bei „KI“ kannst du alles fragen, was in der App steht. Sonst hilft dir deine Standortleitung.
+
+Wir freuen uns auf dich!`;
 if (!getS('phasen')) setS('phasen', [{ n: 'Phase 1: Sicherheit', tage: 7 }, { n: 'Phase 2: Abläufe', tage: 14 }, { n: 'Phase 3: Spiele', tage: 21 }]);
 if (!q1('SELECT 1 FROM werte')) run("INSERT INTO werte(id,name,wert) VALUES('soft','Softgetränk 0,3 l','3,90 €')");
 if (!getS('getraenke1')) { run("UPDATE werte SET name='Softgetränke' WHERE id='soft' AND name='Softgetränk 0,3 l'"); for (const [id, n, w] of [['wasser', 'Wasser', '3,90 €'], ['alkohol', 'Alkoholische Getränke', '4,90 €'], ['gluehwein', 'Glühwein', '4,90 €']]) if (!q1('SELECT 1 FROM werte WHERE id=?', id)) run('INSERT INTO werte(id,name,wert) VALUES(?,?,?)', id, n, w); setS('getraenke1', 1); }
@@ -100,15 +118,15 @@ if (ENV.FEEDBACK_FOTOS_URL && !process.argv[2]) { setInterval(() => feedbackFoto
 const course = r => r && { ...r, orte: J(r.orte, ORTE), t: J(r.t, {}), fragen: J(r.fragen, []), praxis: J(r.praxis, []) };
 function model() {
   const kurse = q("SELECT * FROM courses WHERE status='live'").map(course);
-  const leute = q("SELECT id,name,email,ort,rolle,status,start,ds_ack,photo,photo_ok,fb_photo,vorab FROM people WHERE status!='ausgetreten'");
+  const leute = q("SELECT id,name,email,ort,rolle,status,start,fest,ds_ack,photo,photo_ok,fb_photo,vorab FROM people WHERE status!='ausgetreten'");
   const pr = {}; for (const g of q('SELECT * FROM progress')) pr[g.pid + '|' + g.cid] = g;
   const phasen = getS('phasen', []);
   const G = (p, c) => pr[p.id + '|' + c.id] || {};
   const onb = kurse.filter(c => c.phase);
   const done = (p, c) => { const g = G(p, c); return !!g.quiz && (c.art != 'training' || !!g.px || p.rolle == 'coo'); };
   const phase = p => { if (p.rolle == 'coo') return 0; for (let n = 1; n <= phasen.length; n++) if (onb.some(c => c.phase == n && !done(p, c))) return n; return 0; };
-  const zug = p => { if (p.rolle == 'coo') return kurse; const f = phase(p); if (p.vorab) return kurse.filter(c => c.phase && (!f || c.phase <= f) || !!pr[p.id + '|' + c.id]); return kurse.filter(c => (c.phase ? (!f || c.phase <= f) : (c.orte.includes(p.ort) && !f && c.tag >= (p.start || 0) - 0) ) || !!pr[p.id + '|' + c.id]); };
-  const due = (p, c) => c.phase ? (p.start || today()) + phasen.slice(0, c.phase).reduce((a, x) => a + x.tage, 0) : Math.max(G(p, c).neuab || 0, c.tag, p.start || 0) + c.frist;
+  const zug = p => { if (p.rolle == 'coo') return kurse; const f = phase(p); if (p.vorab) return kurse.filter(c => c.phase && phasen[c.phase - 1]?.vor || !!pr[p.id + '|' + c.id]); return kurse.filter(c => (c.phase ? (!f || c.phase <= f) : (c.orte.includes(p.ort) && !f && c.tag >= (p.start || 0) - 0) ) || !!pr[p.id + '|' + c.id]); };
+  const due = (p, c) => c.phase ? (phasen[c.phase - 1]?.vor ? (p.start || today()) + phasen[c.phase - 1].tage : (p.fest || p.start || today()) + phasen.slice(0, c.phase).filter(x => !x.vor).reduce((a, x) => a + x.tage, 0)) : Math.max(G(p, c).neuab || 0, c.tag, p.start || 0) + c.frist;
   const pdue = (p, c) => c.phase ? due(p, c) : Math.max(G(p, c).neuab || 0, c.tag, p.start || 0) + c.pfrist;
   const T = today();
   const st = (p, c) => { if (done(p, c)) return 'ok'; const g = G(p, c); if (p.rolle == 'coo') return 'open'; if (p.status == 'pausiert') return 'paus'; if (g.quiz) return T > pdue(p, c) ? 'plate' : 'prax'; return T > due(p, c) ? 'late' : 'open'; };
@@ -317,7 +335,8 @@ app.get('/api/state', auth, (req, res) => {
   const meineSchichten = q('SELECT start,ende,position,ort FROM schichten WHERE pid=? AND ende>=? ORDER BY start LIMIT 40', me.id, Date.now());
   const dienst0 = me.vorab ? [] : q('SELECT s.start,s.ende,s.position,s.ort,COALESCE(p.name,s.name) name,p.id pid,CASE WHEN length(p.telefon)>0 THEN p.telefon ELSE s.tel END telefon,p.photo,p.fb_photo FROM schichten s LEFT JOIN people p ON p.id=s.pid WHERE s.start>=? AND s.start<? ORDER BY s.start,name', tagStart(0), tagStart(2)).filter(x => orteSicht.includes(x.ort)).map(({ photo, fb_photo, ...x }) => ({ ...x, foto: x.pid ? fotoUrl({ id: x.pid, photo, fb_photo }) : null }));
   const dienst = RANG[me.rolle] >= 1 ? dienst0 : dienst0.filter(x => x.ort == me.ort && x.start < tagStart(1) && !/b(ü|ue)ro/i.test(x.position || '')).map(({ pid, ...x }) => ({ ...x, pid: null, ich: pid == me.id }));
-  const out = { pushAn: !!q1('SELECT 1 FROM push_subs WHERE pid=?', me.id), prefs: prefs(q1('SELECT id,prefs FROM people WHERE id=?', me.id)), ki: !!ENV.GEMINI_API_KEY, post, gesendet, schicht, meineSchichten, dienst, wiki, plaene, standorte, darf: me.rolle == 'coo' ? ['alle', ...ORTE] : me.rolle == 'sl' ? [me.ort] : [], T: M.T, me: P[me.id], orte: ORTE, kurse, P, werte, aend, phasen: M.phasen, vapid: vapid.publicKey, rolle: ROLLE };
+  const willkT = (() => { const ph = M.phasen, vi = ph.findIndex(x => x.vor), p = M.leute.find(x => x.id == me.id) || me, d = vi >= 0 ? (p.start || today()) + ph[vi].tage : null; return String(getS('willkommen', null) || WILLK_STD).replace(/\{\{vorname\}\}/g, me.name.split(' ')[0]).replace(/\{\{standort\}\}/g, me.ort == 'alle' ? 'Deutschland' : me.ort).replace(/\{\{vorphase\}\}/g, vi >= 0 ? ph[vi].n : 'Vor dem Start').replace(/\{\{frist\}\}/g, d ? new Date(d * 864e5).toLocaleDateString('de-DE', { timeZone: 'UTC', day: 'numeric', month: 'long' }) : 'deinem ersten Arbeitstag'); })();
+  const out = { willkommen: willkT, willkGelesen: !!q1('SELECT willk FROM people WHERE id=?', me.id)?.willk, willkRoh: me.rolle == 'coo' ? (getS('willkommen', null) || WILLK_STD) : undefined, pushAn: !!q1('SELECT 1 FROM push_subs WHERE pid=?', me.id), prefs: prefs(q1('SELECT id,prefs FROM people WHERE id=?', me.id)), ki: !!ENV.GEMINI_API_KEY, post, gesendet, schicht, meineSchichten, dienst, wiki, plaene, standorte, darf: me.rolle == 'coo' ? ['alle', ...ORTE] : me.rolle == 'sl' ? [me.ort] : [], T: M.T, me: P[me.id], orte: ORTE, kurse, P, werte, aend, phasen: M.phasen, vapid: vapid.publicKey, rolle: ROLLE };
   if (me.rolle == 'coo') {
     out.entwuerfe = q("SELECT id,titel,status,hinweis,version,fortschritt,kat FROM courses WHERE status!='live' AND status!='archiv' ORDER BY id DESC").map(c => ({ ...c, platz: warteplatz(c.id) }));
     out.mails = q('SELECT an,betreff,tag,ok FROM mail_log ORDER BY rowid DESC LIMIT 60');
@@ -686,7 +705,9 @@ app.post('/api/werte/:id', auth, coo, (req, res) => {
 });
 
 // Onboarding-Phasen
-app.put('/api/phasen', auth, coo, (req, res) => { const p = (req.body.phasen || []).map(x => ({ n: String(x.n || '').slice(0, 60), tage: Math.max(1, +x.tage || 7) })); setS('phasen', p); res.json({ ok: 1 }); });
+app.put('/api/phasen', auth, coo, (req, res) => { const alt = getS('phasen', []), p = (req.body.phasen || []).slice(0, 12).map((x, i) => ({ n: String(x.n || '').slice(0, 60) || 'Phase', tage: Math.max(1, +x.tage || 7), ...(i == 0 && alt[0]?.vor ? { vor: true } : {}) })); if (alt[0]?.vor && !p[0]?.vor) return res.status(400).json({ err: 'Die Phase „Vor dem Start“ bleibt immer die erste.' }); if (p.length < alt.length && q1('SELECT 1 FROM courses WHERE phase>? AND status IN (\'live\',\'entwurf\',\'pruefen\')', p.length)) return res.status(400).json({ err: 'Diese Phase hat noch Kurse. Ordne sie erst einer anderen Phase zu.' }); setS('phasen', p); res.json({ ok: 1 }); });
+app.put('/api/willkommen', auth, coo, (req, res) => { const t = String(req.body?.text || '').trim().slice(0, 8000); setS('willkommen', t || null); res.json({ ok: 1 }); });
+app.post('/api/willkommen/gelesen', auth, (req, res) => { run('UPDATE people SET willk=? WHERE id=?', today(), req.me.id); res.json({ ok: 1 }); });
 
 // Vorab-Onboarding: Einladung per E-Mail, noch ohne Personalnummer
 async function einladen(p) {
@@ -710,7 +731,7 @@ function uebernehmen(neuId, email) {
   const v = email && q1("SELECT * FROM people WHERE lower(email)=lower(?) AND (vorab=1 OR rolle='coo') AND status!='ausgetreten'", email); if (!v || q1('SELECT 1 FROM people WHERE id=?', neuId)) return null;
   db.exec('BEGIN');
   try {
-    run('UPDATE people SET id=?,vorab=NULL WHERE id=?', neuId, v.id);
+    run('UPDATE people SET id=?,vorab=NULL,fest=? WHERE id=?', neuId, v.rolle == 'coo' ? null : today(), v.id);
     for (const t of ['progress', 'sessions', 'push_subs', 'aend_ack']) run(`UPDATE ${t} SET pid=? WHERE pid=?`, neuId, v.id);
     run('UPDATE invites SET pid=? WHERE pid=?', neuId, v.id); run('UPDATE progress SET pv=? WHERE pv=?', neuId, v.id);
     db.exec('COMMIT');
