@@ -32,6 +32,8 @@ try { db.exec('ALTER TABLE people ADD COLUMN fb_photo TEXT'); } catch {}
 try { db.exec('ALTER TABLE people ADD COLUMN prefs TEXT'); } catch {}
 try { db.exec('ALTER TABLE courses ADD COLUMN vbearb TEXT'); } catch {}
 try { db.exec('ALTER TABLE courses ADD COLUMN fortschritt TEXT'); } catch {}
+try { db.exec('ALTER TABLE courses ADD COLUMN kat TEXT'); } catch {}
+const KATS = { spiel: 'Spiel', prozess: 'Prozess', standard: 'Game-Show-Standard' };
 db.exec("UPDATE courses SET vbearb=NULL WHERE vbearb='läuft'");
 db.exec('CREATE TABLE IF NOT EXISTS ki_fragen(id INTEGER PRIMARY KEY AUTOINCREMENT,pid TEXT,ort TEXT,frage TEXT,antwort TEXT,quellen TEXT,offen INTEGER,ts INTEGER)');
 try { db.exec('ALTER TABLE ki_fragen ADD COLUMN tok_ein INTEGER'); db.exec('ALTER TABLE ki_fragen ADD COLUMN tok_aus INTEGER'); db.exec('ALTER TABLE ki_fragen ADD COLUMN modell TEXT'); } catch {}
@@ -185,13 +187,13 @@ async function geminiStream1(text, model, onText) {
 }
 const AUFTRAG = (werte) => `Du erstellst interne Schulungskurse für Game Master einer Gameshow (Showdown). Nutze NUR Informationen aus dem Material. Erfinde keine Regeln, Zahlen oder Abläufe. Fehlt etwas für einen Abschnitt, schreibe dort "[FEHLT] " und was fehlt. Einfaches, klares Deutsch, Du-Form.
 Wenn ein Wert aus dieser Liste vorkommt, ersetze ihn durch das Kürzel in doppelten geschweiften Klammern: ${werte.map(w => `${w.name} = ${w.wert} -> {{${w.id}}}`).join('; ')}.
-Antworte nur mit JSON: {"titel":string,"worum":string,"neu":string (nur füllen, wenn das Material ausdrücklich eine Änderung gegenüber vorher beschreibt, sonst leer lassen, ohne [FEHLT]),"vorb":string (eine Zeile pro Punkt),"ablauf":string (ein Schritt pro Zeile),"fehler":string (einer pro Zeile),"stoer":string,"fragen":[genau 5 x {"f":string,"a":[richtige Antwort, falsche, falsche]}],"praxis":[3 beobachtbare Punkte für eine Praxisabnahme]}. Fragen nur zu Fakten aus dem Material; falsche Antworten plausibel, aber eindeutig falsch.`;
+Antworte nur mit JSON: {"titel":string,"kategorie":"spiel" (ein konkretes Spiel der Show: Aufbau, Regeln, Ablauf) | "prozess" (organisatorischer Ablauf, z. B. Kasse, Bar, Schichtbeginn, Reinigung, Buchung) | "standard" (Game-Show-Standard: übergreifende Regeln für Moderation, Auftreten, Begrüßung, Siegerehrung, Umgang mit Gästen),"worum":string,"neu":string (nur füllen, wenn das Material ausdrücklich eine Änderung gegenüber vorher beschreibt, sonst leer lassen, ohne [FEHLT]),"vorb":string (eine Zeile pro Punkt),"ablauf":string (ein Schritt pro Zeile),"fehler":string (einer pro Zeile),"stoer":string,"fragen":[genau 5 x {"f":string,"a":[richtige Antwort, falsche, falsche]}],"praxis":[3 beobachtbare Punkte für eine Praxisabnahme]}. Fragen nur zu Fakten aus dem Material; falsche Antworten plausibel, aber eindeutig falsch.`;
 const s2 = x => Array.isArray(x) ? x.join('\n') : String(x ?? '');
 function applyKI(id, j, extra = {}) {
   const t = Object.fromEntries(['worum', 'neu', 'vorb', 'ablauf', 'fehler', 'stoer'].map(k => [k, s2(j[k])]));
   const fragen = (j.fragen || []).slice(0, 5).map(x => ({ f: s2(x.f), a: [0, 1, 2].map(i => s2(x.a?.[i])) }));
   while (fragen.length < 5) fragen.push({ f: '', a: ['', '', ''] });
-  { const c = q1('SELECT version FROM courses WHERE id=?', id); if (!(c?.version > 1) && !getS('ersetzt_' + id, 0)) t.neu = ''; }
+  { const c = q1('SELECT version,kat FROM courses WHERE id=?', id); if (!(c?.version > 1) && !getS('ersetzt_' + id, 0)) t.neu = ''; if (!c?.kat && KATS[j.kategorie]) run('UPDATE courses SET kat=? WHERE id=?', j.kategorie, id); }
   run('UPDATE courses SET titel=?,t=?,fragen=?,praxis=?,status=?,hinweis=? WHERE id=?', s2(j.titel), JSON.stringify(t), JSON.stringify(fragen), JSON.stringify((j.praxis || []).slice(0, 5).map(s2)), 'pruefen', extra.hinweis || null, id);
 }
 const vttTime = s => { s = Math.max(0, +s || 0); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = (s % 60).toFixed(3).padStart(6, '0'); return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${x}`; };
@@ -317,7 +319,7 @@ app.get('/api/state', auth, (req, res) => {
   const dienst = RANG[me.rolle] >= 1 ? dienst0 : dienst0.filter(x => x.ort == me.ort && x.start < tagStart(1) && !/b(ü|ue)ro/i.test(x.position || '')).map(({ pid, ...x }) => ({ ...x, pid: null, ich: pid == me.id }));
   const out = { pushAn: !!q1('SELECT 1 FROM push_subs WHERE pid=?', me.id), prefs: prefs(q1('SELECT id,prefs FROM people WHERE id=?', me.id)), ki: !!ENV.GEMINI_API_KEY, post, gesendet, schicht, meineSchichten, dienst, wiki, plaene, standorte, darf: me.rolle == 'coo' ? ['alle', ...ORTE] : me.rolle == 'sl' ? [me.ort] : [], T: M.T, me: P[me.id], orte: ORTE, kurse, P, werte, aend, phasen: M.phasen, vapid: vapid.publicKey, rolle: ROLLE };
   if (me.rolle == 'coo') {
-    out.entwuerfe = q("SELECT id,titel,status,hinweis,version,fortschritt FROM courses WHERE status!='live' AND status!='archiv' ORDER BY id DESC").map(c => ({ ...c, platz: warteplatz(c.id) }));
+    out.entwuerfe = q("SELECT id,titel,status,hinweis,version,fortschritt,kat FROM courses WHERE status!='live' AND status!='archiv' ORDER BY id DESC").map(c => ({ ...c, platz: warteplatz(c.id) }));
     out.mails = q('SELECT an,betreff,tag,ok FROM mail_log ORDER BY rowid DESC LIMIT 60');
     out.kistat = q1('SELECT count(*) n,sum(tok_ein) ein,sum(tok_aus) aus,max(modell) modell FROM ki_fragen WHERE ts>?', Date.now() - 30 * 864e5);
     out.kiwissen = q('SELECT * FROM ki_wissen ORDER BY ts DESC');
@@ -597,7 +599,7 @@ app.post('/api/kurse/neu', auth, coo, (req, res) => {
 app.post('/api/kurse/:id/kopie', auth, coo, (req, res) => {
   const c = q1("SELECT * FROM courses WHERE id=? AND status='live'", req.params.id); if (!c) return res.status(404).end();
   const vor = q1("SELECT id FROM courses WHERE status NOT IN ('live','archiv') AND id IN (SELECT CAST(substr(k,10) AS INTEGER) FROM settings WHERE k LIKE 'ersetzt_%' AND v=?)", String(c.id)); if (vor) return res.json({ id: vor.id });
-  const r = run("INSERT INTO courses(titel,art,phase,tag,frist,pfrist,orte,version,t,fragen,praxis,video,vtt,dauer,transkript,status,hinweis) SELECT titel,art,phase,tag,frist,pfrist,orte,version,t,fragen,praxis,video,vtt,dauer,transkript,'pruefen',? FROM courses WHERE id=?", 'Neue Version von „' + c.titel + '“. Lade ein neues Video hoch oder ändere nur den Text.', c.id);
+  const r = run("INSERT INTO courses(kat,titel,art,phase,tag,frist,pfrist,orte,version,t,fragen,praxis,video,vtt,dauer,transkript,status,hinweis) SELECT kat,titel,art,phase,tag,frist,pfrist,orte,version,t,fragen,praxis,video,vtt,dauer,transkript,'pruefen',? FROM courses WHERE id=?", 'Neue Version von „' + c.titel + '“. Lade ein neues Video hoch oder ändere nur den Text.', c.id);
   setS('ersetzt_' + r.lastInsertRowid, String(c.id)); res.json({ id: Number(r.lastInsertRowid) });
 });
 // Video drehen und zuschneiden (läuft im Hintergrund, Untertitel bleiben gültig)
@@ -637,10 +639,11 @@ app.post('/api/kurse/:id/ki', auth, coo, async (req, res) => {
 app.put('/api/kurse/:id', auth, coo, (req, res) => {
   const id = +req.params.id, alt = course(q1('SELECT * FROM courses WHERE id=?', id)), b = req.body; if (!alt) return res.status(404).end();
   const ORTOK = (b.orte || []).filter(o => ORTE.includes(o));
+  run('UPDATE courses SET kat=? WHERE id=?', KATS[b.kat] ? b.kat : null, id);
   run('UPDATE courses SET titel=?,art=?,phase=?,frist=?,pfrist=?,orte=?,t=?,fragen=?,praxis=? WHERE id=?', String(b.titel || '').slice(0, 120), b.art == 'training' ? 'training' : 'info', Math.max(0, +b.phase || 0), Math.max(1, +b.frist || 7), Math.max(1, +b.pfrist || 21), JSON.stringify(ORTOK), JSON.stringify(b.t || {}), JSON.stringify(b.fragen || []), JSON.stringify((b.praxis || []).filter(Boolean)), id);
   if (!b.veroeffentlichen) return res.json({ ok: 1 });
   { const c0 = course(q1('SELECT * FROM courses WHERE id=?', id)), sauber = Object.fromEntries(Object.entries(c0.t || {}).map(([k, v]) => [k, String(v || '').split('\n').filter(z => !/^\s*[-•*]?\s*\[FEHLT\]/i.test(z)).join('\n').trim()])); run('UPDATE courses SET t=? WHERE id=?', JSON.stringify(sauber), id); }
-  const c = course(q1('SELECT * FROM courses WHERE id=?', id)), fehler = JSON.stringify([c.titel, c.fragen, c.praxis]).includes('[FEHLT]') ? 'Im Titel, in den Quizfragen oder Praxispunkten steht noch [FEHLT].' : !c.titel ? 'Der Titel fehlt.' : !ORTOK.length ? 'Wähle mindestens einen Standort.' : c.fragen.length != 5 || c.fragen.some(f => !f.f || f.a.some(x => !x)) ? 'Alle 5 Fragen brauchen drei Antworten.' : c.art == 'training' && !c.praxis.length ? 'Ein Training braucht Praxispunkte.' : ['hochgeladen', 'verarbeitung'].includes(c.status) ? 'Das Video wird noch verarbeitet.' : null;
+  const c = course(q1('SELECT * FROM courses WHERE id=?', id)), fehler = JSON.stringify([c.titel, c.fragen, c.praxis]).includes('[FEHLT]') ? 'Im Titel, in den Quizfragen oder Praxispunkten steht noch [FEHLT].' : !c.kat ? 'Bitte wählen: Spiel, Prozess oder Game-Show-Standard.' : !c.titel ? 'Der Titel fehlt.' : !ORTOK.length ? 'Wähle mindestens einen Standort.' : c.fragen.length != 5 || c.fragen.some(f => !f.f || f.a.some(x => !x)) ? 'Alle 5 Fragen brauchen drei Antworten.' : c.art == 'training' && !c.praxis.length ? 'Ein Training braucht Praxispunkte.' : ['hochgeladen', 'verarbeitung'].includes(c.status) ? 'Das Video wird noch verarbeitet.' : null;
   if (fehler) return res.status(400).json({ err: fehler });
   const ersetzt = b.ersetzt ? course(q1("SELECT * FROM courses WHERE id=? AND status='live'", +b.ersetzt)) : null;
   if (ersetzt) {
@@ -784,7 +787,7 @@ app.post('/api/frage', auth, async (req, res) => {
   const M = model(), werte = q('SELECT * FROM werte'), W = t => String(t || '').replace(/\{\{(\w+)\}\}/g, (m, k) => werte.find(w => w.id == k)?.wert ?? m);
   const orte = me.rolle == 'coo' ? ORTE : [me.ort], N = { worum: 'Worum geht es', neu: 'Was ist neu', vorb: 'Vorbereitung', ablauf: 'Ablauf', fehler: 'Typische Fehler', stoer: 'Störungen' };
   const quellen = [];
-  for (const c of M.zug(me)) quellen.push({ q: 'Kurs: ' + c.titel, t: Object.entries(N).map(([k, n]) => c.t[k] && !/^\s*\[FEHLT\]/i.test(c.t[k]) ? `${n}:\n${W(c.t[k])}` : '').filter(Boolean).join('\n') });
+  for (const c of M.zug(me)) quellen.push({ q: 'Kurs: ' + c.titel, t: (KATS[c.kat] ? 'Kategorie: ' + KATS[c.kat] + '\n' : '') + Object.entries(N).map(([k, n]) => c.t[k] && !/^\s*\[FEHLT\]/i.test(c.t[k]) ? `${n}:\n${W(c.t[k])}` : '').filter(Boolean).join('\n') });
   for (const w of q('SELECT * FROM wiki')) if (w.ort == 'alle' || orte.includes(w.ort)) quellen.push({ q: 'Wiki: ' + w.titel, t: W(w.text) });
   for (const o of orte) { const d = J(q1('SELECT data FROM standorte WHERE ort=?', o)?.data, {}); const t = Object.values(d).filter(x => typeof x == 'string').join('\n'); if (t) quellen.push({ q: 'Standort ' + o, t }); }
   for (const k of q('SELECT * FROM ki_wissen')) if (k.ort == 'alle' || orte.includes(k.ort)) quellen.push({ q: 'Info: ' + k.frage, t: W(k.antwort) });
@@ -851,7 +854,7 @@ app.get('/api/backup.zip', auth, coo, (req, res) => {
   const kurse = q("SELECT * FROM courses WHERE status!='entwurf' OR length(titel)>0 ORDER BY id").map(course);
   for (const c of kurse) {
     const ord = `Kurse/${String(c.id).padStart(3, '0')}-${dateiname(c.titel)}${c.status == 'live' ? '' : '-' + c.status}/`;
-    const md = [`# ${c.titel}`, '', `- Art: ${c.art == 'training' ? 'Training (Video, Quiz, Praxis)' : 'Info (Video, Quiz)'}`, `- Status: ${c.status}`, `- Version: ${c.version}`, `- ${c.phase ? 'Onboarding-Phase ' + c.phase + (phasen[c.phase - 1]?.n ? ' (' + phasen[c.phase - 1].n + ')' : '') : 'Neuerung vom ' + (c.tag ? new Date(c.tag * 864e5).toLocaleDateString('de-DE') : '–')}`, `- Standorte: ${(c.orte || []).join(', ')}`, `- Frist: ${c.frist} Tage${c.art == 'training' ? ', Praxis ' + c.pfrist + ' Tage' : ''}`, '',
+    const md = [`# ${c.titel}`, '', `- Kategorie: ${KATS[c.kat] || '–'}`, `- Art: ${c.art == 'training' ? 'Training (Video, Quiz, Praxis)' : 'Info (Video, Quiz)'}`, `- Status: ${c.status}`, `- Version: ${c.version}`, `- ${c.phase ? 'Onboarding-Phase ' + c.phase + (phasen[c.phase - 1]?.n ? ' (' + phasen[c.phase - 1].n + ')' : '') : 'Neuerung vom ' + (c.tag ? new Date(c.tag * 864e5).toLocaleDateString('de-DE') : '–')}`, `- Standorte: ${(c.orte || []).join(', ')}`, `- Frist: ${c.frist} Tage${c.art == 'training' ? ', Praxis ' + c.pfrist + ' Tage' : ''}`, '',
       ...Object.entries(N).filter(([k]) => c.t[k]).flatMap(([k, n]) => [`## ${n}`, '', W(c.t[k]), '']),
       '## Quiz', '', ...c.fragen.filter(f => f.f).flatMap((f, i) => [`${i + 1}. ${W(f.f)}`, `   - Richtig: ${W(f.a[0])}`, ...f.a.slice(1).map(x => `   - Falsch: ${W(x)}`), '']),
       ...(c.praxis.length ? ['## Praxisabnahme', '', ...c.praxis.map(x => `- ${W(x)}`), ''] : [])].join('\n');
