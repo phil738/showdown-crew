@@ -386,7 +386,7 @@ app.get('/api/state', auth, (req, res) => {
   const clG = heuteGrenzen();
   const checkl = me.vorab ? [] : q("SELECT tag FROM schichten WHERE pid=? AND tag IN ('erste','letzte') AND start<? AND ende>?", me.id, clG.bis, clG.von).map(x => x.tag).filter((v, i, a) => a.indexOf(v) == i).map(art => ({ art, name: CL_N[art], url: clUrl(art, me.ort), erledigt: !!q1('SELECT 1 FROM checkl WHERE pid=? AND tag=? AND art=?', me.id, clG.T, art) }));
   const checkHeute = RANG[me.rolle] >= 1 ? q("SELECT s.pid,s.ort,s.tag,s.start,s.ende,COALESCE(p.name,s.name) name FROM schichten s LEFT JOIN people p ON p.id=s.pid WHERE s.tag IN ('erste','letzte') AND s.start<? AND s.ende>? ORDER BY s.ort,s.start", clG.bis, clG.von).filter(x => me.rolle == 'coo' || x.ort == me.ort).map(x => ({ ...x, erledigt: !!(x.pid && q1('SELECT 1 FROM checkl WHERE pid=? AND tag=? AND art=?', x.pid, clG.T, x.tag)) })) : [];
-  const out = { stichtag: req.me.rolle == 'coo' ? { tag: M.stichtag, vorher: M.leute.filter(p => M.bestand(p)).length, ohneDatum: M.leute.filter(p => p.rolle != 'coo' && !p.vorab && !p.eintritt && p.status == 'aktiv').length } : undefined, checkl, checkHeute, clCfg: req.me.rolle == 'coo' ? clCfg() : undefined, level: mP && me.rolle != 'coo' && !me.vorab ? levelVon(punkte(M, mP)) : null, pokal: me.vorab ? null : pokal(M, monat0), wochenfrage: mP && !me.vorab ? wochenfrageFuer(M, mP) : null, wqCfg: req.me.rolle == 'coo' ? wqCfg() : undefined, wrapped: !me.vorab && me.rolle != 'coo' ? wrappedJahr() : (req.me.rolle == 'coo' ? wrappedJahr() : null), vorschau: als ? { als, ort: me.ort } : null, echt: req.me.rolle, ersatzGesucht, ordioSchreiben: !!ENV.ORDIO_API_KEY, offene: offeneS, ordioUrl: ENV.ORDIO_APP_URL || 'https://app.ordio.com', gebKarten, tagHeute: today(), vorabTage: me.rolle == 'coo' ? vorabTage() : undefined, verkn: RANG[me.rolle] >= 2 ? q('SELECT * FROM verkn').map(x => ({ v: q1('SELECT id,name,email,ort FROM people WHERE id=?', x.vid), h: q1('SELECT id,name,email,ort FROM people WHERE id=?', x.hid) })).filter(x => x.v && x.h && (me.rolle == 'coo' || (x.h.ort == me.ort && sieht(me, x.v)))) : [], einsaetze: me.vorab || me.rolle == 'coo' ? null : einsaetze(me.id), gebHeute: [...gebIds].filter(i => i == me.id || RANG[me.rolle] >= 1 || M.leute.find(p => p.id == i)?.ort == me.ort), sperre: sperrIds, sperreCfg: me.rolle == 'coo' ? sperreCfg() : undefined, letzteSchicht, serie, willkommen: willkT, willkGelesen: !!q1('SELECT willk FROM people WHERE id=?', me.id)?.willk, willkRoh: me.rolle == 'coo' ? (getS('willkommen', null) || WILLK_STD) : undefined, pushAn: !!q1('SELECT 1 FROM push_subs WHERE pid=?', me.id), prefs: prefs(q1('SELECT id,prefs FROM people WHERE id=?', me.id)), ki: !!ENV.GEMINI_API_KEY, post, gesendet, schicht, meineSchichten, dienst, wiki, plaene, standorte, darf: me.rolle == 'coo' ? ['alle', ...ORTE] : me.rolle == 'sl' ? [me.ort] : [], T: M.T, me: P[me.id], orte: ORTE, kurse, P, werte, aend, phasen: M.phasen, vapid: vapid.publicKey, rolle: ROLLE };
+  const out = { stichtag: req.me.rolle == 'coo' ? { tag: M.stichtag, vorher: M.leute.filter(p => M.bestand(p)).length, ohneDatum: M.leute.filter(p => p.rolle != 'coo' && !p.vorab && !p.eintritt && p.status == 'aktiv').length } : undefined, checkl, checkHeute, clCfg: req.me.rolle == 'coo' ? clCfg() : undefined, level: mP && me.rolle != 'coo' && !me.vorab ? levelVon(punkte(M, mP)) : null, pokal: me.vorab ? null : pokal(M, monat0), wochenfrage: mP && !me.vorab ? wochenfrageFuer(M, mP) : null, wqCfg: req.me.rolle == 'coo' ? wqCfg() : undefined, wrapped: !me.vorab && me.rolle != 'coo' ? wrappedJahr() : (req.me.rolle == 'coo' ? wrappedJahr(true) : null), vorschau: als ? { als, ort: me.ort } : null, echt: req.me.rolle, ersatzGesucht, ordioSchreiben: !!ENV.ORDIO_API_KEY, offene: offeneS, ordioUrl: ENV.ORDIO_APP_URL || 'https://app.ordio.com', gebKarten, tagHeute: today(), wrappedMusik: me.rolle == 'coo' ? getS('wrapped_musik', null) : undefined, teamfoto: me.ort && me.ort != 'alle' ? teamfoto(me.ort) : null, teamfotos: me.rolle == 'coo' ? Object.fromEntries(ORTE.map(o => [o, teamfoto(o)])) : undefined, vorabTage: me.rolle == 'coo' ? vorabTage() : undefined, verkn: RANG[me.rolle] >= 2 ? q('SELECT * FROM verkn').map(x => ({ v: q1('SELECT id,name,email,ort FROM people WHERE id=?', x.vid), h: q1('SELECT id,name,email,ort FROM people WHERE id=?', x.hid) })).filter(x => x.v && x.h && (me.rolle == 'coo' || (x.h.ort == me.ort && sieht(me, x.v)))) : [], einsaetze: me.vorab || me.rolle == 'coo' ? null : einsaetze(me.id), gebHeute: [...gebIds].filter(i => i == me.id || RANG[me.rolle] >= 1 || M.leute.find(p => p.id == i)?.ort == me.ort), sperre: sperrIds, sperreCfg: me.rolle == 'coo' ? sperreCfg() : undefined, letzteSchicht, serie, willkommen: willkT, willkGelesen: !!q1('SELECT willk FROM people WHERE id=?', me.id)?.willk, willkRoh: me.rolle == 'coo' ? (getS('willkommen', null) || WILLK_STD) : undefined, pushAn: !!q1('SELECT 1 FROM push_subs WHERE pid=?', me.id), prefs: prefs(q1('SELECT id,prefs FROM people WHERE id=?', me.id)), ki: !!ENV.GEMINI_API_KEY, post, gesendet, schicht, meineSchichten, dienst, wiki, plaene, standorte, darf: me.rolle == 'coo' ? ['alle', ...ORTE] : me.rolle == 'sl' ? [me.ort] : [], T: M.T, me: P[me.id], orte: ORTE, kurse, P, werte, aend, phasen: M.phasen, vapid: vapid.publicKey, rolle: ROLLE };
   if (me.rolle == 'coo') {
     out.entwuerfe = q("SELECT id,titel,status,hinweis,version,fortschritt,kat FROM courses WHERE status!='live' AND status!='archiv' ORDER BY id DESC").map(c => ({ ...c, platz: warteplatz(c.id) }));
     out.mails = q('SELECT an,betreff,tag,ok FROM mail_log ORDER BY rowid DESC LIMIT 60');
@@ -768,6 +768,33 @@ app.put('/api/phasen', auth, coo, (req, res) => { const alt = getS('phasen', [])
 app.put('/api/willkommen', auth, coo, (req, res) => { const t = String(req.body?.text || '').trim().slice(0, 8000); setS('willkommen', t || null); res.json({ ok: 1 }); });
 app.post('/api/willkommen/gelesen', auth, (req, res) => { run('UPDATE people SET willk=? WHERE id=?', today(), req.me.id); res.json({ ok: 1 }); });
 
+
+// ---------- Teamfoto je Standort (COO und Standortleitung pflegen es einmal im Jahr) ----------
+const TF_DIR = path.join(DATA, 'teamfotos'); try { fs.mkdirSync(TF_DIR, { recursive: true }); } catch {}
+const tfInfo = () => getS('teamfotos', {}) || {};
+const teamfoto = (ort, jahr) => { const l = (tfInfo()[ort] || []).filter(x => !jahr || x.jahr <= jahr).sort((a, b) => b.jahr - a.jahr || b.v.localeCompare(a.v))[0]; return l ? { ort, jahr: l.jahr, url: `/api/teamfoto/${encodeURIComponent(ort)}/${l.jahr}?v=${l.v}`, datum: l.datum } : null; };
+app.post('/api/teamfoto', auth, (req, res) => {
+  const ort = req.me.rolle == 'coo' ? String(req.query.ort || '') : req.me.ort, jahr = +req.query.jahr || new Date().getFullYear();
+  if (!(req.me.rolle == 'coo' || req.me.rolle == 'sl') || !ORTE.includes(ort)) return res.status(403).json({ err: 'Keine Berechtigung.' });
+  if (jahr < 2020 || jahr > new Date().getFullYear() + 1) return res.status(400).json({ err: 'Ungültiges Jahr.' });
+  const chunks = []; let n = 0; req.on('data', d => { n += d.length; if (n < 6e6) chunks.push(d); }); req.on('end', () => {
+    if (n >= 6e6) return res.status(413).json({ err: 'Das Foto ist zu groß.' });
+    const b = Buffer.concat(chunks); if (b[0] != 0xff || b[1] != 0xd8) return res.status(400).json({ err: 'Bitte ein JPG-Foto.' });
+    fs.writeFileSync(path.join(TF_DIR, slug(ort) + '-' + jahr + '.jpg'), b);
+    const t = tfInfo(); t[ort] = (t[ort] || []).filter(x => x.jahr != jahr).concat({ jahr, v: Date.now().toString(36), datum: new Date().toLocaleDateString('de-DE'), von: req.me.name }); setS('teamfotos', t);
+    res.json({ ok: 1 });
+  });
+});
+app.delete('/api/teamfoto', auth, (req, res) => {
+  const ort = req.me.rolle == 'coo' ? String(req.query.ort || '') : req.me.ort, jahr = +req.query.jahr;
+  if (!(req.me.rolle == 'coo' || req.me.rolle == 'sl') || !ORTE.includes(ort)) return res.status(403).json({ err: 'Keine Berechtigung.' });
+  try { fs.unlinkSync(path.join(TF_DIR, slug(ort) + '-' + jahr + '.jpg')); } catch {} const t = tfInfo(); t[ort] = (t[ort] || []).filter(x => x.jahr != jahr); setS('teamfotos', t); res.json({ ok: 1 });
+});
+app.get('/api/teamfoto/:ort/:jahr', auth, (req, res) => {
+  const ort = req.params.ort; if (!ORTE.includes(ort) || (req.me.vorab && req.me.ort != ort)) return res.status(404).end();
+  const f = path.join(TF_DIR, slug(ort) + '-' + (+req.params.jahr) + '.jpg'); if (!fs.existsSync(f)) return res.status(404).end();
+  res.set('Cache-Control', 'private, max-age=604800').sendFile(f);
+});
 // Vorab-Onboarding: Einladung per E-Mail, noch ohne Personalnummer
 async function einladen(p) {
   const tok = crypto.randomBytes(24).toString('hex'), pin = newPin();
@@ -1191,7 +1218,8 @@ app.post('/api/wochenfrage', auth, (req, res) => {
 });
 app.put('/api/wochenquiz', auth, coo, (req, res) => { setS('wochenquiz', { an: !!req.body?.an, tag: Math.max(0, Math.min(6, +req.body?.tag || 0)), h: Math.max(7, Math.min(20, +req.body?.h || 10)) }); res.json({ ok: 1 }); });
 // Showdown Wrapped: persönlicher Jahresrückblick (1. Dezember bis 31. Januar sichtbar)
-const wrappedJahr = () => { const d = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Berlin' })); return d.getMonth() == 11 ? d.getFullYear() : d.getMonth() == 0 ? d.getFullYear() - 1 : (ENV.WRAPPED_TEST ? d.getFullYear() : null); };
+// Für alle vom 27.12. bis 15.1., für den COO als Vorschau schon ab 1.12.
+const wrappedJahr = vorschau => { const d = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Berlin' })), m = d.getMonth(), t = d.getDate(); if (ENV.WRAPPED_TEST) return m == 0 ? d.getFullYear() - 1 : d.getFullYear(); if (m == 11 && (t >= 27 || vorschau)) return d.getFullYear(); if (m == 0 && t <= 15) return d.getFullYear() - 1; return null; };
 const wrapCache = new Map(), wrapFotos = new Map();
 const berlinTeile = ms => { const d = new Date(new Date(ms).toLocaleString('en-US', { timeZone: 'Europe/Berlin' })); return { m: d.getMonth(), wt: d.getDay(), j: d.getFullYear() }; };
 // Ein Jahr einer Person: Historie aus dem Ordio-Sheet plus Schichten aus dem laufenden Abgleich danach
@@ -1217,7 +1245,7 @@ function wrapCrew(jahr) {
 }
 const lieblingsTag = d => { const m = Math.max(...d.wt); return m > 0 ? d.wt.indexOf(m) : -1; };
 app.get('/api/wrapped', auth, (req, res) => {
-  const jahr = wrappedJahr(); if (!jahr) return res.status(404).json({ err: 'Showdown Wrapped gibt es ab Dezember.' });
+  const jahr = wrappedJahr(req.me.rolle == 'coo'); if (!jahr) return res.status(404).json({ err: 'Showdown Wrapped gibt es ab dem 27. Dezember.' });
   const M = model(), me = M.leute.find(p => p.id == req.me.id) || req.me, a = tagNr(Date.UTC(jahr, 0, 1, 12)), b = tagNr(Date.UTC(jahr, 11, 31, 12)), ms0 = Date.UTC(jahr, 0, 1) - 3600e3, ms1 = Date.UTC(jahr + 1, 0, 1) - 3600e3;
   const d = jahrDaten(me.id, jahr, true), crew = wrapCrew(jahr), fotos = new Set();
   const person = (id, n) => { const p = q1('SELECT id,name,ort,photo,fb_photo FROM people WHERE id=? AND status=\'aktiv\'', id); if (!p) return null; fotos.add(p.id); return { name: p.name.split(' ')[0], voll: p.name, ort: p.ort, foto: fotoUrl(p), n }; };
@@ -1241,11 +1269,25 @@ app.get('/api/wrapped', auth, (req, res) => {
   for (const c of M.kurse) { const g = M.G(me, c); if (g.quiz >= a && g.quiz <= b) { kurse++; if (g.quiz <= M.due(me, c)) puenktlich++; if (g.vers == 1) perfekt++; } if (g.px >= a && g.px <= b) praxis++; }
   const wf = q('SELECT richtig FROM wochenfrage WHERE pid=? AND antwort IS NOT NULL AND ts>=? AND ts<?', me.id, ms0, ms1), pk = pokal(M, a, b);
   const pz = q1('SELECT photo,fb_photo FROM people WHERE id=?', me.id) || {};
-  res.json({ jahr, name: me.name.split(' ')[0], ort: me.ort, foto: fotoUrl({ id: me.id, ...pz }), n: d.n, stunden: Math.round(d.min / 60), mon: d.mon, wt: d.wt, lieblingsTag: lt, erster: d.erster, orte: d.o,
+  const mu = getS('wrapped_musik', null);
+  res.json({ jahr, musik: mu ? '/api/wrapped-musik?v=' + mu.v : null, teamfoto: me.ort && me.ort != 'alle' ? teamfoto(me.ort, jahr) : null, name: me.name.split(' ')[0], ort: me.ort, foto: fotoUrl({ id: me.id, ...pz }), n: d.n, stunden: Math.round(d.min / 60), mon: d.mon, wt: d.wt, lieblingsTag: lt, erster: d.erster, orte: d.o,
     ortShows, ortN, anteil: ortShows && ortN ? Math.round(ortN / ortShows * 1000) / 10 : null, platz: platz && platz <= 10 ? platz : null, perzentil, team, zwillinge,
     gesamt, meilensteine: MS.filter(m => m > vorher && m <= gesamt),
     kurse, puenktlich, perfekt, praxis, wfRichtig: wf.filter(x => x.richtig).length, wfGesamt: wf.length, xp: punkte(M, me, a, b), level: levelVon(punkte(M, me)), levelVorher: levelVon(punkte(M, me, 0, a - 1)), pokalPlatz: pk.findIndex(x => x.ort == me.ort) + 1, pokalOrte: pk.length });
 });
+
+// Eigene Musik für Showdown Wrapped (nur COO, nur Dateien mit Nutzungsrechten)
+const MUSIK = path.join(DATA, 'wrapped-musik');
+app.post('/api/wrapped-musik', auth, coo, (req, res) => {
+  const chunks = []; let n = 0; req.on('data', d => { n += d.length; if (n < 16e6) chunks.push(d); }); req.on('end', () => {
+    if (n >= 16e6) return res.status(413).json({ err: 'Die Datei ist zu groß (höchstens 15 MB).' });
+    const b = Buffer.concat(chunks), mp3 = (b[0] == 0x49 && b[1] == 0x44 && b[2] == 0x33) || (b[0] == 0xff && (b[1] & 0xe0) == 0xe0), m4a = b.slice(4, 8).toString() == 'ftyp';
+    if (!mp3 && !m4a) return res.status(400).json({ err: 'Bitte eine MP3- oder M4A-Datei.' });
+    fs.writeFileSync(MUSIK, b); setS('wrapped_musik', { typ: mp3 ? 'audio/mpeg' : 'audio/mp4', name: String(req.query.name || '').slice(0, 120), v: Date.now().toString(36) }); res.json({ ok: 1 });
+  });
+});
+app.delete('/api/wrapped-musik', auth, coo, (req, res) => { try { fs.unlinkSync(MUSIK); } catch {} setS('wrapped_musik', null); res.json({ ok: 1 }); });
+app.get('/api/wrapped-musik', auth, (req, res) => { const m = getS('wrapped_musik', null); if (!m || !fs.existsSync(MUSIK)) return res.status(404).end(); res.set('Content-Type', m.typ).set('Cache-Control', 'private, max-age=604800').sendFile(MUSIK); });
 // ---------- Checklisten für erste und letzte Schicht ----------
 const CL_N = { erste: 'Checkliste erste Schicht', letzte: 'Checkliste letzte Schicht' };
 const clCfg = () => ({ erste: '', letzte: '', ...getS('checklisten', {}) });
@@ -1310,6 +1352,8 @@ async function stuendlich() {
     await wochenquizLauf(M, bh, berlinJetzt().tag).catch(e => log('Wochenquiz', e.message));
     await levelLauf(M).catch(e => log('Level', e.message));
     // Geburtstagsgruß um 9 Uhr (Berliner Zeit); am 28.2. auch für 29.2.-Kinder, wenn kein Schaltjahr
+    { const d = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Berlin' })), j = d.getFullYear();
+      if (bh >= 10 && d.getMonth() >= 1) for (const sl of q("SELECT * FROM people WHERE rolle='sl' AND status='aktiv'")) { const tf = teamfoto(sl.ort); if (!tf || tf.jahr < j) await notify(sl, 'teamfoto|' + sl.ort + '|' + j + '|' + d.getMonth(), 'Neues Teamfoto für ' + sl.ort, `Für ${j} gibt es noch kein Teamfoto von ${esc(sl.ort)}. Lad es in der App auf der Startseite hoch, dann sehen es alle Game Master und es kommt ins Showdown Wrapped.`, { mail: false, url: '/' }); } }
     // Vorab-Zugänge ohne Übernahme ins HR-Sheet: 14 Tage vorher Hinweis an die Leitung, dann automatisch beenden
     if (bh >= 9) for (const v of q("SELECT * FROM people WHERE vorab=1 AND status!='ausgetreten'")) {
       const bis = vorabBis(v), leitung = q("SELECT * FROM people WHERE status='aktiv' AND (rolle='coo' OR (rolle='sl' AND ort=?))", v.ort);
