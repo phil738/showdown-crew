@@ -570,7 +570,7 @@ async function schichtErinnerung() {
         const k = pr.kanal || 'push', heute = new Date(sch.start).toDateString() == new Date(jetzt).toDateString();
         await notify(p, 'sch|' + sch.pid + '|' + sch.start, `Schicht ${pr.vorlauf == 'vortag' ? 'morgen' : heute ? 'heute' : tagB(sch.start)} um ${uhrB(sch.start)}`, `${tagB(sch.start)}, ${uhrB(sch.start)}–${uhrB(sch.ende)} Uhr, ${esc(wo)}.${zusammen ? kursT : ''}`, { mail: k != 'push' || (zusammen && offen.length && kursMail(p)), push: k != 'mail' || (zusammen && offen.length > 0), url: '/#plaene' });
       }
-      if (offen.length && !zusammen && zielK <= jetzt && !ruhig(jetzt)) await notify(p, 'schicht|' + sch.pid + '|' + sch.start, `Vor deiner Schicht ${new Date(sch.start).toDateString() == new Date(jetzt).toDateString() ? 'heute' : tagB(sch.start)} um ${uhrB(sch.start)}`, kursT.trim(), { mail: kursMail(p), url: '/#kurs-' + offen[0].id });
+      if (offen.length && !zusammen && zielK <= jetzt && !ruhig(jetzt)) await notify(p, 'schicht|' + sch.pid + '|' + sch.start, `Kurs offen vor deiner Schicht ${new Date(sch.start).toDateString() == new Date(jetzt).toDateString() ? 'heute' : new Date(sch.start).toDateString() == new Date(jetzt + 864e5).toDateString() ? 'morgen' : 'am ' + tagB(sch.start)} um ${uhrB(sch.start)}`, kursT.trim(), { mail: kursMail(p), url: '/#kurs-' + offen[0].id });
     }
   } catch (e) { log('Schichterinnerung', e.message); }
 }
