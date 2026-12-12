@@ -774,6 +774,37 @@ app.post('/api/ki-fragen/:id/antwort', auth, coo, (req, res) => {
   const p = q1('SELECT * FROM people WHERE id=?', f.pid); if (p && p.id != req.me.id) notify(p, null, 'Antwort auf deine Frage', `„${esc(f.frage)}“: ${esc(t.slice(0, 300))}`, { mail: false });
   res.json({ ok: 1 });
 });
+// ---------- Sicherung aller Inhalte als ZIP ----------
+const dateiname = t => String(t || 'ohne-titel').normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/ß/g, 'ss').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').slice(0, 60) || 'ohne-titel';
+app.get('/api/backup.zip', auth, coo, (req, res) => {
+  const archiver = require('archiver'), mitVideo = req.query.videos == '1', werte = q('SELECT * FROM werte'), W = t => String(t || '').replace(/\{\{(\w+)\}\}/g, (m, k) => werte.find(w => w.id == k)?.wert ?? m);
+  const stamp = new Date().toISOString().slice(0, 10), zip = archiver('zip', { zlib: { level: mitVideo ? 1 : 6 } });
+  res.set({ 'content-type': 'application/zip', 'content-disposition': `attachment; filename="Showdown-Crew-Sicherung-${stamp}${mitVideo ? '-mit-Videos' : ''}.zip"`, 'cache-control': 'no-store' });
+  zip.on('error', e => { log('Backup', e.message); res.destroy(e); }); zip.pipe(res);
+  const N = { worum: 'Worum geht es', neu: 'Was ist neu', vorb: 'Vorbereitung', ablauf: 'Ablauf', fehler: 'Typische Fehler', stoer: 'Störungen' }, phasen = getS('phasen', []);
+  const kurse = q("SELECT * FROM courses WHERE status!='entwurf' OR length(titel)>0 ORDER BY id").map(course);
+  for (const c of kurse) {
+    const ord = `Kurse/${String(c.id).padStart(3, '0')}-${dateiname(c.titel)}${c.status == 'live' ? '' : '-' + c.status}/`;
+    const md = [`# ${c.titel}`, '', `- Art: ${c.art == 'training' ? 'Training (Video, Quiz, Praxis)' : 'Info (Video, Quiz)'}`, `- Status: ${c.status}`, `- Version: ${c.version}`, `- ${c.phase ? 'Onboarding-Phase ' + c.phase + (phasen[c.phase - 1]?.n ? ' (' + phasen[c.phase - 1].n + ')' : '') : 'Neuerung vom ' + (c.tag ? new Date(c.tag * 864e5).toLocaleDateString('de-DE') : '–')}`, `- Standorte: ${(c.orte || []).join(', ')}`, `- Frist: ${c.frist} Tage${c.art == 'training' ? ', Praxis ' + c.pfrist + ' Tage' : ''}`, '',
+      ...Object.entries(N).filter(([k]) => c.t[k]).flatMap(([k, n]) => [`## ${n}`, '', W(c.t[k]), '']),
+      '## Quiz', '', ...c.fragen.filter(f => f.f).flatMap((f, i) => [`${i + 1}. ${W(f.f)}`, `   - Richtig: ${W(f.a[0])}`, ...f.a.slice(1).map(x => `   - Falsch: ${W(x)}`), '']),
+      ...(c.praxis.length ? ['## Praxisabnahme', '', ...c.praxis.map(x => `- ${W(x)}`), ''] : [])].join('\n');
+    zip.append(md, { name: ord + 'Anleitung.md' });
+    if (c.transkript) zip.append(c.transkript, { name: ord + 'Transkript.txt' });
+    const vtt = path.join(DATA, 'videos', `k${c.id}.vtt`); if (fs.existsSync(vtt)) zip.file(vtt, { name: ord + 'Untertitel.vtt' });
+    const v = c.video && path.join(DATA, 'videos', path.basename(c.video)); if (mitVideo && v && fs.existsSync(v)) zip.file(v, { name: ord + 'Video' + path.extname(v), store: true });
+  }
+  for (const w of q('SELECT * FROM wiki ORDER BY kat,titel')) zip.append(`# ${w.titel}\n\n- Kategorie: ${w.kat}\n- Standort: ${w.ort == 'alle' ? 'Alle' : w.ort}\n- Stand: ${w.upd ? new Date(w.upd * 864e5).toLocaleDateString('de-DE') : ''}\n\n${W(w.text)}\n`, { name: `Wiki/${dateiname(w.kat)}/${dateiname(w.titel)}.md` });
+  for (const r of q('SELECT * FROM standorte')) { const d = J(r.data, {}); zip.append(`# Standort ${r.ort}\n\n` + Object.entries(d).filter(([, v]) => typeof v == 'string' && v).map(([k, v]) => `## ${k}\n\n${v}\n`).join('\n'), { name: `Standorte/${dateiname(r.ort)}.md` }); }
+  for (const p of q('SELECT * FROM plaene')) { const f = path.join(DATA, 'plaene', p.datei || '-'); if (fs.existsSync(f)) zip.file(f, { name: `Plaene/${p.ort}/${p.datei}` }); }
+  const z = v => '"' + String(v ?? '').replace(/"/g, '""').replace(/\r?\n/g, ' ') + '"', csv = (k, rows) => '﻿' + [k, ...rows].map(r => r.map(z).join(';')).join('\r\n') + '\r\n';
+  zip.append(csv(['Name', 'Wert', 'Kürzel'], werte.map(w => [w.name, w.wert, '{{' + w.id + '}}'])), { name: 'Preise-und-Werte.csv' });
+  zip.append(csv(['Name', 'Alt', 'Neu', 'Datum'], q('SELECT * FROM aend ORDER BY id').map(a => [a.name, a.alt, a.neu, new Date(a.tag * 864e5).toLocaleDateString('de-DE')])), { name: 'Preis-Aenderungen.csv' });
+  zip.append(kiWissenCsv(), { name: 'KI-Ergaenzungen.csv' });
+  zip.append(`Sicherung von Showdown Crew, erstellt am ${new Date().toLocaleString('de-DE', { timeZone: 'Europe/Berlin' })} von ${req.me.name}.\n\nEnthalten: Kurse (Anleitung, Quiz, Praxis, Untertitel${mitVideo ? ', Videos' : ''}), Wiki, Standortinfos, Ablauf- und Slotpläne, Preise, KI-Ergänzungen.\nNicht enthalten: Personen, Fortschritte und Nachweise. Die liegen in der täglichen Datenbanksicherung auf dem Server.\n.md-Dateien lassen sich mit jedem Texteditor öffnen.\n`, { name: 'LIESMICH.txt' });
+  zip.finalize(); log('Sicherung heruntergeladen von', req.me.name, mitVideo ? 'mit Videos' : 'ohne Videos');
+});
+app.get('/api/backup/info', auth, coo, (req, res) => { let b = 0; for (const c of q("SELECT video FROM courses WHERE video IS NOT NULL")) { try { b += fs.statSync(path.join(DATA, 'videos', path.basename(c.video))).size; } catch {} } res.json({ videoMB: Math.round(b / 1e6) }); });
 function kiWissenCsv() {
   const z = v => '"' + String(v ?? '').replace(/"/g, '""').replace(/\r?\n/g, ' ') + '"';
   const zeilen = q('SELECT * FROM ki_wissen ORDER BY ts DESC').map(w => [new Date(w.ts).toLocaleDateString('de-DE', { timeZone: 'Europe/Berlin' }), w.ort == 'alle' ? 'Alle Standorte' : w.ort, w.frage, w.antwort, w.von].map(z).join(';'));

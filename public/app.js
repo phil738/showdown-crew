@@ -1,6 +1,6 @@
 {
 // Passen Seitenvorlage und App-Logik nicht zusammen (alter Zwischenspeicher), höchstens einmal je Version neu laden. Die App startet in jedem Fall.
-const CREW_V = '18';
+const CREW_V = '19';
 try { if (document.querySelector('meta[name=crew-v]')?.content !== CREW_V && localStorage.getItem('crew-rl') !== CREW_V) { localStorage.setItem('crew-rl', CREW_V); setTimeout(() => location.reload(), 50); } } catch {}
 const $ = id => document.getElementById(id), app = $('app');
 const e = x => String(x ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -29,7 +29,7 @@ const kk = (p, c) => p.k[c.id] || {};
 const frist = (p, c) => { const k = kk(p, c); return ['prax', 'plate'].includes(k.st) ? k.pdue : k.due; };
 const pct = l => l.length ? Math.round(100 * l.filter(p => p.ps != 'late').length / l.length) : 0;
 const RANG = { gm: 0, tl: 1, sl: 2, coo: 3 };
-const NAV = { coo: [['home', 'Übersicht'], ['leute', 'Personen'], ['kurse', 'Kurse'], ['werte', 'Preise & Änderungen'], ['onb', 'Onboarding'], ['senden', 'Nachricht senden'], ['mails', 'Versandprotokoll'], ['kifragen', 'KI-Fragen']], sl: [['home', 'Mein Standort'], ['abn', 'Praxis abnehmen'], ['senden', 'Nachricht senden'], ['mein', 'Meine Kurse']], tl: [['home', 'Mein Standort'], ['abn', 'Praxis abnehmen'], ['mein', 'Meine Kurse']], gm: [['mein', 'Meine Kurse']] }; 
+const NAV = { coo: [['home', 'Übersicht'], ['leute', 'Personen'], ['kurse', 'Kurse'], ['werte', 'Preise & Änderungen'], ['onb', 'Onboarding'], ['senden', 'Nachricht senden'], ['mails', 'Versandprotokoll'], ['sicherung', 'Sicherung'], ['kifragen', 'KI-Fragen']], sl: [['home', 'Mein Standort'], ['abn', 'Praxis abnehmen'], ['senden', 'Nachricht senden'], ['mein', 'Meine Kurse']], tl: [['home', 'Mein Standort'], ['abn', 'Praxis abnehmen'], ['mein', 'Meine Kurse']], gm: [['mein', 'Meine Kurse']] }; 
 const I = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const ICON = { lernen: I('<path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11v5c3 2.5 9 2.5 12 0v-5"/><path d="M22 9v6"/>'), wiki: I('<path d="M4 4h6a3 3 0 0 1 3 3v13a2 2 0 0 0-2-2H4z"/><path d="M20 4h-6a3 3 0 0 0-3 3v13a2 2 0 0 1 2-2h7z"/>'), plaene: I('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M7 14h4M7 17h7"/>'), standort: I('<path d="M12 22s7-6.2 7-12a7 7 0 0 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/>'), profil: I('<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>'), such: I('<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>'), ki: I('<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2 2.2.8-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>') };
 const TABS = [['lernen', 'Lernen'], ['wiki', 'Wiki'], ['plaene', 'Schichten'], ['standort', 'Standort'], ['profil', 'Profil']];
@@ -201,6 +201,13 @@ const SC = {
     ${ST_FELDER.map(([k, n]) => d[k] ? `<h2>${n}</h2><div class="doc">${md(d[k])}</div>` : '').join('')}${ST_FELDER.some(([k]) => d[k]) ? `<p class="s" style="margin-top:20px">Stand ${fd(d.upd)}</p>` : `<p class="s">${darfO(o) ? 'Noch keine Infos. Tipp auf „Bearbeiten“, um Adresse, Zeiten, Kontakte und mehr einzutragen.' : 'Deine Standortleitung trägt hier bald alles Wichtige ein.'}</p>`}</div>`;
   },
   standorte() { const o = V.ort, d = S.standorte[o] || {}; return `<div class="nar"><button class="back" data-a="go" data-x="standort">‹ Zurück</button><h1>Standort ${e(o)} bearbeiten</h1><form id="stf">${ST_FELDER.map(([k, n]) => `<label for="s_${k}">${n}</label><textarea id="s_${k}" rows="${k == 'sonstiges' ? 6 : 3}">${e(d[k])}</textarea>`).join('')}<p class="s">Zeile mit „- “ = Aufzählung, **fett**, Links mit https:// werden klickbar.</p><button class="btn go">Speichern</button></form></div>`; },
+  sicherung() {
+    if (V.bi == null) { V.bi = 0; api('/api/backup/info').then(r => { V.bi = r; if (V.s == 'sicherung') render(); }).catch(() => {}); }
+    return `<div class="nar"><h1>Sicherung</h1><p>Lade alle Inhalte der App als ZIP-Datei herunter, zum Beispiel einmal im Monat, und leg sie in eurer Google Drive ab.</p>
+    <div class="box"><b>Enthalten:</b> alle Kurse mit Anleitung, Quiz, Praxispunkten und Untertiteln, Wiki, Standortinfos, Ablauf- und Slotpläne, Preise mit Änderungen und deine KI-Ergänzungen. Texte als .md, Tabellen als .csv.<br><b>Nicht enthalten:</b> Personen und Kursfortschritte. Die sichert der Server jede Nacht selbst.</div>
+    <div class="row" style="margin-top:14px"><a class="btn go" href="/api/backup.zip" download>Inhalte herunterladen</a><a class="btn alt" href="/api/backup.zip?videos=1" download>Mit Videos herunterladen${V.bi?.videoMB ? ` (ca. ${V.bi.videoMB >= 1000 ? (V.bi.videoMB / 1000).toFixed(1).replace('.', ',') + ' GB' : V.bi.videoMB + ' MB'})` : ''}</a></div>
+    <p class="s" style="margin-top:10px">Mit Videos dauert der Download je nach Größe länger. Am besten im WLAN und am Computer.</p></div>`;
+  },
   einst() {
     const p = V.pr || (V.pr = { ...S.prefs }), push = !!S.pushAn, sel = (k, w) => p[k] == w ? ' checked' : '';
     const opt = (k, w, n) => `<label class="ck"><input type="radio" name="${k}" data-pr="${k}" value="${w}"${sel(k, w)}> ${n}</label>`;
