@@ -130,8 +130,9 @@ function model() {
   const done = (p, c) => { const g = G(p, c); return !!g.quiz && (c.art != 'training' || !!g.px || p.rolle == 'coo'); };
   const phase = p => { if (p.rolle == 'coo') return 0; for (let n = 1; n <= phasen.length; n++) if (onb.some(c => c.phase == n && !done(p, c))) return n; return 0; };
   const zug = p => { if (p.rolle == 'coo') return kurse; const f = phase(p); if (p.vorab) return kurse.filter(c => c.phase && phasen[c.phase - 1]?.vor || !!pr[p.id + '|' + c.id]); return kurse.filter(c => (c.phase ? (!f || c.phase <= f) : (c.orte.includes(p.ort) && !f && c.tag >= (p.start || 0) - 0) ) || !!pr[p.id + '|' + c.id]); };
-  const due = (p, c) => c.phase ? (phasen[c.phase - 1]?.vor ? (p.start || today()) + phasen[c.phase - 1].tage : (p.fest || p.start || today()) + phasen.slice(0, c.phase).filter(x => !x.vor).reduce((a, x) => a + x.tage, 0)) : Math.max(G(p, c).neuab || 0, c.tag, p.start || 0) + c.frist;
-  const pdue = (p, c) => c.phase ? due(p, c) : Math.max(G(p, c).neuab || 0, c.tag, p.start || 0) + c.pfrist;
+  const dienstag = d => d + ((2 - (d + 4) % 7 + 7) % 7); // Fristen für Neuerungen enden immer an einem Dienstag, 23:59 Uhr
+  const due = (p, c) => c.phase ? (phasen[c.phase - 1]?.vor ? (p.start || today()) + phasen[c.phase - 1].tage : (p.fest || p.start || today()) + phasen.slice(0, c.phase).filter(x => !x.vor).reduce((a, x) => a + x.tage, 0)) : dienstag(Math.max(G(p, c).neuab || 0, c.tag, p.start || 0) + Math.max(7, c.frist));
+  const pdue = (p, c) => c.phase ? due(p, c) : dienstag(Math.max(G(p, c).neuab || 0, c.tag, p.start || 0) + Math.max(7, c.pfrist));
   const T = today();
   const st = (p, c) => { if (done(p, c)) return 'ok'; const g = G(p, c); if (p.rolle == 'coo') return 'open'; if (p.status == 'pausiert') return 'paus'; if (g.quiz) return T > pdue(p, c) ? 'plate' : 'prax'; return T > due(p, c) ? 'late' : 'open'; };
   const ps = p => { if (p.status == 'pausiert') return 'paus'; const x = zug(p).map(c => st(p, c)); return x.includes('late') ? 'late' : x.every(y => y == 'ok') ? 'ok' : x.includes('open') ? 'open' : x.includes('plate') ? 'plate' : 'prax'; };
