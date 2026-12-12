@@ -55,6 +55,7 @@ const setS = (k, v) => run('INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k)
 try { db.exec('ALTER TABLE people ADD COLUMN fest INTEGER'); } catch {}
 try { db.exec('ALTER TABLE people ADD COLUMN willk INTEGER'); } catch {}
 try { db.exec('ALTER TABLE people ADD COLUMN geb TEXT'); } catch {}
+db.exec('CREATE TABLE IF NOT EXISTS offene(id INTEGER PRIMARY KEY AUTOINCREMENT,ort TEXT,start INTEGER,ende INTEGER,position TEXT,frei INTEGER,bewerber INTEGER)');
 const gebHeute = () => { const t = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Berlin' })); return String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'); };
 // Phase „Vor dem Start“ als erste Phase (für Eingeladene), danach Onboarding-Phasen
 if (!getS('vorphase1', 0)) { let ph = getS('phasen', []); if (!ph.some(x => x.vor)) { if (!ph.length) ph = [{ n: 'Onboarding Phase 1', tage: 14 }, { n: 'Onboarding Phase 2', tage: 30 }, { n: 'Onboarding Phase 3', tage: 60 }]; else run('UPDATE courses SET phase=phase+1 WHERE phase>0'); ph.unshift({ n: 'Vor dem Start', tage: 14, vor: true }); setS('phasen', ph); } setS('vorphase1', 1); }
@@ -343,7 +344,8 @@ app.get('/api/state', auth, (req, res) => {
   const serie = (() => { const pm = M.leute.find(x => x.id == me.id); if (!pm || me.rolle == 'coo') return 0; let n = 0; for (const c of M.zug(pm).filter(c => M.G(pm, c).quiz).sort((a, b) => M.G(pm, b).quiz - M.G(pm, a).quiz)) { if (M.G(pm, c).quiz <= M.due(pm, c)) n++; else break; } return n; })();
   const sperrIds = RANG[me.rolle] >= 1 ? M.leute.filter(p => sieht(me, p) && sperrKurse(M, p).length).map(p => p.id) : [];
   const gebIds = new Set(q('SELECT id FROM people WHERE geb=? AND status=\'aktiv\'', gebHeute()).map(x => x.id));
-  const out = { gebHeute: [...gebIds].filter(i => i == me.id || RANG[me.rolle] >= 1 || M.leute.find(p => p.id == i)?.ort == me.ort), sperre: sperrIds, sperreCfg: me.rolle == 'coo' ? sperreCfg() : undefined, letzteSchicht, serie, willkommen: willkT, willkGelesen: !!q1('SELECT willk FROM people WHERE id=?', me.id)?.willk, willkRoh: me.rolle == 'coo' ? (getS('willkommen', null) || WILLK_STD) : undefined, pushAn: !!q1('SELECT 1 FROM push_subs WHERE pid=?', me.id), prefs: prefs(q1('SELECT id,prefs FROM people WHERE id=?', me.id)), ki: !!ENV.GEMINI_API_KEY, post, gesendet, schicht, meineSchichten, dienst, wiki, plaene, standorte, darf: me.rolle == 'coo' ? ['alle', ...ORTE] : me.rolle == 'sl' ? [me.ort] : [], T: M.T, me: P[me.id], orte: ORTE, kurse, P, werte, aend, phasen: M.phasen, vapid: vapid.publicKey, rolle: ROLLE };
+  const offeneS = me.vorab ? [] : q('SELECT * FROM offene WHERE start>? ORDER BY start LIMIT 60', Date.now()).filter(o => me.rolle == 'coo' || o.ort == me.ort);
+  const out = { offene: offeneS, ordioUrl: ENV.ORDIO_APP_URL || 'https://app.ordio.com', gebHeute: [...gebIds].filter(i => i == me.id || RANG[me.rolle] >= 1 || M.leute.find(p => p.id == i)?.ort == me.ort), sperre: sperrIds, sperreCfg: me.rolle == 'coo' ? sperreCfg() : undefined, letzteSchicht, serie, willkommen: willkT, willkGelesen: !!q1('SELECT willk FROM people WHERE id=?', me.id)?.willk, willkRoh: me.rolle == 'coo' ? (getS('willkommen', null) || WILLK_STD) : undefined, pushAn: !!q1('SELECT 1 FROM push_subs WHERE pid=?', me.id), prefs: prefs(q1('SELECT id,prefs FROM people WHERE id=?', me.id)), ki: !!ENV.GEMINI_API_KEY, post, gesendet, schicht, meineSchichten, dienst, wiki, plaene, standorte, darf: me.rolle == 'coo' ? ['alle', ...ORTE] : me.rolle == 'sl' ? [me.ort] : [], T: M.T, me: P[me.id], orte: ORTE, kurse, P, werte, aend, phasen: M.phasen, vapid: vapid.publicKey, rolle: ROLLE };
   if (me.rolle == 'coo') {
     out.entwuerfe = q("SELECT id,titel,status,hinweis,version,fortschritt,kat FROM courses WHERE status!='live' AND status!='archiv' ORDER BY id DESC").map(c => ({ ...c, platz: warteplatz(c.id) }));
     out.mails = q('SELECT an,betreff,tag,ok FROM mail_log ORDER BY rowid DESC LIMIT 60');
@@ -488,10 +490,12 @@ function schichtenSpeichern(liste, von, bis) {
 }
 const ordioPos = (wa, ort) => String(wa || '').replace(/[^\p{L}\p{N} &/-]/gu, '').replace(new RegExp(ort || '§', 'i'), '').replace(/\s+/g, ' ').trim();
 function ordioVerarbeiten(items, von, bis) {
-  const status = (ENV.ORDIO_STATUS || '2').split(',').map(x => x.trim()), liste = [], unbekannt = new Set();
+  const status = (ENV.ORDIO_STATUS || '2').split(',').map(x => x.trim()), liste = [], unbekannt = new Set(), offen = [];
   for (const sh of items) {
     const ortName = sh.branch_working_area?.branch?.name || sh.branch?.name || '', ort = ORTE.find(o => slug(ortName).includes(slug(o))), st = Date.parse(sh.time_frame?.gte || sh.start_tz || sh.start), en = Date.parse(sh.time_frame?.lte || sh.end_tz || sh.end);
     if (!st || !en || st < von || st >= bis) continue;
+    { const bedarf = +(sh.required_employees ?? sh.employee_count ?? sh.employees_count ?? sh.amount ?? sh.quantity ?? sh.needed ?? sh.number_of_employees ?? sh.capacity ?? 1) || 1, besetzt = (sh.candidates || []).filter(c => status.includes(String(c.status))).length;
+      if (ort && besetzt < bedarf) offen.push({ ort, start: st, ende: en, position: ordioPos(sh.branch_working_area?.working_area?.name, ortName), frei: bedarf - besetzt, bewerber: (sh.candidates || []).length - besetzt }); }
     for (const c of sh.candidates || []) {
       if (!status.includes(String(c.status))) continue;
       const nr = String(c.employee?.employee_number || '').trim(), mail = String(c.employee?.email || '').trim();
@@ -502,7 +506,8 @@ function ordioVerarbeiten(items, von, bis) {
     }
   }
   schichtenSpeichern(liste, von, bis);
-  return { gespeichert: liste.filter(x => x.pid).length, ohneApp: liste.filter(x => !x.pid).length, unbekannt: [...unbekannt], liste };
+  db.exec('BEGIN'); try { run('DELETE FROM offene WHERE start>=? AND start<?', von, bis); for (const o of offen) run('INSERT INTO offene(ort,start,ende,position,frei,bewerber) VALUES(?,?,?,?,?,?)', o.ort, o.start, o.ende, o.position, o.frei, o.bewerber); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); log('Offene Schichten', e.message); }
+  return { offen: offen.length, gespeichert: liste.filter(x => x.pid).length, ohneApp: liste.filter(x => !x.pid).length, unbekannt: [...unbekannt], liste };
 }
 async function ordioSync() {
   if (!ENV.ORDIO_API_KEY) return { err: 'Kein ORDIO_API_KEY eingetragen.' };
@@ -548,7 +553,7 @@ else if (process.argv[2] == 'ordiodiagnose') (async () => {
     const r = await fetch(`https://api.ordio.com/api/v3/companies/${ENV.ORDIO_COMPANY || 2299}/search-shifts`, { method: 'POST', headers: kopf, body: JSON.stringify({ start: d0.toISOString().replace('.000Z', '+00:00'), end: d1.toISOString().replace('.000Z', '+00:00') }) });
     const j = await r.json().catch(() => ({})), it = j?.data?.items || j?.items || [], st = {}, orte = {};
     it.forEach(s => { orte[s.branch_working_area?.branch?.name] = (orte[s.branch_working_area?.branch?.name] || 0) + 1; (s.candidates || []).forEach(c => st[c.status] = (st[c.status] || 0) + 1); });
-    console.log(d0.toLocaleDateString('de-DE'), 'HTTP', r.status, '| Schichten:', it.length, '| has_more:', j?.data?.has_more ?? j?.has_more, t == 0 && it[0] ? '| Kandidat-Felder: ' + Object.keys(it[0].candidates?.[0] || {}).join(',') + ' | Mitarbeiter-Felder: ' + Object.keys(it[0].candidates?.[0]?.employee || {}).join(',') + ' | Bereich: ' + JSON.stringify(it[0].branch_working_area || {}).slice(0, 160) : '', '| Standorte:', JSON.stringify(orte), '| Kandidaten-Status:', JSON.stringify(st), it[0] ? '| Felder: ' + Object.keys(it[0]).join(',') : '', !it.length ? '| Antwort: ' + JSON.stringify(j).slice(0, 200) : '');
+    console.log(d0.toLocaleDateString('de-DE'), 'HTTP', r.status, '| Schichten:', it.length, '| has_more:', j?.data?.has_more ?? j?.has_more, '| ohne Eingeteilte:', it.filter(s => !(s.candidates || []).some(c => (ENV.ORDIO_STATUS || '2').split(',').includes(String(c.status)))).length, t == 0 && it[0] ? '| Schicht-Felder: ' + Object.keys(it[0]).join(',') : '', t == 0 && it[0] ? '| Kandidat-Felder: ' + Object.keys(it[0].candidates?.[0] || {}).join(',') + ' | Mitarbeiter-Felder: ' + Object.keys(it[0].candidates?.[0]?.employee || {}).join(',') + ' | Bereich: ' + JSON.stringify(it[0].branch_working_area || {}).slice(0, 160) : '', '| Standorte:', JSON.stringify(orte), '| Kandidaten-Status:', JSON.stringify(st), it[0] ? '| Felder: ' + Object.keys(it[0]).join(',') : '', !it.length ? '| Antwort: ' + JSON.stringify(j).slice(0, 200) : '');
   }
   process.exit(0);
 })();
