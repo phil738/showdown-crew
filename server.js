@@ -563,14 +563,14 @@ async function schichtErinnerung() {
       const p = M.leute.find(x => x.id == sch.pid); if (!p || p.status != 'aktiv' || p.rolle == 'coo') continue;
       const pr = prefs(q1('SELECT id,prefs FROM people WHERE id=?', p.id)), wo = `${sch.ort}${sch.position ? ', ' + sch.position : ''}`;
       const offen = M.zug(p).filter(c => M.st(p, c) != 'ok'), kursT = offen.length ? ` Du hast noch ${offen.length == 1 ? 'einen offenen Kurs' : offen.length + ' offene Kurse'}: ${offen.slice(0, 3).map(c => esc(c.titel)).join(', ')}. Am besten erledigst du ${offen.length == 1 ? 'ihn' : 'sie'} vorher.` : '';
-      const zielS = pr.vorlauf == 'vortag' ? vortag18(sch.start) : sch.start - (+pr.vorlauf || 180) * 60e3, zielK = sch.start - 3 * 3600e3;
+      const zielS = pr.vorlauf == 'vortag' ? vortag18(sch.start) : sch.start - (+pr.vorlauf || 180) * 60e3, zielK = sch.start - 24 * 3600e3;
       const faellig = t => t <= jetzt && t > jetzt - fenster && !(pr.ruhe && ruhig(jetzt) && pr.vorlauf != 'vortag');
       const zusammen = pr.schicht && Math.abs(zielS - zielK) < fenster;
       if (pr.schicht && faellig(zielS)) {
         const k = pr.kanal || 'push', heute = new Date(sch.start).toDateString() == new Date(jetzt).toDateString();
         await notify(p, 'sch|' + sch.pid + '|' + sch.start, `Schicht ${pr.vorlauf == 'vortag' ? 'morgen' : heute ? 'heute' : tagB(sch.start)} um ${uhrB(sch.start)}`, `${tagB(sch.start)}, ${uhrB(sch.start)}–${uhrB(sch.ende)} Uhr, ${esc(wo)}.${zusammen ? kursT : ''}`, { mail: k != 'push' || (zusammen && offen.length && kursMail(p)), push: k != 'mail' || (zusammen && offen.length > 0), url: '/#plaene' });
       }
-      if (offen.length && !zusammen && faellig(zielK)) await notify(p, 'schicht|' + sch.pid + '|' + sch.start, `Vor deiner Schicht um ${uhrB(sch.start)}`, kursT.trim(), { mail: kursMail(p), url: '/#kurs-' + offen[0].id });
+      if (offen.length && !zusammen && zielK <= jetzt && !ruhig(jetzt)) await notify(p, 'schicht|' + sch.pid + '|' + sch.start, `Vor deiner Schicht ${new Date(sch.start).toDateString() == new Date(jetzt).toDateString() ? 'heute' : tagB(sch.start)} um ${uhrB(sch.start)}`, kursT.trim(), { mail: kursMail(p), url: '/#kurs-' + offen[0].id });
     }
   } catch (e) { log('Schichterinnerung', e.message); }
 }
@@ -949,7 +949,6 @@ async function stuendlich() {
     if (h >= 9 && h <= 19) for (const p of M.leute.filter(p => p.status == 'aktiv' && p.rolle != 'coo')) for (const c of M.zug(p)) {
       const s = M.st(p, c); if (s == 'ok') continue;
       const d = s == 'prax' || s == 'plate' ? M.pdue(p, c) : M.due(p, c), was = s == 'prax' || s == 'plate' ? 'Praxisabnahme' : 'Video und Quiz';
-      if (s == 'open' && T == d - 3) await notify(p, `rem|${p.id}|${c.id}|${d}`, 'Erinnerung: ' + c.titel, `Noch 3 Tage: ${was} bis <b>${fd(d)}</b>.`, { mail: kursMail(p), url: '/#kurs-' + c.id });
       if (s == 'late' && T >= d + 1) await notify(p, `late|${p.id}|${c.id}|${d}`, 'Überfällig: ' + c.titel, `Die Frist für ${was} war am ${fd(d)}. Bitte hol es so schnell wie möglich nach.`, { mail: kursMail(p), url: '/#kurs-' + c.id });
       if ((s == 'late' || s == 'plate') && T >= d + 3) for (const l of M.leute.filter(l => l.ort == p.ort && (l.rolle == 'sl' || l.rolle == 'tl') && l.status == 'aktiv' && l.id != p.id)) await notify(l, `esc|${l.id}|${p.id}|${c.id}|${d}`, `Seit 3 Tagen überfällig: ${p.name}`, `${esc(p.name)} hat „${esc(c.titel)}“ (${was}) seit dem ${fd(d)} nicht erledigt.`, { url: '/#person-' + p.id });
     }
