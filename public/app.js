@@ -1,6 +1,6 @@
 {
 // Passen Seitenvorlage und App-Logik nicht zusammen (alter Zwischenspeicher), höchstens einmal je Version neu laden. Die App startet in jedem Fall.
-const CREW_V = '50';
+const CREW_V = '51';
 try { if (document.querySelector('meta[name=crew-v]')?.content !== CREW_V && localStorage.getItem('crew-rl') !== CREW_V) { localStorage.setItem('crew-rl', CREW_V); setTimeout(() => location.reload(), 50); } } catch {}
 const $ = id => document.getElementById(id), app = $('app');
 const e = x => String(x ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -421,7 +421,7 @@ async function tfHoch(datei, ort) {
   if (!r.ok) return toast((await r.json().catch(() => ({}))).err || 'Hochladen hat nicht geklappt.');
   await load(); render(); toast('Teamfoto gespeichert.');
 }
-const musikBox = () => `<div class="box" style="margin-top:-4px"><div class="row sp"><b>Musik im Wrapped</b><span class="s">${S.wrappedMusik ? '🎵 ' + e(S.wrappedMusik.name || 'Eigene Datei') : '🎵 Showdown-Melodie (eigens komponiert)'}</span></div><p class="s" style="margin:6px 0">Läuft automatisch beim Öffnen, jeder kann sie mit 🔊 ausschalten. Eigene Musik nur hochladen, wenn ihr die Rechte dafür habt (z. B. lizenzfreie Musik mit Lizenz für Social Media).</p><div class="row" style="gap:8px"><label class="btn alt" style="cursor:pointer">Eigene MP3 hochladen<input type="file" accept="audio/mpeg,audio/mp4,audio/x-m4a,.mp3,.m4a" id="wmup" hidden></label>${S.wrappedMusik ? '<button class="btn alt" data-a="wmusikWeg">Standard-Melodie nutzen</button>' : ''}</div></div>`;
+const musikBox = () => `<div class="box" style="margin-top:-4px"><div class="row sp"><b>Musik im Wrapped</b><span class="s">${S.wrappedMusik ? '🎵 ' + e(S.wrappedMusik.name || 'Eigene Datei') : '🎵 Showdown-Hymne (eigens komponiert)'}</span></div><p class="s" style="margin:6px 0">Läuft automatisch beim Öffnen, jeder kann sie mit 🔊 ausschalten. Eigene Musik nur hochladen, wenn ihr die Rechte dafür habt (z. B. lizenzfreie Musik mit Lizenz für Social Media).</p><div class="row" style="gap:8px"><label class="btn alt" style="cursor:pointer">Eigene MP3 hochladen<input type="file" accept="audio/mpeg,audio/mp4,audio/x-m4a,.mp3,.m4a" id="wmup" hidden></label>${S.wrappedMusik ? '<button class="btn alt" data-a="wmusikWeg">Showdown-Hymne nutzen</button>' : ''}</div></div>`;
 function einsatzHtml(x) {
   if (!x || (!x.n && !x.hist)) return '';
   if (!x.n) return `<div class="eins"><div class="row sp"><b>Deine Showdown-Einsätze</b></div><p class="s" style="margin:6px 0 0">Noch keine Einsätze. Dein erster Showdown kommt bestimmt bald! 🎬</p></div>`;
@@ -444,39 +444,53 @@ const wAv = (foto, name, gr, extra = '') => foto ? `<img class="wav" style="widt
 
 // Hintergrundmusik für Wrapped: eigene Komposition (Web Audio), oder eine vom COO hochgeladene Datei
 function wMusik(url) {
-  let an = true, ctx, master, timer, el, step = 0, next = 0, runde = 0;
+  // „Showdown – Das war unser Jahr“: eigene, feierliche Hymne (Streicher-Ostinato, Bläser, Pauken, Hornmelodie, Finale bVI–bVII–I)
+  let an = true, ctx, master, timer, el, step = 0, next = 0, runde = 0, hall, noise;
   try { an = localStorage.getItem('wmusik') != 'aus'; } catch {}
-  const BPM = 116, ST = 60 / BPM / 4, mf = m => 440 * Math.pow(2, (m - 69) / 12);
-  const AK = [[60, 64, 67], [57, 60, 64], [53, 57, 60], [55, 59, 62]];
-  const MEL = [[[0, 76, 2], [3, 79, 1], [4, 76, 2], [6, 74, 2], [8, 72, 4], [12, 74, 2], [14, 76, 2]], [[0, 72, 2], [2, 76, 2], [4, 81, 4], [8, 79, 2], [10, 76, 2], [12, 72, 4]], [[0, 77, 2], [2, 76, 2], [4, 74, 2], [6, 72, 2], [8, 69, 4], [12, 72, 2], [14, 74, 2]], [[0, 74, 2], [2, 79, 2], [4, 83, 3], [7, 81, 1], [8, 79, 6], [14, 74, 2]]];
-  let noise, delay;
-  const env = (g, t, a, peak, d) => { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + a + d); };
-  const ton = (typ, f, t, dur, vol, ziel = master, filt) => { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = typ; o.frequency.value = f; let n = o; if (filt) { const b = ctx.createBiquadFilter(); b.type = 'lowpass'; b.frequency.value = filt; o.connect(b); n = b; } n.connect(g); g.connect(ziel); env(g, t, 0.008, vol, dur); o.start(t); o.stop(t + dur + 0.05); };
-  const kick = t => { const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.13); o.connect(g); g.connect(master); env(g, t, 0.003, 0.9, 0.32); o.start(t); o.stop(t + 0.4); };
-  const rausch = (t, typ, f, dur, vol) => { const s = ctx.createBufferSource(), b = ctx.createBiquadFilter(), g = ctx.createGain(); s.buffer = noise; b.type = typ; b.frequency.value = f; s.connect(b); b.connect(g); g.connect(master); env(g, t, 0.002, vol, dur); s.start(t); s.stop(t + dur + 0.05); };
+  const BPM = 92, ST = 60 / BPM / 4, mf = m => 440 * Math.pow(2, (m - 69) / 12);
+  const V = { C: [48, 55, 60, 64, 67], G: [43, 50, 55, 59, 62], Am: [45, 52, 57, 60, 64], F: [41, 48, 53, 57, 60], Ab: [44, 51, 56, 60, 63], Bb: [46, 53, 58, 62, 65] };
+  const FOLGE = ['Am', 'F', 'C', 'G', 'C', 'G', 'Am', 'F', 'C', 'G', 'F', 'G', 'Ab', 'Bb', 'C', 'C'];
+  const MEL = { 4: [[0, 67, 6], [6, 72, 2], [8, 76, 8]], 5: [[0, 74, 6], [6, 71, 2], [8, 67, 8]], 6: [[0, 69, 4], [4, 72, 4], [8, 76, 6], [14, 74, 2]], 7: [[0, 72, 12], [12, 69, 4]], 8: [[0, 67, 6], [6, 72, 2], [8, 76, 4], [12, 79, 4]], 9: [[0, 81, 6], [6, 79, 2], [8, 74, 8]], 10: [[0, 77, 4], [4, 76, 4], [8, 74, 4], [12, 72, 4]], 11: [[0, 74, 12], [12, 71, 4]], 12: [[0, 72, 6], [6, 75, 2], [8, 80, 8]], 13: [[0, 77, 6], [6, 79, 2], [8, 82, 8]], 14: [[0, 84, 16]], 15: [[0, 79, 8], [8, 84, 8]] };
+  const g0 = (t, v) => { const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); return g; };
+  const ziel = (n, trocken, nass) => { const a = ctx.createGain(), b = ctx.createGain(); a.gain.value = trocken; b.gain.value = nass; n.connect(a); n.connect(b); a.connect(master); b.connect(hall); };
+  // Bläser/Streicher-Akkord mit Anschwellen
+  const akkord = (noten, t, dur, vol, hell, typ = 'sawtooth') => { for (const m of noten) for (const d of [-8, 0, 8]) { const o = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = g0(t); o.type = typ; o.frequency.value = mf(m); o.detune.value = d; f.type = 'lowpass'; f.frequency.setValueAtTime(hell * 0.4, t); f.frequency.linearRampToValueAtTime(hell, t + 0.35); o.connect(f); f.connect(g); ziel(g, 0.7, 0.5); g.gain.linearRampToValueAtTime(vol, t + 0.12); g.gain.setValueAtTime(vol, t + dur - 0.15); g.gain.linearRampToValueAtTime(0.0001, t + dur); o.start(t); o.stop(t + dur + 0.05); } };
+  const horn = (m, t, dur, vol) => { const o = ctx.createOscillator(), o2 = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = g0(t), lfo = ctx.createOscillator(), lg = ctx.createGain(); o.type = 'sawtooth'; o2.type = 'triangle'; o.frequency.value = o2.frequency.value = mf(m); lfo.frequency.value = 5.2; lg.gain.value = 6; lfo.connect(lg); lg.connect(o.detune); lg.connect(o2.detune); f.type = 'lowpass'; f.frequency.setValueAtTime(900, t); f.frequency.linearRampToValueAtTime(2400, t + 0.2); o.connect(f); o2.connect(f); f.connect(g); ziel(g, 0.8, 0.7); g.gain.linearRampToValueAtTime(vol, t + 0.07); g.gain.setValueAtTime(vol * 0.85, t + dur * 0.7); g.gain.linearRampToValueAtTime(0.0001, t + dur); for (const x of [o, o2, lfo]) { x.start(t); x.stop(t + dur + 0.05); } };
+  const zupf = (m, t, vol) => { const o = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = g0(t); o.type = 'sawtooth'; o.frequency.value = mf(m); f.type = 'lowpass'; f.frequency.value = 1600; o.connect(f); f.connect(g); ziel(g, 0.8, 0.25); g.gain.exponentialRampToValueAtTime(vol, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + ST * 1.8); o.start(t); o.stop(t + ST * 2); };
+  const pauke = (t, vol, f0 = 95) => { const o = ctx.createOscillator(), g = g0(t); o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f0 * 0.62, t + 0.5); o.connect(g); ziel(g, 0.9, 0.6); g.gain.exponentialRampToValueAtTime(vol, t + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.1); o.start(t); o.stop(t + 1.2); rausch(t, 'lowpass', 600, 0.15, vol * 0.4, 0.5); };
+  const rausch = (t, typ, f, dur, vol, nass = 0.4) => { const s = ctx.createBufferSource(), b = ctx.createBiquadFilter(), g = g0(t); s.buffer = noise; b.type = typ; b.frequency.value = f; s.connect(b); b.connect(g); ziel(g, 1, nass); g.gain.exponentialRampToValueAtTime(vol, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); s.start(t); s.stop(t + dur + 0.05); };
+  const becken = t => rausch(t, 'highpass', 5000, 2.6, 0.22, 0.8);
+  const snare = t => { rausch(t, 'bandpass', 1900, 0.25, 0.45, 0.9); const o = ctx.createOscillator(), g = g0(t); o.frequency.value = 190; o.connect(g); ziel(g, 0.8, 0.5); g.gain.exponentialRampToValueAtTime(0.25, t + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12); o.start(t); o.stop(t + 0.15); };
+  const kick = t => { const o = ctx.createOscillator(), g = g0(t); o.frequency.setValueAtTime(120, t); o.frequency.exponentialRampToValueAtTime(40, t + 0.18); o.connect(g); g.connect(master); g.gain.exponentialRampToValueAtTime(0.9, t + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.45); o.start(t); o.stop(t + 0.5); };
   const takt = (bar, s, t) => {
-    const ak = AK[bar % 4], intro = runde == 0 && bar < 4, voll = !intro, lead = bar >= 8;
-    if (s == 0) for (const m of ak) for (const d of [-6, 6]) { const o = ctx.createOscillator(), g = ctx.createGain(), b = ctx.createBiquadFilter(); o.type = 'sawtooth'; o.frequency.value = mf(m); o.detune.value = d; b.type = 'lowpass'; b.frequency.value = intro ? 700 : 1300; o.connect(b); b.connect(g); g.connect(master); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.018, t + 0.25); g.gain.linearRampToValueAtTime(0.0001, t + ST * 16); o.start(t); o.stop(t + ST * 16 + 0.05); }
-    { const m = ak[s % 3] + (s % 6 < 3 ? 12 : 24); ton('triangle', mf(m), t, 0.12, intro ? 0.05 : 0.07, delay); }
-    if (voll) {
-      if (s % 4 == 0) kick(t);
-      if (s == 4 || s == 12) rausch(t, 'bandpass', 1700, 0.16, 0.35);
-      if (s % 2 == 1) rausch(t, 'highpass', 8000, 0.04, 0.12);
-      if (s % 2 == 0) ton('sawtooth', mf(ak[0] - 24 + (s == 6 || s == 14 ? 12 : 0)), t, ST * 1.6, 0.16, master, 380);
+    const n = V[FOLGE[bar]], intro = bar < 4, final = bar >= 12;
+    if (s == 0) {
+      if (intro) akkord(n.slice(0, 4), t, ST * 16, 0.024, 1100);
+      else { akkord(n.slice(1), t, ST * 16, final ? 0.03 : 0.024, final ? 3200 : 2400); akkord([n[0] - 12, n[0]], t, ST * 16, 0.04, 500); }
+      if (bar == 4 || bar == 12 || bar == 14) becken(t);
     }
-    if (lead) for (const [st, m, l] of MEL[bar % 4]) if (st == s) { ton('square', mf(m), t, ST * l * 0.9, 0.035, delay, 2600); ton('sine', mf(m), t, ST * l * 0.9, 0.06); }
+    if (s % 2 == 0) { const tones = [n[1], n[2], n[3], n[2]]; zupf(tones[(s / 2) % 4] + (intro ? 0 : 12), t, intro ? 0.05 : 0.06); }
+    if (bar == 3) { if (s >= 8) pauke(t, 0.15 + (s - 8) * 0.06, 90); if (s == 0) { const sw = ctx.createBufferSource(), b = ctx.createBiquadFilter(), g = g0(t); sw.buffer = noise; sw.loop = true; b.type = 'bandpass'; b.frequency.setValueAtTime(300, t); b.frequency.exponentialRampToValueAtTime(6000, t + ST * 16); sw.connect(b); b.connect(g); ziel(g, 0.6, 0.6); g.gain.exponentialRampToValueAtTime(0.18, t + ST * 16); g.gain.linearRampToValueAtTime(0.0001, t + ST * 16 + 0.05); sw.start(t); sw.stop(t + ST * 16 + 0.1); } }
+    if (!intro) {
+      if (s == 0 || s == 8 || (final && s == 10)) kick(t);
+      if (s == 4 || s == 12) snare(t);
+      if ([0, 3, 6, 8].includes(s) || (final && s >= 12 && s % 1 == 0 && bar == 15)) pauke(t, s == 0 ? 0.7 : 0.4, s == 0 ? 82 : 98);
+      for (const [st, m, l] of MEL[bar] || []) if (st == s) horn(m, t, ST * l * 0.95, 0.09);
+    }
   };
   const plane = () => { while (next < ctx.currentTime + 0.15) { const bar = Math.floor(step / 16) % 16; takt(bar, step % 16, next); next += ST; step++; if (step % 256 == 0) { runde++; step = 64; } } };
   const starten = () => {
     if (url) { el = new Audio(url); el.loop = true; el.volume = 0; el.play().then(() => { let v = 0; const f = setInterval(() => { v = Math.min(0.7, v + 0.05); if (el) el.volume = v; if (v >= 0.7) clearInterval(f); }, 120); }).catch(() => { el = null; url = null; starten(); }); return; }
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return; ctx = new AC();
-    master = ctx.createGain(); master.gain.setValueAtTime(0.0001, ctx.currentTime); master.gain.linearRampToValueAtTime(0.55, ctx.currentTime + 1.5);
-    const comp = ctx.createDynamicsCompressor(); master.connect(comp); comp.connect(ctx.destination);
-    delay = ctx.createGain(); const dl = ctx.createDelay(), fb = ctx.createGain(); dl.delayTime.value = ST * 3; fb.gain.value = 0.28; delay.connect(master); delay.connect(dl); dl.connect(fb); fb.connect(dl); dl.connect(master);
-    noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate); const nd = noise.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+    master = ctx.createGain(); master.gain.setValueAtTime(0.0001, ctx.currentTime); master.gain.linearRampToValueAtTime(0.6, ctx.currentTime + 2);
+    const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 4; master.connect(comp); comp.connect(ctx.destination);
+    // Hall wie in einer großen Halle
+    const len = ctx.sampleRate * 2.8, ir = ctx.createBuffer(2, len, ctx.sampleRate); for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6); }
+    const conv = ctx.createConvolver(); conv.buffer = ir; hall = ctx.createGain(); hall.gain.value = 0.5; hall.connect(conv); conv.connect(master);
+    noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate); const nd = noise.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
     next = ctx.currentTime + 0.05; timer = setInterval(plane, 25); plane();
   };
-  const halt = () => { clearInterval(timer); timer = null; if (el) { const a = el; el = null; let v = a.volume; const f = setInterval(() => { v -= 0.07; if (v <= 0) { clearInterval(f); a.pause(); } else a.volume = v; }, 60); } if (ctx) { const c = ctx; ctx = null; try { master.gain.linearRampToValueAtTime(0.0001, c.currentTime + 0.5); } catch {} setTimeout(() => c.close().catch(() => {}), 700); } };
+  const halt = () => { clearInterval(timer); timer = null; if (el) { const a = el; el = null; let v = a.volume; const f = setInterval(() => { v -= 0.07; if (v <= 0) { clearInterval(f); a.pause(); } else a.volume = v; }, 60); } if (ctx) { const c = ctx; ctx = null; try { master.gain.cancelScheduledValues(c.currentTime); master.gain.setValueAtTime(master.gain.value, c.currentTime); master.gain.linearRampToValueAtTime(0.0001, c.currentTime + 0.6); } catch {} setTimeout(() => c.close().catch(() => {}), 800); } };
   return { an: () => an, start() { if (an) starten(); }, stop: halt, umschalten() { an = !an; try { localStorage.setItem('wmusik', an ? 'an' : 'aus'); } catch {} if (an) starten(); else halt(); return an; } };
 }
 async function wrappedAuf() {
@@ -573,7 +587,7 @@ const A = {
     V.sicher = 0; await api('/api/verknuepfen', { vid: x, hid: nr }).catch(fail).then(async r => { if (!r) return; await load(); go('person', { id: nr }); toast('Verknüpft. Die Kurse sind übernommen.'); }); },
   async verknJa(x, y) { await api('/api/verknuepfen', { vid: x, hid: y }).then(async () => { await load(); render(); toast('Verknüpft. Die Kurse sind übernommen.'); }).catch(fail); },
   async verknNein(x, y) { await api('/api/verknuepfen/ablehnen', { vid: x, hid: y }).then(async () => { await load(); render(); toast('Als andere Person markiert.'); }).catch(fail); },
-  async wmusikWeg() { await api('/api/wrapped-musik', {}, 'DELETE').catch(fail); await load(); render(); toast('Es läuft wieder die Standard-Melodie.'); },
+  async wmusikWeg() { await api('/api/wrapped-musik', {}, 'DELETE').catch(fail); await load(); render(); toast('Es läuft wieder die Showdown-Hymne.'); },
   vorabF() { V.vorabF = !V.vorabF; render(); },
   async pinweg() { const nr = $('nr').value.trim(); if (!nr) { $('le').textContent = 'Bitte zuerst deine Personalnummer oder E-Mail eingeben.'; return; } const j = await api('/api/pin-vergessen', { nr }).catch(fail); if (j) $('le').textContent = j.msg; },
   async quiz(x) { go('quiz', { id: +x }); try { V.q = await api(`/api/kurs/${x}/quiz`); } catch (y) { V.err = y.message; } render(); },
