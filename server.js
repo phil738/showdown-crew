@@ -322,7 +322,11 @@ app.post('/api/logout', (req, res) => { const t = cookie(req).crew; if (t) run('
 
 // Gesamtzustand für die Oberfläche
 app.get('/api/state', auth, (req, res) => {
-  const me = req.me, M = model(), werte = q('SELECT * FROM werte');
+  let me = req.me; const M = model(), werte = q('SELECT * FROM werte');
+  // Vorschau für den COO: App so sehen wie eine andere Rolle an einem Standort (nur Ansicht, zählt nicht in der Statistik)
+  const als = me.rolle == 'coo' && ['gm', 'tl', 'sl', 'vorab'].includes(req.query.als) ? req.query.als : null;
+  if (als) { const ort = ORTE.includes(req.query.ort) ? req.query.ort : ORTE[0]; me = { ...me, rolle: als == 'vorab' ? 'gm' : als, ort, vorab: als == 'vorab' ? 1 : null };
+    const zug0 = M.zug; M.zug = p => p.id != me.id ? zug0(p) : M.kurse.filter(c => als == 'vorab' ? c.phase && M.phasen[c.phase - 1]?.vor : (c.orte || []).includes(ort) || c.phase); }
   const leute = M.leute.filter(p => p.rolle != 'coo' && sieht(me, p)).concat(me.rolle == 'coo' ? [] : []);
   const vis = new Set([...leute.map(p => p.id), me.id]);
   const meP = M.leute.find(p => p.id == me.id) || me;
@@ -349,7 +353,7 @@ app.get('/api/state', auth, (req, res) => {
   const sperrIds = RANG[me.rolle] >= 1 ? M.leute.filter(p => sieht(me, p) && sperrKurse(M, p).length).map(p => p.id) : [];
   const gebIds = new Set(q('SELECT id FROM people WHERE geb=? AND status=\'aktiv\'', gebHeute()).map(x => x.id));
   const offeneS = me.vorab ? [] : q('SELECT * FROM offene WHERE start>? ORDER BY start LIMIT 60', Date.now()).filter(o => me.rolle == 'coo' || o.ort == me.ort);
-  const out = { ersatzGesucht, ordioSchreiben: !!ENV.ORDIO_API_KEY, offene: offeneS, ordioUrl: ENV.ORDIO_APP_URL || 'https://app.ordio.com', gebHeute: [...gebIds].filter(i => i == me.id || RANG[me.rolle] >= 1 || M.leute.find(p => p.id == i)?.ort == me.ort), sperre: sperrIds, sperreCfg: me.rolle == 'coo' ? sperreCfg() : undefined, letzteSchicht, serie, willkommen: willkT, willkGelesen: !!q1('SELECT willk FROM people WHERE id=?', me.id)?.willk, willkRoh: me.rolle == 'coo' ? (getS('willkommen', null) || WILLK_STD) : undefined, pushAn: !!q1('SELECT 1 FROM push_subs WHERE pid=?', me.id), prefs: prefs(q1('SELECT id,prefs FROM people WHERE id=?', me.id)), ki: !!ENV.GEMINI_API_KEY, post, gesendet, schicht, meineSchichten, dienst, wiki, plaene, standorte, darf: me.rolle == 'coo' ? ['alle', ...ORTE] : me.rolle == 'sl' ? [me.ort] : [], T: M.T, me: P[me.id], orte: ORTE, kurse, P, werte, aend, phasen: M.phasen, vapid: vapid.publicKey, rolle: ROLLE };
+  const out = { vorschau: als ? { als, ort: me.ort } : null, echt: req.me.rolle, ersatzGesucht, ordioSchreiben: !!ENV.ORDIO_API_KEY, offene: offeneS, ordioUrl: ENV.ORDIO_APP_URL || 'https://app.ordio.com', gebHeute: [...gebIds].filter(i => i == me.id || RANG[me.rolle] >= 1 || M.leute.find(p => p.id == i)?.ort == me.ort), sperre: sperrIds, sperreCfg: me.rolle == 'coo' ? sperreCfg() : undefined, letzteSchicht, serie, willkommen: willkT, willkGelesen: !!q1('SELECT willk FROM people WHERE id=?', me.id)?.willk, willkRoh: me.rolle == 'coo' ? (getS('willkommen', null) || WILLK_STD) : undefined, pushAn: !!q1('SELECT 1 FROM push_subs WHERE pid=?', me.id), prefs: prefs(q1('SELECT id,prefs FROM people WHERE id=?', me.id)), ki: !!ENV.GEMINI_API_KEY, post, gesendet, schicht, meineSchichten, dienst, wiki, plaene, standorte, darf: me.rolle == 'coo' ? ['alle', ...ORTE] : me.rolle == 'sl' ? [me.ort] : [], T: M.T, me: P[me.id], orte: ORTE, kurse, P, werte, aend, phasen: M.phasen, vapid: vapid.publicKey, rolle: ROLLE };
   if (me.rolle == 'coo') {
     out.entwuerfe = q("SELECT id,titel,status,hinweis,version,fortschritt,kat FROM courses WHERE status!='live' AND status!='archiv' ORDER BY id DESC").map(c => ({ ...c, platz: warteplatz(c.id) }));
     out.mails = q('SELECT an,betreff,tag,ok FROM mail_log ORDER BY rowid DESC LIMIT 60');
@@ -366,7 +370,7 @@ app.get('/api/state', auth, (req, res) => {
     out.ausgetreten = q("SELECT id,name,ort FROM people WHERE status='ausgetreten'");
   }
   if (RANG[me.rolle] >= 1) out.fotos = leute.filter(p => p.photo && !p.photo_ok).map(p => p.id);
-  res.json(out);
+  if (als) out.me = { ...out.me, k: Object.fromEntries(Object.entries(out.me.k || {}).map(([i, k]) => [i, { ...k, due: Math.max(k.due || 0, M.T + 7), pdue: Math.max(k.pdue || 0, M.T + 14) }])), ds: true, rolle: me.rolle, ort: me.ort, vorab: !!me.vorab, phase: als == 'vorab' ? 1 : 0 }; res.json(out);
 });
 
 // Datenschutz, Fotos
