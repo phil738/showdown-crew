@@ -343,7 +343,7 @@ const ordioPos = (wa, ort) => String(wa || '').replace(/[^\p{L}\p{N} &/-]/gu, ''
 function ordioVerarbeiten(items, von, bis) {
   const status = (ENV.ORDIO_STATUS || '2').split(',').map(x => x.trim()), liste = [], unbekannt = new Set();
   for (const sh of items) {
-    const ortName = sh.branch_working_area?.branch?.name || '', ort = ORTE.find(o => slug(ortName).includes(slug(o))), st = Date.parse(sh.time_frame?.gte), en = Date.parse(sh.time_frame?.lte);
+    const ortName = sh.branch_working_area?.branch?.name || sh.branch?.name || '', ort = ORTE.find(o => slug(ortName).includes(slug(o))), st = Date.parse(sh.time_frame?.gte || sh.start_tz || sh.start), en = Date.parse(sh.time_frame?.lte || sh.end_tz || sh.end);
     if (!st || !en || st < von || st >= bis) continue;
     for (const c of sh.candidates || []) {
       if (!status.includes(String(c.status))) continue;
@@ -364,7 +364,7 @@ async function ordioSync() {
     const d0 = new Date(tagStart(t)), d1 = new Date(tagStart(t + 1) - 1000);
     const r = await fetch(`https://api.ordio.com/api/v3/companies/${ENV.ORDIO_COMPANY || 2299}/search-shifts`, { method: 'POST', headers: kopf, body: JSON.stringify({ start: d0.toISOString().replace('.000Z', '+00:00'), end: d1.toISOString().replace('.000Z', '+00:00') }) });
     if (!r.ok) { const e = { err: `Ordio antwortet mit ${r.status}${r.status == 401 || r.status == 403 ? ' (Schlüssel oder Header falsch)' : ''}.` }; setS('schicht_last', { zeit: new Date().toLocaleString('de-DE'), quelle: 'Ordio', ...e }); return e; }
-    const j = await r.json(); if (j?.data?.has_more) mehr++; alle.push(...(j?.data?.items || []));
+    const j = await r.json(); if (j?.data?.has_more || j?.has_more) mehr++; alle.push(...(j?.data?.items || j?.items || []));
   }
   const rr = ordioVerarbeiten(alle, von, bis); liste.push(...rr.liste); rr.unbekannt.forEach(x => unbekannt.add(x));
   const b = { zeit: new Date().toLocaleString('de-DE'), quelle: 'Ordio', gespeichert: liste.length, unbekannt: [...unbekannt].slice(0, 20), unvollstaendig: mehr ? `An ${mehr} Tagen hat Ordio nicht alle Schichten geliefert.` : null };
@@ -378,7 +378,7 @@ app.post('/api/ordio-push', express.text({ type: '*/*', limit: '20mb' }), (req, 
   const m = String(req.query.von || '').match(/^(\d{4})-(\d{2})-(\d{2})$/); if (!m) return res.status(400).json({ err: 'von fehlt' });
   const von = new Date(+m[1], +m[2] - 1, +m[3]).getTime(), bis = new Date(+m[1], +m[2] - 1, +m[3] + (Math.min(14, +req.query.tage || 3))).getTime();
   const r = ordioVerarbeiten(j?.data?.items || j?.items || [], von, bis);
-  if (j?.data?.has_more) r.unvollstaendig = 'Ordio hat nicht alle Schichten geliefert (has_more).';
+  if (j?.data?.has_more || j?.has_more) r.unvollstaendig = 'Ordio hat nicht alle Schichten geliefert (has_more).';
   const alt = getS('schicht_last', {}); setS('schicht_last', { zeit: new Date().toLocaleString('de-DE'), quelle: 'Ordio über Make', gespeichert: r.gespeichert, unbekannt: [...new Set([...(alt.quelle == 'Ordio über Make' && alt.zeit?.slice(0, 10) == new Date().toLocaleString('de-DE').slice(0, 10) ? alt.unbekannt || [] : []), ...r.unbekannt])].slice(0, 20), unvollstaendig: r.unvollstaendig || null });
   res.json(r);
 });
@@ -397,9 +397,9 @@ if (process.argv[2] == 'ordiodiagnose') (async () => {
   for (let t = 0; t < 8; t++) {
     const d0 = new Date(tagStart(t)), d1 = new Date(tagStart(t + 1) - 1000);
     const r = await fetch(`https://api.ordio.com/api/v3/companies/${ENV.ORDIO_COMPANY || 2299}/search-shifts`, { method: 'POST', headers: kopf, body: JSON.stringify({ start: d0.toISOString().replace('.000Z', '+00:00'), end: d1.toISOString().replace('.000Z', '+00:00') }) });
-    const j = await r.json().catch(() => ({})), it = j?.data?.items || [], st = {}, orte = {};
+    const j = await r.json().catch(() => ({})), it = j?.data?.items || j?.items || [], st = {}, orte = {};
     it.forEach(s => { orte[s.branch_working_area?.branch?.name] = (orte[s.branch_working_area?.branch?.name] || 0) + 1; (s.candidates || []).forEach(c => st[c.status] = (st[c.status] || 0) + 1); });
-    console.log(d0.toLocaleDateString('de-DE'), 'HTTP', r.status, '| Schichten:', it.length, '| has_more:', j?.data?.has_more, '| Standorte:', JSON.stringify(orte), '| Kandidaten-Status:', JSON.stringify(st), it[0] ? '| Felder: ' + Object.keys(it[0]).join(',') : '', !it.length ? '| Antwort: ' + JSON.stringify(j).slice(0, 200) : '');
+    console.log(d0.toLocaleDateString('de-DE'), 'HTTP', r.status, '| Schichten:', it.length, '| has_more:', j?.data?.has_more ?? j?.has_more, t == 0 && it[0] ? '| Kandidat-Felder: ' + Object.keys(it[0].candidates?.[0] || {}).join(',') + ' | Mitarbeiter-Felder: ' + Object.keys(it[0].candidates?.[0]?.employee || {}).join(',') + ' | Bereich: ' + JSON.stringify(it[0].branch_working_area || {}).slice(0, 160) : '', '| Standorte:', JSON.stringify(orte), '| Kandidaten-Status:', JSON.stringify(st), it[0] ? '| Felder: ' + Object.keys(it[0]).join(',') : '', !it.length ? '| Antwort: ' + JSON.stringify(j).slice(0, 200) : '');
   }
   process.exit(0);
 })();
