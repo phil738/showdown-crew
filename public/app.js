@@ -1,6 +1,6 @@
 {
 // Passen Seitenvorlage und App-Logik nicht zusammen (alter Zwischenspeicher), höchstens einmal je Version neu laden. Die App startet in jedem Fall.
-const CREW_V = '48';
+const CREW_V = '49';
 try { if (document.querySelector('meta[name=crew-v]')?.content !== CREW_V && localStorage.getItem('crew-rl') !== CREW_V) { localStorage.setItem('crew-rl', CREW_V); setTimeout(() => location.reload(), 50); } } catch {}
 const $ = id => document.getElementById(id), app = $('app');
 const e = x => String(x ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -420,27 +420,62 @@ function pokalHtml() { const l = S.pokal; if (!l || !l.length || !l.some(x => x.
   return `<h2>Standort-Pokal ${mon}</h2><div class="box pokal">${l.map((x, i) => `<div class="pk${x.ort == S.me.ort ? ' du' : ''}"><span>${i == 0 ? '🏆' : i + 1 + '.'}</span><b>${e(x.ort)}</b><span class="pbar"><i style="width:${Math.round(x.schnitt / max * 100)}%"></i></span><small>${x.schnitt} P.</small></div>`).join('')}<p class="s" style="margin:8px 0 0">Durchschnittliche Punkte pro Person in diesem Monat: Kurse, Praxis und Quizfragen der Woche.</p></div>`; }
 function wochenfrageHtml() { const w = S.wochenfrage; if (!w) return ''; if (w.beantwortet) return V.wqNeu ? `<div class="box ${w.richtig ? '' : 'o'}"><b>${w.richtig ? 'Richtig! +15 Punkte 🎉' : 'Leider nicht, aber +5 Punkte fürs Mitmachen.'}</b>${w.richtig ? '' : `<p style="margin:6px 0 0">Richtig ist: <b>${e(w.loesung)}</b></p><button class="back" data-a="kurs" data-x="${w.cid}">Kurs „${e(w.kurs)}“ noch mal ansehen</button>`}</div>` : '';
   return `<div class="box wq"><small class="wqk">QUIZFRAGE DER WOCHE</small><b style="display:block;font-size:18px;margin:4px 0 10px">${e(w.frage)}</b>${w.optionen.map(o => `<button class="btn alt wqo" data-a="wqAntwort" data-x="${o.k}">${e(o.t)}</button>`).join('')}<p class="s" style="margin:8px 0 0">Aus „${e(w.kurs)}“. Richtig: 15 Punkte, mitmachen: 5 Punkte.</p></div>`; }
+const WT = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'], WTP = ['sonntags', 'montags', 'dienstags', 'mittwochs', 'donnerstags', 'freitags', 'samstags'], MON = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+const zahl = n => Number(n || 0).toLocaleString('de-DE');
+const wAv = (foto, name, gr, extra = '') => foto ? `<img class="wav" style="width:${gr}px;height:${gr}px${extra}" src="${e(foto)}" alt="">` : `<span class="wav wavi" style="width:${gr}px;height:${gr}px;font-size:${Math.round(gr / 2.6)}px${extra}">${e(ini(name || '?'))}</span>`;
 async function wrappedAuf() {
   let d; try { d = await api('/api/wrapped'); } catch (y) { toast(y.message); return; }
-  const fol = [`<small>DEIN JAHR BEI SHOWDOWN</small><h1>${d.jahr}</h1><p>Hey ${e(d.name)}, schau mal, was du dieses Jahr alles geschafft hast.</p>`];
-  if (d.schichten) fol.push(`<small>AUF DER FLÄCHE</small><h1>${d.schichten}</h1><p>Schichten${d.stunden ? `, das sind <b>${d.stunden} Stunden</b> Gameshow` : ''}.</p>${d.position ? `<p>Am häufigsten warst du: <b>${e(d.position)}</b></p>` : ''}`);
-  if (d.kollege) fol.push(`<small>DEIN DREAM-TEAM</small><h1>${e(d.kollege.name)}</h1><p>Mit niemandem hast du öfter zusammen gearbeitet: <b>${d.kollege.n} Schichten</b>.</p>`);
-  if (d.kurse) fol.push(`<small>WISSEN</small><h1>${d.kurse}</h1><p>Kurse erledigt, davon <b>${d.puenktlich} pünktlich</b>${d.perfekt ? ` und <b>${d.perfekt}</b> beim ersten Versuch mit 5 von 5` : ''}.</p>${d.praxis ? `<p>${d.praxis} Praxisabnahmen bestanden.</p>` : ''}`);
-  if (d.wfGesamt) fol.push(`<small>QUIZFRAGEN DER WOCHE</small><h1>${d.wfRichtig}/${d.wfGesamt}</h1><p>richtig beantwortet.</p>`);
-  fol.push(`<small>DEIN LEVEL</small><h1>${e(d.level.name)}</h1><p>Level ${d.level.nr} mit <b>${d.level.xp} Punkten</b>.${d.platz ? ` ${e(d.ort)} liegt im Jahres-Pokal auf Platz ${d.platz} von ${d.orte}.` : ''}</p>`);
-  fol.push(`<small>DANKE</small><h1>Danke, ${e(d.name)}!</h1><p>Ohne dich wäre Showdown nur ein Raum mit Buzzern. Auf ein großartiges ${d.jahr + 1}!</p><button class="btn" data-w="teilen" style="margin-top:14px">Rückblick teilen</button>`);
-  let i = 0; const o = document.createElement('div'); o.className = 'wrp'; document.body.appendChild(o);
-  const zeig = () => { o.innerHTML = `<div class="wbars">${fol.map((_, k) => `<i class="${k < i ? 'v' : k == i ? 'a' : ''}"></i>`).join('')}</div><button class="wx" data-w="zu" aria-label="Schließen">✕</button><div class="wfol f${i % 4}">${fol[i]}</div><button class="wz" data-w="zur" aria-label="Zurück"></button><button class="wv" data-w="vor" aria-label="Weiter"></button>`; };
-  o.addEventListener('click', async ev => { const w = ev.target.closest('[data-w]')?.dataset.w; if (w == 'zu') o.remove(); else if (w == 'vor') { if (i < fol.length - 1) { i++; zeig(); } } else if (w == 'zur') { if (i > 0) { i--; zeig(); } } else if (w == 'teilen') await wrappedTeilen(d); });
+  const cnt = (n, nach = '') => `<span class="wcount" data-n="${n}" data-nach="${e(nach)}">0${nach}</span>`, S0 = [];
+  // 1 Intro
+  S0.push({ bg: 0, h: `<div class="wintro">${wAv(d.foto, d.name, 150, ';border:4px solid #fff')}<small class="wk">SHOWDOWN WRAPPED</small><h1 class="wbig">${d.jahr}</h1><p>Hey ${e(d.name)}! Lehn dich zurück, hier kommt dein Jahr bei Showdown.</p><p class="whint">Tippe rechts für weiter, links für zurück, halten zum Pausieren.</p></div>` });
+  // 2 Einsätze
+  if (d.n) S0.push({ bg: 1, h: `<small class="wk">AUF DER BÜHNE</small><h1 class="wbig">${cnt(d.n)}</h1><p class="wl">Showdown-Einsätze</p>${d.stunden ? `<div class="wpill">⏱️ <b>${cnt(d.stunden)}</b> Stunden Showtime</div>${d.stunden >= 48 ? `<p>Das sind <b>${zahl(Math.round(d.stunden / 24))} Tage</b> am Stück voller Buzzer, Jubel und Moderation.</p>` : ''}` : ''}${d.erster ? `<p class="ws">Los ging's am ${new Date(d.erster).toLocaleDateString('de-DE', { day: 'numeric', month: 'long' })}.</p>` : ''}` });
+  // 3 Standort
+  if (d.ortShows && d.ortN) S0.push({ bg: 2, h: `<small class="wk">${e(d.ort.toUpperCase())}</small><p class="wl">In ${e(d.ort)} gab es ${d.jahr}</p><h1 class="wbig">${cnt(d.ortShows)}</h1><p class="wl">Showdowns.</p><div class="wring" style="--p:${Math.min(100, d.anteil)}"><span>${String(d.anteil).replace('.', ',')} %</span></div><p>Bei <b>${zahl(d.ortN)}</b> davon warst du dabei.${d.platz ? ` Damit bist du auf <b>Platz ${d.platz}</b> in ${e(d.ort)}. 🏆` : ''}</p>${d.perzentil >= 50 ? `<p class="ws">Mehr Einsätze als <b>${d.perzentil} %</b> der ganzen Crew.</p>` : ''}` });
+  // 4 Rhythmus
+  if (d.n >= 3) { const mx = Math.max(...d.mon), tm = d.mon.indexOf(mx);
+    S0.push({ bg: 3, h: `<small class="wk">DEIN RHYTHMUS</small>${d.lieblingsTag >= 0 ? `<h1 class="wmid">${WT[d.lieblingsTag]}</h1><p class="wl">ist dein Showdown-Tag. ${d.wt[d.lieblingsTag]} Einsätze waren ${WTP[d.lieblingsTag]}.</p>` : ''}<div class="wbarsm">${d.mon.map((n, i) => `<div class="${i == tm ? 'top' : ''}"><i style="--h:${mx ? Math.max(4, n / mx * 100) : 4}%;animation-delay:${i * 60}ms"></i><span>${MON[i][0]}</span></div>`).join('')}</div><p>Dein stärkster Monat: <b>${MON[tm]}</b> mit ${mx} Einsätzen.</p>` }); }
+  // 5 Lieblingsteam
+  if (d.team.length) { const [t1, ...tr] = d.team;
+    S0.push({ bg: 0, h: `<small class="wk">DEIN DREAM-TEAM</small><div class="wteam">${d.team.map((t, i) => `<div class="wtm t${i}">${wAv(t.foto, t.voll, i ? 92 : 130)}<b>${e(t.name)}</b><span>${t.n} gemeinsame Schichten</span></div>`).join('')}</div><p>Mit niemandem standest du öfter zusammen auf der Fläche als mit <b>${e(t1.name)}</b>${tr.length ? `, dicht gefolgt von ${tr.map(t => e(t.name)).join(' und ')}` : ''}. Sag doch mal Danke! 🧡</p>` }); }
+  // 6 Zwillinge
+  if (d.zwillinge.length) S0.push({ bg: 1, h: `<small class="wk">DEINE SHOWDOWN-ZWILLINGE</small><p class="wl">Irgendwo da draußen spielt jemand fast genau wie du.</p><div class="wtw">${d.zwillinge.map(z => `<div class="wtwi">${wAv(z.foto, z.voll, 72)}<div><b>${e(z.name)}</b><span>${e(z.ort)} · ${zahl(z.n)} Einsätze</span><span>${z.gleich.includes('tag') && z.tag >= 0 ? `auch meistens ${WTP[z.tag]}` : 'ähnlich viele Einsätze'}${z.gleich.includes('monat') ? ', gleicher Top-Monat' : ''}</span></div></div>`).join('')}</div><p class="ws">Beim nächsten Standort-Treffen: Hallo sagen! 👋</p>` });
+  // 7 Wissen
+  if (d.kurse || d.wfGesamt) S0.push({ bg: 2, h: `<small class="wk">WISSEN</small><div class="wgrid">${d.kurse ? `<div><b>${cnt(d.kurse)}</b><span>Kurse erledigt</span></div><div><b>${cnt(d.puenktlich)}</b><span>davon pünktlich</span></div>` : ''}${d.perfekt ? `<div><b>${cnt(d.perfekt)}</b><span>5 von 5 im ersten Versuch</span></div>` : ''}${d.praxis ? `<div><b>${cnt(d.praxis)}</b><span>Praxisabnahmen</span></div>` : ''}${d.wfGesamt ? `<div><b>${d.wfRichtig}/${d.wfGesamt}</b><span>Quizfragen der Woche richtig</span></div>` : ''}</div>` });
+  // 8 Level und Abzeichen
+  { const auf = d.levelVorher && d.levelVorher.nr < d.level.nr;
+    S0.push({ bg: 3, h: `<small class="wk">DEIN LEVEL</small>${auf ? `<p class="wl">${e(d.levelVorher.name)} ➜</p>` : ''}<h1 class="wmid">${e(d.level.name)}</h1><p>Level ${d.level.nr} · <b>${cnt(d.xp)}</b> Punkte in ${d.jahr}${auf ? ` · ${d.level.nr - d.levelVorher.nr} Level aufgestiegen!` : ''}</p>${d.meilensteine.length ? `<div class="wbadges">${d.meilensteine.map((m, i) => `<span style="animation-delay:${300 + i * 150}ms">🏅<b>${m}</b><small>Einsätze</small></span>`).join('')}</div><p class="ws">Neue Abzeichen in ${d.jahr}. Insgesamt schon ${zahl(d.gesamt)} Einsätze!</p>` : ''}${d.pokalPlatz ? `<p class="ws">${e(d.ort)} liegt im Jahres-Pokal auf Platz ${d.pokalPlatz} von ${d.pokalOrte}.</p>` : ''}`, konf: auf || d.meilensteine.length });
+  }
+  // 9 Abschluss
+  S0.push({ bg: 0, h: `<div class="wcard">${wAv(d.foto, d.name, 84, ';border:3px solid #ed6c06')}<b class="wcn">${e(d.name)} · ${e(d.ort)}</b><small class="wk" style="color:#ed6c06">WRAPPED ${d.jahr}</small><div class="wcz">${d.n ? `<div><b>${zahl(d.n)}</b><span>Einsätze</span></div><div><b>${zahl(d.stunden)}</b><span>Stunden</span></div>` : ''}<div><b>${d.kurse}</b><span>Kurse</span></div><div><b>${e(d.level.name)}</b><span>Level</span></div></div>${d.team[0] ? `<p class="ws">Dream-Team: ${d.team.map(t => e(t.name)).join(', ')}</p>` : ''}</div><h2 class="wdank">Danke, ${e(d.name)}! Ohne dich wäre Showdown nur ein Raum mit Buzzern. Auf ${d.jahr + 1}! 🎉</h2><button class="btn" data-w="teilen">Rückblick teilen</button>`, konf: 1, ende: 1 });
+  let i = 0, t0 = 0, rest = 0, pause = false, timer = null, druck = 0; const DAUER = 6500;
+  const o = document.createElement('div'); o.className = 'wrp'; document.body.appendChild(o); document.body.style.overflow = 'hidden';
+  const zu = () => { clearTimeout(timer); o.remove(); document.body.style.overflow = ''; };
+  const zaehl = () => o.querySelectorAll('.wcount').forEach(el => { const z = +el.dataset.n, nach = el.dataset.nach || '', t1 = performance.now(), dur = Math.min(1600, 500 + z * 8); const f = t => { const p = Math.min(1, (t - t1) / dur), v = Math.round(z * (1 - Math.pow(1 - p, 3))); el.textContent = zahl(v) + nach; if (p < 1) requestAnimationFrame(f); }; requestAnimationFrame(f); });
+  const konfetti = () => { const k = document.createElement('div'); k.className = 'wkonf'; k.innerHTML = Array.from({ length: 36 }, (_, n) => `<i style="left:${Math.random() * 100}%;animation-delay:${Math.random() * .8}s;animation-duration:${2 + Math.random() * 1.6}s;background:${['#ed6c06', '#fff', '#ffb36b', '#7a2c00'][n % 4]};transform:rotate(${Math.random() * 360}deg)"></i>`).join(''); o.querySelector('.wfol')?.appendChild(k); };
+  const weiter = () => { if (i < S0.length - 1) { i++; zeig(); } else { clearTimeout(timer); } };
+  const plan = ms => { clearTimeout(timer); t0 = Date.now(); rest = ms; if (!S0[i].ende) timer = setTimeout(weiter, ms); };
+  const zeig = () => { const s = S0[i];
+    o.innerHTML = `<div class="wbars">${S0.map((_, k) => `<i class="${k < i ? 'v' : ''}">${k == i ? `<em style="animation-duration:${DAUER}ms"></em>` : ''}</i>`).join('')}</div><button class="wx" data-w="zu" aria-label="Schließen">✕</button><div class="wfol f${s.bg}"><div class="wblob"></div><div class="win">${s.h}</div></div>`;
+    o.classList.remove('pau'); zaehl(); if (s.konf) konfetti(); plan(DAUER); };
+  o.addEventListener('pointerdown', ev => { if (ev.target.closest('[data-w]')) return; druck = Date.now(); pause = true; clearTimeout(timer); rest -= Date.now() - t0; o.classList.add('pau'); });
+  o.addEventListener('pointerup', ev => { if (ev.target.closest('[data-w]') || !pause) return; pause = false; o.classList.remove('pau');
+    if (Date.now() - druck < 250) { if (ev.clientX < innerWidth * 0.33) { if (i > 0) { i--; zeig(); } else zeig(); } else weiter(); } else plan(Math.max(300, rest)); });
+  o.addEventListener('click', async ev => { const w = ev.target.closest('[data-w]')?.dataset.w; if (w == 'zu') zu(); else if (w == 'teilen') await wrappedTeilen(d); });
+  document.addEventListener('keydown', function k(ev) { if (!o.isConnected) return document.removeEventListener('keydown', k); if (ev.key == 'Escape') zu(); if (ev.key == 'ArrowRight') weiter(); if (ev.key == 'ArrowLeft' && i > 0) { i--; zeig(); } });
   zeig();
 }
 async function wrappedTeilen(d) {
-  const c = document.createElement('canvas'); c.width = 1080; c.height = 1920; const g = c.getContext('2d'), gr = g.createLinearGradient(0, 0, 1080, 1920); gr.addColorStop(0, '#ed6c06'); gr.addColorStop(1, '#2a0f00'); g.fillStyle = gr; g.fillRect(0, 0, 1080, 1920);
-  const logo = await new Promise(r => { const im = new Image(); im.onload = () => r(im); im.onerror = () => r(null); im.src = '/logo-hell.png'; }); if (logo) g.drawImage(logo, 90, 120, 360, 204);
-  g.fillStyle = '#fff'; g.font = '900 120px Figtree, sans-serif'; g.fillText('Wrapped ' + d.jahr, 90, 520); g.font = '600 54px Figtree, sans-serif'; g.fillText(d.name + ' · ' + d.ort, 90, 610);
-  const z = [[d.schichten, 'Schichten'], [d.stunden, 'Stunden'], [d.kurse, 'Kurse erledigt'], [d.wfRichtig, 'Quizfragen richtig']].filter(x => x[0]); let y = 800;
-  for (const [n, t] of z) { g.font = '900 140px Figtree, sans-serif'; g.fillText(String(n), 90, y); g.font = '600 50px Figtree, sans-serif'; g.fillText(t, 90, y + 70); y += 250; }
-  g.font = '900 72px Figtree, sans-serif'; g.fillText('Level: ' + d.level.name, 90, Math.max(y + 40, 1750));
+  const c = document.createElement('canvas'); c.width = 1080; c.height = 1920; const g = c.getContext('2d'), gr = g.createLinearGradient(0, 0, 1080, 1920); gr.addColorStop(0, '#ed6c06'); gr.addColorStop(.55, '#5a2000'); gr.addColorStop(1, '#000'); g.fillStyle = gr; g.fillRect(0, 0, 1080, 1920);
+  const bild = src => new Promise(r => { if (!src) return r(null); const im = new Image(); im.onload = () => r(im); im.onerror = () => r(null); im.src = src; });
+  const rund = (im, x, y, r, name) => { g.save(); g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.closePath(); if (im) { g.clip(); const s = Math.min(im.width, im.height); g.drawImage(im, (im.width - s) / 2, (im.height - s) / 2, s, s, x - r, y - r, r * 2, r * 2); } else { g.fillStyle = '#2c2c2e'; g.fill(); g.fillStyle = '#fff'; g.font = `800 ${Math.round(r * .8)}px Figtree, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ini(name || '?'), x, y + 4); } g.restore(); g.save(); g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.lineWidth = 10; g.strokeStyle = '#fff'; g.stroke(); g.restore(); };
+  const logo = await bild('/logo-hell.png'); if (logo) g.drawImage(logo, 90, 110, 300, 170);
+  rund(await bild(d.foto), 860, 230, 130, d.name);
+  g.fillStyle = '#fff'; g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.font = '900 130px Figtree, sans-serif'; g.fillText('Wrapped ' + d.jahr, 90, 540); g.font = '600 54px Figtree, sans-serif'; g.fillText(d.name + ' · ' + d.ort, 90, 625);
+  const z = [[d.n, 'Showdown-Einsätze'], [d.stunden, 'Stunden Showtime'], [d.kurse, 'Kurse erledigt'], [d.lieblingsTag >= 0 && d.n >= 3 ? WT[d.lieblingsTag] : 0, 'mein Showdown-Tag']].filter(x => x[0]); let y = 830;
+  for (const [n, t] of z) { g.font = '900 130px Figtree, sans-serif'; g.fillText(typeof n == 'number' ? zahl(n) : n, 90, y); g.font = '600 46px Figtree, sans-serif'; g.fillText(t, 90, y + 64); y += 225; }
+  if (d.team.length) { g.font = '800 46px Figtree, sans-serif'; g.fillText('Mein Dream-Team', 90, y + 20); let x = 160; for (const t of d.team) { rund(await bild(t.foto), x, y + 140, 70, t.voll); g.font = '600 36px Figtree, sans-serif'; g.textAlign = 'center'; g.fillText(t.name, x, y + 260); g.textAlign = 'left'; x += 200; } y += 300; }
+  g.font = '900 70px Figtree, sans-serif'; g.fillText('Level: ' + d.level.name, 90, Math.max(y + 60, 1780));
   const blob = await new Promise(r => c.toBlob(r, 'image/png')), f = new File([blob], `Showdown-Wrapped-${d.jahr}.png`, { type: 'image/png' });
   if (navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f], title: 'Mein Showdown Wrapped' }); return; } catch {} }
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = f.name; a.click();

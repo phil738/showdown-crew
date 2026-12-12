@@ -101,6 +101,7 @@ const log = (...a) => console.log(new Date().toISOString(), ...a);
 
 // ---------- Profilfotos: 1. selbst hochgeladen, 2. aus dem Feedback-Tool ----------
 db.exec('CREATE TABLE IF NOT EXISTS einsatz_hist(pid TEXT PRIMARY KEY,n INTEGER,min INTEGER,erster INTEGER,letzter INTEGER,jahre TEXT,orte TEXT)');
+try { db.exec('ALTER TABLE einsatz_hist ADD COLUMN wrap TEXT'); } catch {}
 const EINSATZ_AUS = new RegExp(process.env.EINSATZ_AUSSCHLUSS || 'büro|buero|office|verwaltung|lager', 'i');
 // Showdown-Einsätze: Historie aus dem Ordio-Sheet (bis „bis“) plus vergangene Schichten aus dem laufenden Abgleich danach
 function einsaetze(pid) {
@@ -424,7 +425,7 @@ app.post('/api/foto/:id/:ok', auth, leit, (req, res) => {
   else { try { fs.unlinkSync(path.join(DATA, 'photos', p.id + '.jpg')); } catch {} run('UPDATE people SET photo=NULL,photo_ok=NULL WHERE id=?', p.id); notify(p, null, 'Dein Profilfoto wurde nicht freigegeben', 'Bitte lade ein anderes Foto hoch.', { mail: false }); }
   res.json({ ok: 1 });
 });
-app.get('/api/foto/:id', auth, (req, res) => { const p = q1('SELECT * FROM people WHERE id=?', req.params.id); if (!p || !(p.photo || p.fb_photo) || !(sieht(req.me, p) || RANG[req.me.rolle] >= 1 || (p.ort == req.me.ort && !req.me.vorab))) return res.status(404).end(); res.set('Cache-Control', 'private, max-age=86400').sendFile(path.join(DATA, 'photos', (p.photo ? '' : 'fb_') + p.id + '.jpg')); });
+app.get('/api/foto/:id', auth, (req, res) => { const p = q1('SELECT * FROM people WHERE id=?', req.params.id); if (!p || !(p.photo || p.fb_photo) || !(sieht(req.me, p) || RANG[req.me.rolle] >= 1 || (p.ort == req.me.ort && !req.me.vorab) || wrapFotos.get(req.me.id)?.has(p.id))) return res.status(404).end(); res.set('Cache-Control', 'private, max-age=86400').sendFile(path.join(DATA, 'photos', (p.photo ? '' : 'fb_') + p.id + '.jpg')); });
 
 // Schnittstelle für das Feedback-Tool
 const pubKey = (req, res, next) => { if (!ENV.FEEDBACK_KEY || req.query.key !== ENV.FEEDBACK_KEY) return res.status(403).json({ err: 'Falscher Schlüssel' }); res.set('Access-Control-Allow-Origin', ENV.FEEDBACK_ORIGIN || 'https://feedback.yourshowdown.com'); next(); };
@@ -885,8 +886,9 @@ app.post('/api/einsaetze-sync', express.json({ limit: '5mb' }), (req, res) => {
   let ok = 0; const unbekannt = [];
   db.exec('BEGIN'); try { run('DELETE FROM einsatz_hist');
     for (const l of b.leute) { const nr = String(l.nr || '').trim(); if (!nr) continue; const p = q1('SELECT id FROM people WHERE id=?', nr); if (!p) { unbekannt.push(nr); continue; }
-      run('INSERT OR REPLACE INTO einsatz_hist(pid,n,min,erster,letzter,jahre,orte) VALUES(?,?,?,?,?,?,?)', p.id, +l.n || 0, +l.min || 0, +l.erster || null, +l.letzter || null, JSON.stringify(l.jahre || {}), JSON.stringify(l.orte || {})); ok++; }
+      run('INSERT OR REPLACE INTO einsatz_hist(pid,n,min,erster,letzter,jahre,orte,wrap) VALUES(?,?,?,?,?,?,?,?)', p.id, +l.n || 0, +l.min || 0, +l.erster || null, +l.letzter || null, JSON.stringify(l.jahre || {}), JSON.stringify(l.orte || {}), JSON.stringify(l.wrap || {})); ok++; }
     db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); return res.status(500).json({ err: e.message }); }
+  if (b.shows && typeof b.shows == 'object') setS('einsatz_shows', b.shows); wrapCache.clear();
   setS('einsatz_bis', bis); setS('einsatz_last', { zeit: new Date().toLocaleString('de-DE'), personen: ok, unbekannt: unbekannt.length });
   res.json({ ok: true, personen: ok, unbekannt: unbekannt.length, bis: new Date(bis).toLocaleDateString('de-DE') });
 });
@@ -1188,17 +1190,59 @@ app.post('/api/wochenfrage', auth, (req, res) => {
 app.put('/api/wochenquiz', auth, coo, (req, res) => { setS('wochenquiz', { an: !!req.body?.an, tag: Math.max(0, Math.min(6, +req.body?.tag || 0)), h: Math.max(7, Math.min(20, +req.body?.h || 10)) }); res.json({ ok: 1 }); });
 // Showdown Wrapped: persönlicher Jahresrückblick (1. Dezember bis 31. Januar sichtbar)
 const wrappedJahr = () => { const d = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Berlin' })); return d.getMonth() == 11 ? d.getFullYear() : d.getMonth() == 0 ? d.getFullYear() - 1 : (ENV.WRAPPED_TEST ? d.getFullYear() : null); };
+const wrapCache = new Map(), wrapFotos = new Map();
+const berlinTeile = ms => { const d = new Date(new Date(ms).toLocaleString('en-US', { timeZone: 'Europe/Berlin' })); return { m: d.getMonth(), wt: d.getDay(), j: d.getFullYear() }; };
+// Ein Jahr einer Person: Historie aus dem Ordio-Sheet plus Schichten aus dem laufenden Abgleich danach
+function jahrDaten(pid, jahr, mitTeam) {
+  const h = q1('SELECT wrap FROM einsatz_hist WHERE pid=?', pid), w = (h && JSON.parse(h.wrap || '{}')[jahr]) || {};
+  const r = { n: w.n || 0, min: w.min || 0, mon: (w.mon || []).slice(), wt: (w.wt || []).slice(), erster: w.erster || null, o: { ...(w.o || {}) }, b: {} };
+  for (let i = 0; i < 12; i++) r.mon[i] = r.mon[i] || 0; for (let i = 0; i < 7; i++) r.wt[i] = r.wt[i] || 0;
+  if (mitTeam) for (const [nr, n] of w.b || []) r.b[nr] = (r.b[nr] || 0) + n;
+  const bis = getS('einsatz_bis', null) || 0, ms0 = Math.max(bis + 1, Date.UTC(jahr, 0, 1) - 3600e3), ms1 = Math.min(Date.now(), Date.UTC(jahr + 1, 0, 1) - 3600e3);
+  if (ms0 < ms1) for (const x of q('SELECT start,ende,ort,position FROM schichten WHERE pid=? AND start>=? AND start<? AND ende<? ORDER BY start', pid, ms0, ms1, Date.now())) {
+    if (EINSATZ_AUS.test(x.position || '')) continue; const t = berlinTeile(x.start);
+    r.n++; r.min += Math.max(0, Math.round((x.ende - x.start) / 60000)); r.mon[t.m]++; r.wt[t.wt]++; if (!r.erster || x.start < r.erster) r.erster = x.start; if (x.ort) r.o[x.ort] = (r.o[x.ort] || 0) + 1;
+    if (mitTeam) for (const k of q('SELECT pid FROM schichten WHERE ort=? AND pid IS NOT NULL AND pid!=? AND start<? AND ende>?', x.ort, pid, x.ende, x.start)) r.b[k.pid] = (r.b[k.pid] || 0) + 1;
+  }
+  return r;
+}
+function wrapCrew(jahr) {
+  const k = jahr + '|' + Math.floor(Date.now() / 6e5); if (wrapCache.has(k)) return wrapCache.get(k); wrapCache.clear();
+  const leute = q("SELECT id,name,ort,photo,fb_photo FROM people WHERE status='aktiv' AND rolle!='coo' AND vorab IS NULL").map(p => ({ ...p, d: jahrDaten(p.id, jahr, false) }));
+  const shows = { ...((getS('einsatz_shows', {}) || {})[jahr] || {}) }, bis = getS('einsatz_bis', null) || 0, ms0 = Math.max(bis + 1, Date.UTC(jahr, 0, 1) - 3600e3), ms1 = Math.min(Date.now(), Date.UTC(jahr + 1, 0, 1) - 3600e3);
+  if (ms0 < ms1) for (const x of q('SELECT ort,start,position FROM schichten WHERE pid IS NOT NULL AND start>=? AND start<? AND ende<? GROUP BY ort,start', ms0, ms1, Date.now())) if (!EINSATZ_AUS.test(x.position || '') && x.ort) shows[x.ort] = (shows[x.ort] || 0) + 1;
+  const r = { leute, shows }; wrapCache.set(k, r); return r;
+}
+const lieblingsTag = d => { const m = Math.max(...d.wt); return m > 0 ? d.wt.indexOf(m) : -1; };
 app.get('/api/wrapped', auth, (req, res) => {
   const jahr = wrappedJahr(); if (!jahr) return res.status(404).json({ err: 'Showdown Wrapped gibt es ab Dezember.' });
   const M = model(), me = M.leute.find(p => p.id == req.me.id) || req.me, a = tagNr(Date.UTC(jahr, 0, 1, 12)), b = tagNr(Date.UTC(jahr, 11, 31, 12)), ms0 = Date.UTC(jahr, 0, 1) - 3600e3, ms1 = Date.UTC(jahr + 1, 0, 1) - 3600e3;
-  const sch = q('SELECT * FROM schichten WHERE pid=? AND start>=? AND start<? AND start<?', me.id, ms0, ms1, Date.now());
-  const pos = {}; sch.forEach(x => { if (x.position) pos[x.position] = (pos[x.position] || 0) + 1; });
-  const kol = {}; for (const x of sch) for (const k of q('SELECT pid FROM schichten WHERE ort=? AND pid IS NOT NULL AND pid!=? AND start<? AND ende>?', x.ort, me.id, x.ende, x.start)) kol[k.pid] = (kol[k.pid] || 0) + 1;
-  const topK = Object.entries(kol).sort((x, y) => y[1] - x[1])[0], kp = topK && q1('SELECT name FROM people WHERE id=?', topK[0]);
+  const d = jahrDaten(me.id, jahr, true), crew = wrapCrew(jahr), fotos = new Set();
+  const person = (id, n) => { const p = q1('SELECT id,name,ort,photo,fb_photo FROM people WHERE id=? AND status=\'aktiv\'', id); if (!p) return null; fotos.add(p.id); return { name: p.name.split(' ')[0], voll: p.name, ort: p.ort, foto: fotoUrl(p), n }; };
+  // Lieblingsteam
+  const team = Object.entries(d.b).sort((x, y) => y[1] - x[1]).map(([id, n]) => person(id, n)).filter(Boolean).slice(0, 3);
+  // Standort: Anteil, Platz (nur Top 10), Vergleich mit der Crew
+  const ortN = d.o[me.ort] || 0, ortShows = crew.shows[me.ort] || 0;
+  const amOrt = crew.leute.filter(p => p.ort == me.ort).map(p => p.id == me.id ? ortN : (p.d.o[me.ort] || 0)).sort((x, y) => y - x);
+  const platz = ortN ? amOrt.indexOf(ortN) + 1 : 0, mitDabei = crew.leute.filter(p => p.d.n > 0 && p.id != me.id);
+  const perzentil = d.n && mitDabei.length >= 5 ? Math.round(mitDabei.filter(p => p.d.n < d.n).length / mitDabei.length * 100) : null;
+  // Zwillinge an den anderen Standorten: ähnlich viele Einsätze, gleicher Lieblingstag
+  const lt = lieblingsTag(d), ltM = d.mon.indexOf(Math.max(...d.mon));
+  const zwillinge = d.n < 3 ? [] : ORTE.filter(o => o != me.ort).map(o => crew.leute.filter(p => p.ort == o && p.d.n >= 3).map(p => {
+    const plt = lieblingsTag(p.d), pm = p.d.mon.indexOf(Math.max(...p.d.mon)); return { p, plt, gleich: [plt == lt && 'tag', pm == ltM && 'monat'].filter(Boolean), score: Math.abs(p.d.n - d.n) / Math.max(d.n, p.d.n) + (plt == lt ? 0 : 0.35) + (pm == ltM ? 0 : 0.1) };
+  }).sort((x, y) => x.score - y.score)[0]).filter(Boolean).filter(z => z.score < 0.8).map(z => ({ ...person(z.p.id, z.p.d.n), tag: z.plt, gleich: z.gleich })).filter(z => z.name);
+  wrapFotos.set(me.id, fotos);
+  // Meilensteine, die in diesem Jahr gefallen sind
+  const gesamt = einsaetze(me.id).n, vorher = gesamt - d.n, MS = [10, 25, 50, 100, 150, 200, 300, 500, 750, 1000, 1500, 2000];
+  // Lernen
   let kurse = 0, puenktlich = 0, perfekt = 0, praxis = 0;
   for (const c of M.kurse) { const g = M.G(me, c); if (g.quiz >= a && g.quiz <= b) { kurse++; if (g.quiz <= M.due(me, c)) puenktlich++; if (g.vers == 1) perfekt++; } if (g.px >= a && g.px <= b) praxis++; }
-  const wf = q('SELECT richtig FROM wochenfrage WHERE pid=? AND antwort IS NOT NULL AND ts>=? AND ts<?', me.id, ms0, ms1), xp = punkte(M, me, a, b), pk = pokal(M, a, b);
-  res.json({ jahr, name: me.name.split(' ')[0], ort: me.ort, schichten: sch.length, stunden: Math.round(sch.reduce((s, x) => s + (x.ende - x.start), 0) / 3600e3), position: Object.entries(pos).sort((x, y) => y[1] - x[1])[0]?.[0] || null, kollege: kp ? { name: kp.name.split(' ')[0], n: topK[1] } : null, kurse, puenktlich, perfekt, praxis, wfRichtig: wf.filter(x => x.richtig).length, wfGesamt: wf.length, xp, level: levelVon(punkte(M, me)), platz: pk.findIndex(x => x.ort == me.ort) + 1, orte: pk.length });
+  const wf = q('SELECT richtig FROM wochenfrage WHERE pid=? AND antwort IS NOT NULL AND ts>=? AND ts<?', me.id, ms0, ms1), pk = pokal(M, a, b);
+  const pz = q1('SELECT photo,fb_photo FROM people WHERE id=?', me.id) || {};
+  res.json({ jahr, name: me.name.split(' ')[0], ort: me.ort, foto: fotoUrl({ id: me.id, ...pz }), n: d.n, stunden: Math.round(d.min / 60), mon: d.mon, wt: d.wt, lieblingsTag: lt, erster: d.erster, orte: d.o,
+    ortShows, ortN, anteil: ortShows && ortN ? Math.round(ortN / ortShows * 1000) / 10 : null, platz: platz && platz <= 10 ? platz : null, perzentil, team, zwillinge,
+    gesamt, meilensteine: MS.filter(m => m > vorher && m <= gesamt),
+    kurse, puenktlich, perfekt, praxis, wfRichtig: wf.filter(x => x.richtig).length, wfGesamt: wf.length, xp: punkte(M, me, a, b), level: levelVon(punkte(M, me)), levelVorher: levelVon(punkte(M, me, 0, a - 1)), pokalPlatz: pk.findIndex(x => x.ort == me.ort) + 1, pokalOrte: pk.length });
 });
 // ---------- Checklisten für erste und letzte Schicht ----------
 const CL_N = { erste: 'Checkliste erste Schicht', letzte: 'Checkliste letzte Schicht' };
