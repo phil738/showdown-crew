@@ -1,6 +1,6 @@
 {
 // Passen Seitenvorlage und App-Logik nicht zusammen (alter Zwischenspeicher), höchstens einmal je Version neu laden. Die App startet in jedem Fall.
-const CREW_V = '19';
+const CREW_V = '20';
 try { if (document.querySelector('meta[name=crew-v]')?.content !== CREW_V && localStorage.getItem('crew-rl') !== CREW_V) { localStorage.setItem('crew-rl', CREW_V); setTimeout(() => location.reload(), 50); } } catch {}
 const $ = id => document.getElementById(id), app = $('app');
 const e = x => String(x ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -230,7 +230,7 @@ const SC = {
     const d = ED; if (!d) return '<p>Lädt …</p>';
     const ta = (k, n, r = 3) => `<label for="n_${k}">${n}</label><textarea id="n_${k}" data-t="${k}" rows="${r}">${e(d.t[k])}</textarea>`, busy = ['hochgeladen', 'verarbeitung'].includes(d.status);
     return `<div class="nar"><button class="back" data-a="go" data-x="kurse">‹ Kurse</button><h1>${d.ersetzt ? 'Neue Version' : d.titel ? e(d.titel) : 'Neuer Kurs'}</h1>${d.hinweis ? `<div class="box ${d.status == 'fehler' ? 'o' : ''}">${busy ? '<b>Läuft gerade.</b> ' : ''}${e(d.hinweis)}${busy ? '<p class="s">Du kannst die Seite schließen. Du bekommst eine Push-Nachricht, sobald alles fertig ist.</p>' : ''}</div>` : ''}
-    <h2>1. Video</h2>${d.video && !busy ? `<video controls playsinline preload="metadata" src="${e(d.video)}" style="width:100%;max-height:50vh;background:#000;border-radius:12px">${d.vtt ? `<track default kind="subtitles" srclang="de" src="${e(d.vtt)}">` : ''}</video>` : ''}<label for="nv" class="btn ${d.video ? 'alt' : 'go'}" style="display:inline-flex;align-items:center;margin-top:10px">${d.video ? 'Anderes Video hochladen' : 'Video auswählen'}</label><input id="nv" type="file" accept="video/*" style="position:absolute;opacity:0;width:1px;height:1px"${busy ? ' disabled' : ''}><div id="upl" class="s" style="margin-top:8px">Untertitel, Anleitung, Quiz und Praxispunkte entstehen danach automatisch.</div>
+    <h2>1. Video</h2>${d.vbearb == 'läuft' ? '<div class="box"><b>Video wird gedreht bzw. zugeschnitten …</b> Das dauert etwa so lange wie das Video selbst. Du kannst weiterarbeiten.</div>' : d.vbearb == 'fehler' ? '<div class="box o">Das Bearbeiten des Videos hat nicht geklappt. Bitte noch einmal versuchen.</div>' : ''}${d.video && !busy && V.vb ? vbPanel() : ''}${d.video && !busy ? `<video id="edvid"${V.vb ? ' style="display:none"' : ''} controls playsinline preload="metadata" src="${e(d.video)}" style="width:100%;max-height:50vh;background:#000;border-radius:12px">${d.vtt ? `<track default kind="subtitles" srclang="de" src="${e(d.vtt)}">` : ''}</video>` : ''}${d.video && !busy && !V.vb && d.vbearb != 'läuft' ? '<button class="btn alt" data-a="vbAuf" style="margin:10px 8px 0 0">Drehen und zuschneiden</button>' : ''}<label for="nv" class="btn ${d.video ? 'alt' : 'go'}" style="display:inline-flex;align-items:center;margin-top:10px">${d.video ? 'Anderes Video hochladen' : 'Video auswählen'}</label><input id="nv" type="file" accept="video/*" style="position:absolute;opacity:0;width:1px;height:1px"${busy ? ' disabled' : ''}><div id="upl" class="s" style="margin-top:8px">Untertitel, Anleitung, Quiz und Praxispunkte entstehen danach automatisch.</div>
     ${d.transkript && !busy ? `<button class="btn alt" data-a="kivid" style="margin-top:10px">Aus dem Video neu erstellen</button>` : ''}<details style="margin-top:14px"><summary style="cursor:pointer;font-weight:600;min-height:44px">Ohne Video: Anleitung als Text eingeben</summary><label for="nroh">Einfach losschreiben oder über das Mikrofon der Tastatur einsprechen</label><textarea id="nroh" rows="6"></textarea><button class="btn" data-a="ki" style="margin-top:10px">Anleitung und 5 Fragen erstellen</button></details>
     <form id="nf"><h2>2. Prüfen</h2>${busy ? '<p class="s">Die Felder füllen sich, sobald das Video verarbeitet ist.</p>' : ''}<label for="nt">Titel</label><input id="nt" value="${e(d.titel)}">${ta('worum', 'Worum geht es?', 2)}${ta('neu', 'Was ist neu?', 2)}${ta('vorb', 'Vorbereitung, ein Punkt pro Zeile', 2)}${ta('ablauf', 'Ablauf, ein Schritt pro Zeile', 5)}${ta('fehler', 'Typische Fehler, einer pro Zeile', 3)}${ta('stoer', 'Was tun bei Störungen?', 2)}
     <p class="s">Preise schreibst du als Kürzel, damit sie sich später überall mit ändern: ${S.werte.map(w => `${e(w.name)} = {{${e(w.id)}}}`).join(', ')}</p>
@@ -261,15 +261,47 @@ function zeichneCrop() {
   g.clearRect(0, 0, W, W); g.drawImage(v.im, v.x, v.y, w, h);
 }
 function after() {
+  if (V.vb && $('vbc')) vbInit();
   if (V.crop && $('cc')) { const c = $('cc'), v = V.crop, W = c.width; if (v.x === 0 && v.y === 0 && !v.init) { v.init = 1; v.x = null; v.y = null; } zeichneCrop(); let d = null;
     c.onpointerdown = ev => { c.setPointerCapture(ev.pointerId); d = { x: ev.clientX, y: ev.clientY, vx: v.x, vy: v.y }; };
     c.onpointermove = ev => { if (!d) return; const f = W / c.clientWidth; v.x = d.vx + (ev.clientX - d.x) * f; v.y = d.vy + (ev.clientY - d.y) * f; zeichneCrop(); };
     c.onpointerup = c.onpointercancel = () => d = null; }
   if (V.s == 'senden') vorschau();
   const v = $('vid'); if (v && V.s == 'kurs') { let z = false; v.addEventListener('timeupdate', () => { if (!z && v.duration && v.currentTime > .9 * v.duration) { z = true; api(`/api/kurs/${V.id}/gesehen`, {}).then(async () => { await load(); const b = $('qb'); if (b) b.innerHTML = qb(K(V.id)); }).catch(() => {}); } }); }
-  if (V.s == 'edit' && ED && ['hochgeladen', 'verarbeitung'].includes(ED.status)) { clearInterval(poll); poll = setInterval(async () => { const d = await api('/api/kurse/' + ED.id).catch(() => null); if (d && d.status != ED.status || d?.hinweis != ED.hinweis) { ED = d; render(); } }, 5000); }
+  if (V.s == 'edit' && ED && (['hochgeladen', 'verarbeitung'].includes(ED.status) || ED.vbearb == 'läuft')) { clearInterval(poll); poll = setInterval(async () => { const d = await api('/api/kurse/' + ED.id).catch(() => null); if (d && (d.status != ED.status || d.hinweis != ED.hinweis || d.vbearb != ED.vbearb)) { lies(); ED = { ...d, t: ED.t, titel: ED.titel, fragen: ED.fragen, praxis: ED.praxis }; if (ED.vbearb != 'läuft') ED = d; render(); } }, 5000); }
 }
 function lies() { const d = ED; d.titel = $('nt').value.trim(); document.querySelectorAll('[data-t]').forEach(x => d.t[x.dataset.t] = x.value); document.querySelectorAll('[data-f]').forEach(x => { const q = d.fragen[x.dataset.f]; if (x.dataset.j) q.a[x.dataset.j] = x.value.trim(); else q.f = x.value.trim(); }); d.art = $('na').value; d.praxis = li($('npx').value); d.orte = [...document.querySelectorAll('[data-o]:checked')].map(x => x.dataset.o); d.phase = +$('nph').value; d.frist = +$('nfr').value || 7; d.pfrist = +$('npf').value || 21; }
+function vbPanel() { const v = V.vb; return `<div class="box" style="margin:8px 0"><b>Drehen und zuschneiden</b><p class="s" style="margin:4px 0 8px">Zieh im Bild einen Rahmen auf oder verschiebe ihn. Die Ecken ändern die Größe.</p><canvas id="vbc" style="width:100%;max-height:60vh;display:block;background:#000;border-radius:10px;touch-action:none;cursor:crosshair"></canvas>
+  <div class="row" style="margin-top:10px;gap:8px"><button class="btn alt" data-a="vbRot" data-x="-90" aria-label="Gegen den Uhrzeigersinn drehen">⟲ Links drehen</button><button class="btn alt" data-a="vbRot" data-x="90" aria-label="Im Uhrzeigersinn drehen">⟳ Rechts drehen</button></div>
+  <div class="row" style="margin-top:8px;gap:6px"><span class="s">Format:</span>${[['frei', 'Frei'], ['16:9', '16:9'], ['9:16', '9:16'], ['1:1', '1:1'], ['ganz', 'Ganzes Bild']].map(([k, n]) => `<button class="btn ${v.fmt == k ? 'go' : 'alt'} kqb" data-a="vbFmt" data-x="${k}">${n}</button>`).join('')}</div>
+  <div class="row" style="margin-top:12px"><button class="btn go" data-a="vbOk">Übernehmen</button><button class="btn alt" data-a="vbAb">Abbrechen</button></div></div>`; }
+function vbZeichne() {
+  const c = $('vbc'), v = V.vb, vid = $('edvid'); if (!c || !v || !vid || !vid.videoWidth) return;
+  const r = v.rot, quer = r % 180 == 0, W = quer ? vid.videoWidth : vid.videoHeight, H = quer ? vid.videoHeight : vid.videoWidth, sk = Math.min(1, 900 / Math.max(W, H));
+  c.width = Math.round(W * sk); c.height = Math.round(H * sk); const g = c.getContext('2d');
+  g.save(); g.translate(c.width / 2, c.height / 2); g.rotate(r * Math.PI / 180); const dw = vid.videoWidth * sk, dh = vid.videoHeight * sk; g.drawImage(vid, -dw / 2, -dh / 2, dw, dh); g.restore();
+  const k = v.crop, x = k.x * c.width, y = k.y * c.height, w = k.w * c.width, h = k.h * c.height;
+  g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(0, 0, c.width, y); g.fillRect(0, y + h, c.width, c.height - y - h); g.fillRect(0, y, x, h); g.fillRect(x + w, y, c.width - x - w, h);
+  g.strokeStyle = '#f0760a'; g.lineWidth = Math.max(2, c.width / 300); g.strokeRect(x, y, w, h); const s = Math.max(10, c.width / 40); g.fillStyle = '#f0760a';
+  for (const [a, b] of [[x, y], [x + w, y], [x, y + h], [x + w, y + h]]) g.fillRect(a - s / 2, b - s / 2, s, s);
+}
+function vbFormat(f) { const c = $('vbc'), v = V.vb; v.fmt = f; if (f == 'frei') return; if (f == 'ganz' || !c) { v.crop = { x: 0, y: 0, w: 1, h: 1 }; return; } const [a, b] = f.split(':').map(Number), ar = a / b, car = c.width / c.height; let w = 1, h = 1; if (car > ar) w = ar / car; else h = car / ar; v.crop = { x: (1 - w) / 2, y: (1 - h) / 2, w, h }; }
+function vbInit() {
+  const c = $('vbc'), vid = $('edvid'); if (!c || !vid) return; const v = V.vb;
+  const los = () => { vbZeichne(); };
+  vid.preload = 'auto'; if (vid.readyState >= 2) los(); else { vid.addEventListener('loadeddata', () => { if (vid.currentTime < 0.05) vid.currentTime = Math.min(1, (vid.duration || 2) / 2); los(); }, { once: true }); try { vid.load(); } catch {} }
+  vid.addEventListener('seeked', vbZeichne);
+  let d = null; const pt = ev => { const b = c.getBoundingClientRect(); return { x: Math.min(1, Math.max(0, (ev.clientX - b.left) / b.width)), y: Math.min(1, Math.max(0, (ev.clientY - b.top) / b.height)), tol: 28 / b.width }; };
+  c.onpointerdown = ev => { c.setPointerCapture(ev.pointerId); const b = c.getBoundingClientRect(), p = pt(ev), k = v.crop, px = (x, y) => [x * b.width, y * b.height], [mx, my] = px(p.x, p.y);
+    const e1 = [['nw', k.x, k.y], ['ne', k.x + k.w, k.y], ['sw', k.x, k.y + k.h], ['se', k.x + k.w, k.y + k.h]].find(([, x, y]) => { const [ex, ey] = px(x, y); return Math.hypot(ex - mx, ey - my) < 30; });
+    if (e1) d = { m: e1[0], k: { ...k } }; else if (p.x > k.x && p.x < k.x + k.w && p.y > k.y && p.y < k.y + k.h) d = { m: 'mv', p, k: { ...k } }; else { d = { m: 'neu', p }; v.fmt = 'frei'; } };
+  c.onpointermove = ev => { if (!d) return; const p = pt(ev), k = v.crop, ar = v.fmt && v.fmt.includes(':') ? (() => { const [a, b] = v.fmt.split(':').map(Number); return (a / b) * (c.height / c.width); })() : 0;
+    if (d.m == 'mv') { k.x = Math.min(1 - k.w, Math.max(0, d.k.x + p.x - d.p.x)); k.y = Math.min(1 - k.h, Math.max(0, d.k.y + p.y - d.p.y)); }
+    else if (d.m == 'neu') { k.x = Math.min(d.p.x, p.x); k.y = Math.min(d.p.y, p.y); k.w = Math.max(0.03, Math.abs(p.x - d.p.x)); k.h = Math.max(0.03, Math.abs(p.y - d.p.y)); }
+    else { const o = d.k, l = d.m.includes('w') ? o.x + o.w : o.x, t = d.m.includes('n') ? o.y + o.h : o.y; let w = Math.max(0.05, Math.abs(p.x - l)), h = Math.max(0.05, Math.abs(p.y - t)); if (ar) h = w / ar; w = Math.min(w, d.m.includes('w') ? l : 1 - l); h = Math.min(h, d.m.includes('n') ? t : 1 - t); if (ar) { if (w / ar > h) w = h * ar; h = w / ar; } k.w = w; k.h = h; k.x = d.m.includes('w') ? l - w : l; k.y = d.m.includes('n') ? t - h : t; }
+    vbZeichne(); };
+  c.onpointerup = c.onpointercancel = () => d = null;
+}
 async function openEdit(id) { ED = null; go('edit', { id }); ED = await api('/api/kurse/' + id); render(); }
 async function pushOn() {
   try { const reg = await navigator.serviceWorker.ready; if (await Notification.requestPermission() != 'granted') { render(); return; }
@@ -313,6 +345,11 @@ const A = {
   kio(x) { F.kio = x == 'alle' ? false : x == 'erg' ? 'erg' : true; V.kia = V.kiw = 0; render(); },
   kiaAuf(x) { V.kia = +x || 0; render(); if (x) setTimeout(() => $('kat')?.focus(), 50); },
   async kiaSave(x) { await api('/api/ki-fragen/' + x + '/antwort', { antwort: $('kat').value, ort: $('kao').value }); V.kia = 0; await load(); render(); toast('Gespeichert. Die KI nutzt die Antwort ab sofort.'); },
+  vbAuf() { lies(); V.vb = { rot: 0, crop: { x: 0, y: 0, w: 1, h: 1 }, fmt: 'ganz' }; render(); },
+  vbAb() { lies(); V.vb = null; render(); },
+  vbRot(x) { const v = V.vb; v.rot = ((v.rot + +x) % 360 + 360) % 360; const k = v.crop; v.crop = +x > 0 ? { x: 1 - k.y - k.h, y: k.x, w: k.h, h: k.w } : { x: k.y, y: 1 - k.x - k.w, w: k.h, h: k.w }; vbZeichne(); if (v.fmt != 'frei' && v.fmt != 'ganz') { vbFormat(v.fmt); vbZeichne(); } },
+  vbFmt(x) { vbFormat(x); render(); },
+  async vbOk() { const v = V.vb; if (!v.rot && v.crop.w > 0.995 && v.crop.h > 0.995) { V.vb = null; render(); return; } lies(); await api(`/api/kurse/${ED.id}/video-bearbeiten`, { drehen: v.rot, crop: v.crop }); V.vb = null; ED.vbearb = 'läuft'; render(); toast('Wird bearbeitet. Du bekommst eine Push-Nachricht, wenn es fertig ist.'); },
   async kiwMail() { const r = await api('/api/ki-wissen/mail', {}); toast('Gesendet an ' + r.an); },
   kiwEdit(x) { V.kiw = +x || 0; render(); },
   async kiwSave(x) { await api('/api/ki-wissen/' + x, { antwort: $('kwt').value }, 'PUT'); V.kiw = 0; await load(); render(); toast('Gespeichert.'); },

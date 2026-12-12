@@ -30,6 +30,8 @@ try { db.exec('ALTER TABLE schichten ADD COLUMN name TEXT'); } catch {}
 try { db.exec('ALTER TABLE people ADD COLUMN telefon TEXT'); } catch {}
 try { db.exec('ALTER TABLE people ADD COLUMN fb_photo TEXT'); } catch {}
 try { db.exec('ALTER TABLE people ADD COLUMN prefs TEXT'); } catch {}
+try { db.exec('ALTER TABLE courses ADD COLUMN vbearb TEXT'); } catch {}
+db.exec("UPDATE courses SET vbearb=NULL WHERE vbearb='läuft'");
 db.exec('CREATE TABLE IF NOT EXISTS ki_fragen(id INTEGER PRIMARY KEY AUTOINCREMENT,pid TEXT,ort TEXT,frage TEXT,antwort TEXT,quellen TEXT,offen INTEGER,ts INTEGER)');
 try { db.exec('ALTER TABLE ki_fragen ADD COLUMN tok_ein INTEGER'); db.exec('ALTER TABLE ki_fragen ADD COLUMN tok_aus INTEGER'); db.exec('ALTER TABLE ki_fragen ADD COLUMN modell TEXT'); } catch {}
 db.exec('CREATE TABLE IF NOT EXISTS ki_wissen(id INTEGER PRIMARY KEY AUTOINCREMENT,frage TEXT,antwort TEXT,ort TEXT,von TEXT,ts INTEGER)');
@@ -550,6 +552,22 @@ app.post('/api/kurse/:id/kopie', auth, coo, (req, res) => {
   const vor = q1("SELECT id FROM courses WHERE status NOT IN ('live','archiv') AND id IN (SELECT CAST(substr(k,10) AS INTEGER) FROM settings WHERE k LIKE 'ersetzt_%' AND v=?)", String(c.id)); if (vor) return res.json({ id: vor.id });
   const r = run("INSERT INTO courses(titel,art,phase,tag,frist,pfrist,orte,version,t,fragen,praxis,video,vtt,dauer,transkript,status,hinweis) SELECT titel,art,phase,tag,frist,pfrist,orte,version,t,fragen,praxis,video,vtt,dauer,transkript,'pruefen',? FROM courses WHERE id=?", 'Neue Version von „' + c.titel + '“. Lade ein neues Video hoch oder ändere nur den Text.', c.id);
   setS('ersetzt_' + r.lastInsertRowid, String(c.id)); res.json({ id: Number(r.lastInsertRowid) });
+});
+// Video drehen und zuschneiden (läuft im Hintergrund, Untertitel bleiben gültig)
+app.post('/api/kurse/:id/video-bearbeiten', auth, coo, (req, res) => {
+  const c = q1('SELECT * FROM courses WHERE id=?', +req.params.id); if (!c?.video) return res.status(404).json({ err: 'Kein Video vorhanden.' });
+  if (c.vbearb == 'läuft' || ['hochgeladen', 'verarbeitung'].includes(c.status)) return res.status(409).json({ err: 'Das Video wird gerade schon verarbeitet.' });
+  const src = path.join(DATA, 'videos', path.basename(c.video)); if (!fs.existsSync(src)) return res.status(404).json({ err: 'Videodatei fehlt.' });
+  const rot = ((+req.body?.drehen || 0) % 360 + 360) % 360, k = req.body?.crop, f = [];
+  if (rot == 90) f.push('transpose=1'); else if (rot == 270) f.push('transpose=2'); else if (rot == 180) f.push('transpose=1,transpose=1');
+  if (k && [k.x, k.y, k.w, k.h].every(v => Number.isFinite(+v)) && (k.w < 0.995 || k.h < 0.995)) { const x = Math.max(0, Math.min(1, +k.x)), y = Math.max(0, Math.min(1, +k.y)), w = Math.max(0.05, Math.min(1 - x, +k.w)), h = Math.max(0.05, Math.min(1 - y, +k.h)); f.push(`crop=trunc(iw*${w.toFixed(4)}/2)*2:trunc(ih*${h.toFixed(4)}/2)*2:trunc(iw*${x.toFixed(4)}):trunc(ih*${y.toFixed(4)})`); }
+  if (!f.length) return res.status(400).json({ err: 'Nichts zu ändern.' });
+  f.push("scale='if(gt(iw,ih),-2,min(720,iw))':'if(gt(iw,ih),min(720,ih),-2)'", 'setsar=1');
+  run("UPDATE courses SET vbearb='läuft' WHERE id=?", c.id); res.json({ ok: 1 });
+  const out = `k${c.id}-v${Date.now()}.mp4`;
+  ff(['-i', src, '-vf', f.join(','), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '24', '-c:a', 'copy', '-movflags', '+faststart', '-metadata:s:v', 'rotate=0', path.join(DATA, 'videos', out)])
+    .then(() => { const neu = q1('SELECT video FROM courses WHERE id=?', c.id); run('UPDATE courses SET video=?,vbearb=NULL WHERE id=?', out, c.id); if (neu?.video == c.video && path.basename(c.video).startsWith(`k${c.id}-`) && !q1('SELECT 1 FROM courses WHERE video=? AND id!=?', c.video, c.id)) try { fs.unlinkSync(src); } catch {} log('Video bearbeitet', c.id, f.join(',')); notify(req.me, null, 'Video fertig bearbeitet', `Das Video für „${esc(c.titel || 'Neuer Kurs')}“ ist gedreht bzw. zugeschnitten.`, { mail: false, url: '/#kurse' }); })
+    .catch(e => { log('Video bearbeiten', e.message); run('UPDATE courses SET vbearb=? WHERE id=?', 'fehler', c.id); });
 });
 app.get('/api/kurse/:id', auth, coo, (req, res) => { const c = course(q1('SELECT * FROM courses WHERE id=?', req.params.id)); if (!c) return res.status(404).end(); res.json({ ...c, ersetzt: +getS('ersetzt_' + c.id, 0) || null, video: c.video ? '/media/' + c.video : null, vtt: c.vtt ? '/media/' + c.vtt : null }); });
 app.post('/api/kurse/:id/video', auth, coo, (req, res) => {
