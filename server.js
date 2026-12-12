@@ -630,6 +630,7 @@ function updateInfo() {
   return { verfuegbar: av ? { commit: commit.slice(0, 7), text: text.join(' ') } : null, angefragt: fs.existsSync(UF('update-requested')), status: rd('update-status'), version: (rd('.deployed') || 'manuell').slice(0, 7) };
 }
 app.post('/api/start', auth, coo, async (req, res) => {
+  if (String(req.body?.wort || '').toUpperCase() != 'STARTEN') return res.status(400).json({ err: 'Bestätigung fehlt.' });
   if (live()) return res.json({ ok: 1, n: 0 });
   setS('live', { seit: new Date().toISOString() });
   const l = q("SELECT * FROM people WHERE status='aktiv' AND rolle!='coo' AND vorab IS NULL AND eingeladen IS NULL AND email!=''");
@@ -683,6 +684,7 @@ app.use((err, req, res, next) => { log('Fehler', req.method, req.path, err.messa
 try {
   const si = JSON.parse(fs.readFileSync(path.join(__dirname, 'inhalte', 'startinhalte.json'), 'utf8'));
   if ((getS('startinhalte', 0) || 0) < si.version) {
+    if ((getS('startinhalte', 0) || 0) < 2) run("DELETE FROM wiki WHERE von='Website yourshowdown.com'");
     for (const [ort, d] of Object.entries(si.standorte || {})) if (ORTE.includes(ort) && !q1('SELECT 1 FROM standorte WHERE ort=?', ort)) run('INSERT INTO standorte(ort,data,upd,von) VALUES(?,?,?,?)', ort, JSON.stringify(d), today(), 'Website yourshowdown.com');
     for (const w of si.wiki || []) if (!q1('SELECT 1 FROM wiki WHERE titel=?', w.titel)) run('INSERT INTO wiki(titel,kat,ort,text,upd,von) VALUES(?,?,?,?,?,?)', w.titel, w.kat, w.ort || 'alle', w.text, today(), 'Website yourshowdown.com');
     setS('startinhalte', si.version);

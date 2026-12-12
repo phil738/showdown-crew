@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "standorte": {
     "Berlin": {
       "adresse": "**Skalitzer Str. 85-86, 10997 Berlin**\n\n# Öffentlich\n- S-Bahn: Warschauer Straße\n- U-Bahn: U1, U3 – Schlesisches Tor, Görlitzer Bahnhof\n- Bus: 165, 265, N60, N65, N1 – Schlesisches Tor | M29 – Spreewaldplatz\n\n# Auto\nÜber die Skalitzer Straße (Innenstadtring). Wir haben **keine eigenen Parkplätze**.",
@@ -22,13 +22,5 @@
       "sonstiges": "- Eröffnet am 09.10.2026\n- Bis zu 199 Personen in der Location\n- Gäste kommen 5–10 Minuten vor Start, der Showdown dauert 2,5 Stunden inkl. Siegerehrung\n- Getränke gibt es vor Ort, bezahlt wird danach per PayPal, Rechnung oder Kreditkarte"
     }
   },
-  "wiki": [
-    { "titel": "Was ist Your Showdown?", "kat": "Grundwissen", "text": "Your Showdown ist ein Gameshow-Teamevent mit Live-Moderation und Buzzer-Quiz.\n\n- Insgesamt gibt es 100 Spiele aus den Bereichen **Action, Wissen, Taktik und Geschick**\n- In einem Showdown spielt eine Gruppe **bis zu 10 Spiele**\n- Jede Gruppe hat ihren **eigenen Game Master** und zieht durch die Räume\n- In Fluren und Lounge können sich Gruppen begegnen\n- Gegründet von Max und Phil, der erste Standort war Berlin\n\n# Standorte\nBerlin, Düsseldorf, München, Hamburg. Dazu der mobile Van „Wir kommen zu euch“.\n\n# Zahlen von der Website\n- 16.473 absolvierte Showdowns\n- 1,5 Mio. gedrückte Buzzer\n- 212.583 zufriedene Gäste\n- Team-Turm-Bestzeit: 01:52 Min." },
-    { "titel": "Ablauf eines Showdowns aus Gästesicht", "kat": "Grundwissen", "text": "1. Gäste kommen **5–10 Minuten vor Start**\n2. Der Game Master teilt die Gruppe in **2–3 Teams** ein, meist per Los\n3. Bis zu 10 Spiele in Action, Wissen, Taktik und Geschick, mit Buzzer-Quiz\n4. **Siegerehrung** am Ende\n\nGesamtdauer: **2,5 Stunden** inklusive Siegerehrung.\n\nDie ganze Show kann auch **komplett auf Englisch** laufen." },
-    { "titel": "Preise und Buchung", "kat": "Gäste", "text": "- Einstieg: **39 € pro Person**\n- Dazu eine einmalige Grundgebühr: **Mo–Sa 50 €, sonntags keine**\n- Vollständige Preise: https://yourshowdown.com/berlin/preise/\n\n# Gruppengröße ändern\nGäste buchen mit der Höchstzahl und können **bis 7 Tage vorher kostenlos reduzieren**.\n\n# Getränke\nGetränke gibt es vor Ort. Bezahlt wird **danach** per PayPal, Rechnung oder Kreditkarte.\n\n# Gutscheine\nEs gibt Gutscheine." },
-    { "titel": "Häufige Gästefragen", "kat": "Gäste", "text": "# Muss man fit sein?\nNein. Die Spiele sind sportlich, aber man kommt kaum ins Schwitzen und braucht keine Wechselkleidung. Für weniger fitte Gruppen passt der Game Master die Spiele vor Ort an.\n\n# Geht es auf Englisch?\nJa, die ganze Show kann auf Englisch laufen.\n\n# Sind wir unter uns?\nJede Gruppe hat ihren eigenen Game Master und ihre Räume. In Fluren und Lounge kann man anderen Gruppen begegnen.\n\n# Für welches Alter?\nFür Jung und Alt. Es gibt auch Kindergeburtstage und Schulausflüge.\n\n# Wie lange dauert es?\n2,5 Stunden inkl. Siegerehrung, Ankunft 5–10 Minuten vorher." },
-    { "titel": "Eventarten", "kat": "Gäste", "text": "# Business\n- Teamevents\n- Weihnachtsfeier\n- Firmenfeier\n- Workshops und Tagungen\n- Wir kommen zu euch (mobiler Van)\n\n# Privat\n- Friends & Family\n- JGA\n- Erwachsenen-Geburtstag\n- Kindergeburtstag\n- Schulausflug" },
-    { "titel": "Mobiler Van: Wir kommen zu euch", "kat": "Gäste", "text": "Mit dem Event-Van kommt Showdown zu den Gästen.\n\n- Gruppen von **25 bis 1.000 Personen**" },
-    { "titel": "Kontakt für Gäste", "kat": "Gäste", "text": "- Buchungshotline: +49 158 886 540 21\n- WhatsApp: https://wa.me/4915888654021\n- E-Mail: info@yourshowdown.com\n- Website: https://yourshowdown.com" }
-  ]
+  "wiki": []
 }
