@@ -1,6 +1,6 @@
 {
 // Passen Seitenvorlage und App-Logik nicht zusammen (alter Zwischenspeicher), höchstens einmal je Version neu laden. Die App startet in jedem Fall.
-const CREW_V = '55';
+const CREW_V = '56';
 try { if (document.querySelector('meta[name=crew-v]')?.content !== CREW_V && localStorage.getItem('crew-rl') !== CREW_V) { localStorage.setItem('crew-rl', CREW_V); setTimeout(() => location.reload(), 50); } } catch {}
 const $ = id => document.getElementById(id), app = $('app');
 const e = x => String(x ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -239,7 +239,7 @@ const SC = {
   standort() {
     const orte = Object.keys(S.standorte), o = orte.includes(F.so) ? F.so : orte[0], d = S.standorte[o] || {}, RL = { sl: 'Standortleitung', tl: 'Teamlead' };
     return `<div class="nar"><div class="row sp"><h1>Standort ${e(o)}</h1>${darfO(o) ? '<button class="btn alt" data-a="sedit">Bearbeiten</button>' : ''}</div>${orte.length > 1 ? `<select id="so" aria-label="Standort" style="margin:6px 0">${orte.map(x => `<option${x == o ? ' selected' : ''}>${e(x)}</option>`).join('')}</select>` : ''}
-    <h2>Team</h2>${(d.team || []).map(t => `<div class="item"><div><b>${e(t.name)}</b><small>${RL[t.rolle]}</small></div></div>`).join('') || '<p>Noch niemand hinterlegt.</p>'}
+    ${dlHtml()}<h2>Team</h2>${(d.team || []).map(t => `<div class="item"><div><b>${e(t.name)}</b><small>${RL[t.rolle]}</small></div></div>`).join('') || '<p>Noch niemand hinterlegt.</p>'}
     ${ST_FELDER.map(([k, n]) => d[k] ? `<h2>${n}</h2><div class="doc">${md(d[k])}</div>` : '').join('')}${ST_FELDER.some(([k]) => d[k]) ? `<p class="s" style="margin-top:20px">Stand ${fd(d.upd)}</p>` : `<p class="s">${darfO(o) ? 'Noch keine Infos. Tipp auf „Bearbeiten“, um Adresse, Zeiten, Kontakte und mehr einzutragen.' : 'Deine Standortleitung trägt hier bald alles Wichtige ein.'}</p>`}</div>`;
   },
   standorte() { const o = V.ort, d = S.standorte[o] || {}; return `<div class="nar"><button class="back" data-a="go" data-x="standort">‹ Zurück</button><h1>Standort ${e(o)} bearbeiten</h1><form id="stf">${ST_FELDER.map(([k, n]) => `<label for="s_${k}">${n}</label><textarea id="s_${k}" rows="${k == 'sonstiges' ? 6 : 3}">${e(d[k])}</textarea>`).join('')}<p class="s">Zeile mit „- “ = Aufzählung, **fett**, Links mit https:// werden klickbar.</p><button class="btn go">Speichern</button></form></div>`; },
@@ -438,6 +438,12 @@ function vorabStart() {
   <h2>Erledigt</h2>${fertig.map(c => kI(c)).join('') || '<p>Noch nichts.</p>'}</div>`;
 }
 function utAn() { document.querySelectorAll('video').forEach(v => { const an = () => { for (const t of v.textTracks || []) if (t.kind == 'subtitles' || t.kind == 'captions') t.mode = 'showing'; }; an(); v.querySelector('track')?.addEventListener('load', an); v.addEventListener('loadedmetadata', an, { once: true }); }); }
+const mb = n => n >= 1e9 ? (n / 1e9).toFixed(1).replace('.', ',') + ' GB' : Math.max(1, Math.round(n / 1e6)) + ' MB';
+function dlHtml() {
+  const l = S.downloads || [], coo = S.me.rolle == 'coo'; if (!l.length && !coo) return '';
+  return `<h2>Downloads</h2><p class="s" style="margin-top:-4px">Zum Speichern oder Weiterschicken, zum Beispiel an Kunden.</p>${l.map(d => `<div class="dl">${/^(mp4|mov|m4v)$/.test(d.ext) ? `<video src="/api/downloads/${d.id}" controls playsinline preload="metadata"></video>` : /^(jpg|jpeg|png)$/.test(d.ext) ? `<img src="/api/downloads/${d.id}" alt="">` : ''}<div class="row sp" style="gap:8px;align-items:center"><div><b>${e(d.titel)}</b><small class="s" style="display:block">${d.ext.toUpperCase()} · ${mb(d.groesse)}</small></div><div class="row" style="gap:6px"><button class="btn" data-a="dlTeilen" data-x="${d.id}">Teilen</button><a class="btn alt" href="/api/downloads/${d.id}?dl=1" download="${e(d.name)}">Laden</a>${coo ? `<button class="btn alt" data-a="dlWeg" data-x="${d.id}" aria-label="Löschen">✕</button>` : ''}</div></div></div>`).join('')}
+  ${coo ? `<div class="box"><b>Datei bereitstellen</b><label for="dlt">Titel</label><input id="dlt" placeholder="z. B. Trailer Your Showdown"><label class="btn alt" style="cursor:pointer;margin-top:8px;display:inline-block">Datei wählen und hochladen<input type="file" id="dlup" accept="video/*,image/*,.pdf,.zip" hidden></label><div id="dlpr"></div></div>` : ''}`;
+}
 function einsatzHtml(x) {
   if (!x || (!x.n && !x.hist)) return '';
   if (!x.n) return `<div class="eins"><div class="row sp"><b>Deine Showdown-Einsätze</b></div><p class="s" style="margin:6px 0 0">Noch keine Einsätze. Dein erster Showdown kommt bestimmt bald! 🎬</p></div>`;
@@ -606,6 +612,10 @@ const A = {
   async wmusikWeg() { await api('/api/wrapped-musik', {}, 'DELETE').catch(fail); await load(); render(); toast('Es läuft wieder die Showdown-Hymne.'); },
   wvTon() { const v = $('wvv'); if (!v) return; const b = document.querySelector('.wvton'); if (v.muted) { v.muted = false; if (v.ended || v.currentTime > 1) v.currentTime = 0; v.play().catch(() => {}); b.textContent = '🔊 Ton aus'; } else { v.muted = true; b.textContent = '🔇 Ton an'; } },
   async wvUt() { await api('/api/willkommen-video/untertitel', {}).catch(fail); await load(); render(); toast('Untertitel werden erstellt.'); },
+  async dlWeg(x) { await api('/api/downloads/' + x, {}, 'DELETE').catch(fail); await load(); render(); toast('Gelöscht.'); },
+  async dlTeilen(x) { const d = (S.downloads || []).find(y => y.id == x); if (!d) return; toast('Wird vorbereitet …');
+    try { const b = await (await fetch('/api/downloads/' + x)).blob(), f = new File([b], d.name, { type: b.type }); if (navigator.canShare?.({ files: [f] })) { await navigator.share({ files: [f], title: d.titel }); return; } } catch (y) { if (y?.name == 'AbortError') return; }
+    const a = document.createElement('a'); a.href = '/api/downloads/' + x + '?dl=1'; a.download = d.name; a.click(); },
   async wvWeg() { await api('/api/willkommen-video', {}, 'DELETE').catch(fail); await load(); render(); toast('Video entfernt.'); },
   vorabF() { V.vorabF = !V.vorabF; render(); },
   async pinweg() { const nr = $('nr').value.trim(); if (!nr) { $('le').textContent = 'Bitte zuerst deine Personalnummer oder E-Mail eingeben.'; return; } const j = await api('/api/pin-vergessen', { nr }).catch(fail); if (j) $('le').textContent = j.msg; },
@@ -673,13 +683,14 @@ const A = {
   async wkSave() { await api('/api/willkommen', { text: $('wkt').value }, 'PUT'); V.wk = 0; await load(); render(); toast('Willkommensnachricht gespeichert.'); },
   async willkOk() { await api('/api/willkommen/gelesen', {}); S.willkGelesen = true; go('mein'); }
 };
-app.addEventListener('click', ev => { const b = ev.target.closest('[data-a]'); if (b && !b.disabled) { if (!['archiv', 'del', 'vorabEnde', 'verkn', 'wdel', 'pdel', 'start', 'kiwDel', 'wkStd', 'ersatz'].includes(b.dataset.a)) V.sicher = 0; Promise.resolve(A[b.dataset.a]?.(b.dataset.x, b.dataset.y)).catch(fail); } const p = ev.target.closest('[data-pub]'); if (p) V.pub = p.dataset.pub == '1'; });
+app.addEventListener('click', ev => { const b = ev.target.closest('[data-a]'); if (b && !b.disabled) { if (!['archiv', 'del', 'vorabEnde', 'verkn', 'dlWeg', 'wdel', 'pdel', 'start', 'kiwDel', 'wkStd', 'ersatz'].includes(b.dataset.a)) V.sicher = 0; Promise.resolve(A[b.dataset.a]?.(b.dataset.x, b.dataset.y)).catch(fail); } const p = ev.target.closest('[data-pub]'); if (p) V.pub = p.dataset.pub == '1'; });
 app.addEventListener('keydown', ev => { if (ev.key == 'Enter' && ev.target.matches('tr[data-a]')) ev.target.click(); });
 app.addEventListener('change', ev => { const k = ev.target.dataset?.pr; if (!k || !V.pr) return; V.pr[k] = ev.target.type == 'checkbox' ? ev.target.checked : ev.target.value; if (k == 'schicht' || k == 'kursMail') render(); });
 app.addEventListener('input', ev => { const i = ev.target.id; if (i == 'cz' && V.crop) { V.crop.z = +ev.target.value; zeichneCrop(); return; } if (ev.target.closest('#nsf') && (i == 'ns_t' || i == 'ns_x')) { V.nt = $('ns_t').value; V.nx = $('ns_x').value; } if (i == 'sq') { F.s = ev.target.value; $('sr').innerHTML = suchR(); } if (i == 'gq') { F.g = ev.target.value; $('gr').innerHTML = sucheR(); } if (i == 'wq') { F.w = ev.target.value; const t = document.createElement('div'); t.innerHTML = SC.wiki(); $('wl').innerHTML = t.querySelector('#wl').innerHTML; } if (i == 'fq') { F.q = ev.target.value; const t = document.createElement('div'); t.innerHTML = SC.leute(); $('pl').innerHTML = t.querySelector('#pl').innerHTML; } });
 app.addEventListener('change', ev => {
   const x = ev.target; if (x.closest?.('#nsf')) vorschau(); if (x.id == 'po') { F.po = x.value; render(); } if (x.id == 'so') { F.so = x.value; render(); } if (x.id == 'fo') { F.ort = x.value; render(); } if (x.id == 'fs') { F.st = x.value; render(); }
   if (x.classList?.contains('tfin') && x.files[0]) { tfHoch(x.files[0], x.dataset.ort).catch(fail); x.value = ''; }
+  if (x.id == 'dlup' && x.files[0]) { const f = x.files[0]; x.value = ''; const pr = $('dlpr'), t = $('dlt')?.value || ''; const xhr = new XMLHttpRequest(); xhr.open('POST', `/api/downloads?name=${encodeURIComponent(f.name)}&titel=${encodeURIComponent(t)}`); xhr.upload.onprogress = ev => { if (pr && ev.lengthComputable) pr.innerHTML = `<div class="bar" style="margin-top:8px"><i style="width:${Math.round(ev.loaded / ev.total * 100)}%"></i></div><p class="s">Wird hochgeladen … ${Math.round(ev.loaded / ev.total * 100)} %</p>`; }; xhr.onload = async () => { if (xhr.status != 200) { toast(JSON.parse(xhr.responseText || '{}').err || 'Hochladen hat nicht geklappt.'); if (pr) pr.innerHTML = ''; return; } await load(); render(); toast('Datei bereitgestellt.'); }; xhr.onerror = () => toast('Hochladen hat nicht geklappt.'); xhr.send(f); }
   if (x.id == 'wvup' && x.files[0]) { const f = x.files[0]; x.value = ''; const pr = $('wvpr'); const xhr = new XMLHttpRequest(); xhr.open('POST', '/api/willkommen-video'); xhr.upload.onprogress = ev => { if (pr && ev.lengthComputable) pr.innerHTML = `<div class="bar"><i style="width:${Math.round(ev.loaded / ev.total * 100)}%"></i></div><p class="s">${ev.loaded < ev.total ? 'Wird hochgeladen …' : 'Wird für alle Handys umgewandelt, das kann etwas dauern …'}</p>`; }; xhr.onload = async () => { if (xhr.status != 200) { toast((JSON.parse(xhr.responseText || '{}').err) || 'Hochladen hat nicht geklappt.'); if (pr) pr.innerHTML = ''; return; } await load(); render(); toast('Willkommensvideo gespeichert.'); }; xhr.onerror = () => toast('Hochladen hat nicht geklappt.'); xhr.send(f); }
   if (x.id == 'wmup' && x.files[0]) { const f = x.files[0]; x.value = ''; toast('Musik wird hochgeladen …'); fetch('/api/wrapped-musik?name=' + encodeURIComponent(f.name), { method: 'POST', body: f }).then(async r => { if (!r.ok) throw new Error((await r.json().catch(() => ({}))).err || 'Hochladen hat nicht geklappt.'); await load(); render(); toast('Musik gespeichert.'); }).catch(fail); }
   if (x.id == 'mvu' && x.files.length) { mehrereHoch(x.files).catch(fail); x.value = ''; }
