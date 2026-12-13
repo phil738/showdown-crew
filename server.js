@@ -388,9 +388,9 @@ app.get('/api/state', auth, (req, res) => {
   const offeneS = me.vorab ? [] : q('SELECT * FROM offene WHERE start>? ORDER BY start LIMIT 60', Date.now()).filter(o => me.rolle == 'coo' || o.ort == me.ort);
   const mP = M.leute.find(p => p.id == me.id), monat0 = (() => { const d = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Berlin' })); return tagNr(Date.UTC(d.getFullYear(), d.getMonth(), 1, 12)); })();
   const clG = heuteGrenzen();
-  const checkl = me.vorab ? [] : q("SELECT pid,tag,position FROM schichten WHERE pid=? AND start<? AND ende>?", me.id, clG.bis, clG.von).flatMap(clArten).filter((v, i, a) => a.indexOf(v) == i).map(art => ({ art, name: CL_N[art], url: clMit(clUrl(art, me.ort), me, art), wahl: /docs\.google\.com/.test(clUrl(art, me.ort)) ? CL_WAHL[art] : null, erledigt: !!q1('SELECT 1 FROM checkl WHERE pid=? AND tag=? AND art=?', me.id, clG.T, art) }));
+  const checkl = me.vorab ? [] : q("SELECT pid,ort,tag,position FROM schichten WHERE pid=? AND start<? AND ende>?", me.id, clG.bis, clG.von).flatMap(clArten).filter((v, i, a) => a.indexOf(v) == i).map(art => ({ art, name: CL_N[art], url: clMit(clUrl(art, me.ort), me, art), wahl: /docs\.google\.com/.test(clUrl(art, me.ort)) ? CL_WAHL[art] : null, erledigt: !!q1('SELECT 1 FROM checkl WHERE pid=? AND tag=? AND art=?', me.id, clG.T, art) }));
   const checkHeute = RANG[me.rolle] >= 1 ? q("SELECT s.pid,s.ort,s.tag,s.position,s.start,s.ende,COALESCE(p.name,s.name) name FROM schichten s LEFT JOIN people p ON p.id=s.pid WHERE s.start<? AND s.ende>? ORDER BY s.ort,s.start", clG.bis, clG.von).flatMap(x => clArten(x).map(tag => ({ ...x, tag }))).filter(x => me.rolle == 'coo' || x.ort == me.ort).map(x => ({ ...x, erledigt: !!(x.pid && q1('SELECT 1 FROM checkl WHERE pid=? AND tag=? AND art=?', x.pid, clG.T, x.tag)) })) : [];
-  const out = { stichtag: req.me.rolle == 'coo' ? { tag: M.stichtag, vorher: M.leute.filter(p => M.bestand(p)).length, ohneDatum: M.leute.filter(p => p.rolle != 'coo' && !p.vorab && !p.eintritt && p.status == 'aktiv').length } : undefined, checkl, checkHeute, clCfg: req.me.rolle == 'coo' ? clCfg() : undefined, level: mP && me.rolle != 'coo' && !me.vorab ? levelVon(punkte(M, mP)) : null, pokal: me.vorab ? null : pokal(M, monat0), wochenfrage: mP && !me.vorab ? wochenfrageFuer(M, mP) : null, wqCfg: req.me.rolle == 'coo' ? wqCfg() : undefined, wrapped: !me.vorab && me.rolle != 'coo' ? wrappedJahr() : (req.me.rolle == 'coo' ? wrappedJahr(true) : null), vorschau: alsP ? { als: 'person', ort: me.ort, name: alsP.name, rolle: alsP.vorab ? 'vorab' : alsP.rolle } : als ? { als, ort: me.ort } : null, echt: req.me.rolle, ersatzGesucht, ordioSchreiben: !!ENV.ORDIO_API_KEY, offene: offeneS, ordioUrl: ENV.ORDIO_APP_URL || 'https://app.ordio.com', gebKarten, tagHeute: today(), downloads: me.vorab ? [] : dlListe(), clNoshow: me.vorab ? null : { url: clMit(clForm(me.ort), me, 'noshow'), wahl: /docs\.google\.com/.test(clForm(me.ort)) ? CL_WAHL.noshow : null }, clFormulare: me.rolle == 'coo' ? clFormulare() : undefined, vorname: q1('SELECT rufname FROM people WHERE id=?', me.id)?.rufname || null, willkVideo: (wv => wv && fs.existsSync(WV) ? { url: '/api/willkommen-video?v=' + wv.v, datum: wv.datum, vtt: fs.existsSync(WV + '.vtt') ? '/api/willkommen-video.vtt?v=' + wv.v : null, ut: wv.ut } : null)(getS('willk_video', null)), wrappedMusik: me.rolle == 'coo' ? getS('wrapped_musik', null) : undefined, teamfoto: me.ort && me.ort != 'alle' ? teamfoto(me.ort) : null, teamfotos: me.rolle == 'coo' ? Object.fromEntries(ORTE.map(o => [o, teamfoto(o)])) : undefined, vorabTage: me.rolle == 'coo' ? vorabTage() : undefined, verkn: RANG[me.rolle] >= 2 ? q('SELECT * FROM verkn').map(x => ({ v: q1('SELECT id,name,email,ort FROM people WHERE id=?', x.vid), h: q1('SELECT id,name,email,ort FROM people WHERE id=?', x.hid) })).filter(x => x.v && x.h && (me.rolle == 'coo' || (x.h.ort == me.ort && sieht(me, x.v)))) : [], einsaetze: me.vorab || me.rolle == 'coo' ? null : einsaetze(me.id), gebHeute: [...gebIds].filter(i => i == me.id || RANG[me.rolle] >= 1 || M.leute.find(p => p.id == i)?.ort == me.ort), sperre: sperrIds, sperreCfg: me.rolle == 'coo' ? sperreCfg() : undefined, letzteSchicht, serie, willkommen: willkT, willkGelesen: !!q1('SELECT willk FROM people WHERE id=?', me.id)?.willk, willkRoh: me.rolle == 'coo' ? (getS('willkommen', null) || WILLK_STD) : undefined, pushAn: !!q1('SELECT 1 FROM push_subs WHERE pid=?', me.id), prefs: prefs(q1('SELECT id,prefs FROM people WHERE id=?', me.id)), ki: !!ENV.GEMINI_API_KEY, post, gesendet, schicht, meineSchichten, dienst, wiki, plaene, standorte, darf: me.rolle == 'coo' ? ['alle', ...ORTE] : me.rolle == 'sl' ? [me.ort] : [], T: M.T, me: P[me.id], orte: ORTE, kurse, P, werte, aend, phasen: M.phasen, vapid: vapid.publicKey, rolle: ROLLE };
+  const out = { stichtag: req.me.rolle == 'coo' ? { tag: M.stichtag, vorher: M.leute.filter(p => M.bestand(p)).length, ohneDatum: M.leute.filter(p => p.rolle != 'coo' && !p.vorab && !p.eintritt && p.status == 'aktiv').length } : undefined, checkl, checkHeute, clCfg: req.me.rolle == 'coo' ? clCfg() : undefined, level: mP && me.rolle != 'coo' && !me.vorab ? levelVon(punkte(M, mP)) : null, pokal: me.vorab ? null : pokal(M, monat0), wochenfrage: mP && !me.vorab ? wochenfrageFuer(M, mP) : null, wqCfg: req.me.rolle == 'coo' ? wqCfg() : undefined, wrapped: !me.vorab && me.rolle != 'coo' ? wrappedJahr() : (req.me.rolle == 'coo' ? wrappedJahr(true) : null), vorschau: alsP ? { als: 'person', ort: me.ort, name: alsP.name, rolle: alsP.vorab ? 'vorab' : alsP.rolle } : als ? { als, ort: me.ort } : null, echt: req.me.rolle, ersatzGesucht, ordioSchreiben: !!ENV.ORDIO_API_KEY, offene: offeneS, ordioUrl: ENV.ORDIO_APP_URL || 'https://app.ordio.com', gebKarten, tagHeute: today(), qk: me.rolle == 'sl' ? { link: QK_LINK, erledigt: q1('SELECT ts,name FROM qk WHERE ort=? AND monat=?', me.ort, monatB()) || null } : me.rolle == 'coo' ? { link: QK_LINK, orte: Object.fromEntries(ORTE.map(o => [o, q1('SELECT ts,name FROM qk WHERE ort=? AND monat=?', o, monatB()) || null])) } : undefined, downloads: me.vorab ? [] : dlListe(), clNoshow: me.vorab ? null : { url: clMit(clLink(me.ort, 'noshow'), me, 'noshow'), wahl: /docs\.google\.com/.test(clForm(me.ort)) ? CL_WAHL.noshow : null }, clFormulare: me.rolle == 'coo' ? clFormulare() : undefined, vorname: q1('SELECT rufname FROM people WHERE id=?', me.id)?.rufname || null, willkVideo: (wv => wv && fs.existsSync(WV) ? { url: '/api/willkommen-video?v=' + wv.v, datum: wv.datum, vtt: fs.existsSync(WV + '.vtt') ? '/api/willkommen-video.vtt?v=' + wv.v : null, ut: wv.ut } : null)(getS('willk_video', null)), wrappedMusik: me.rolle == 'coo' ? getS('wrapped_musik', null) : undefined, teamfoto: me.ort && me.ort != 'alle' ? teamfoto(me.ort) : null, teamfotos: me.rolle == 'coo' ? Object.fromEntries(ORTE.map(o => [o, teamfoto(o)])) : undefined, vorabTage: me.rolle == 'coo' ? vorabTage() : undefined, verkn: RANG[me.rolle] >= 2 ? q('SELECT * FROM verkn').map(x => ({ v: q1('SELECT id,name,email,ort FROM people WHERE id=?', x.vid), h: q1('SELECT id,name,email,ort FROM people WHERE id=?', x.hid) })).filter(x => x.v && x.h && (me.rolle == 'coo' || (x.h.ort == me.ort && sieht(me, x.v)))) : [], einsaetze: me.vorab || me.rolle == 'coo' ? null : einsaetze(me.id), gebHeute: [...gebIds].filter(i => i == me.id || RANG[me.rolle] >= 1 || M.leute.find(p => p.id == i)?.ort == me.ort), sperre: sperrIds, sperreCfg: me.rolle == 'coo' ? sperreCfg() : undefined, letzteSchicht, serie, willkommen: willkT, willkGelesen: !!q1('SELECT willk FROM people WHERE id=?', me.id)?.willk, willkRoh: me.rolle == 'coo' ? (getS('willkommen', null) || WILLK_STD) : undefined, pushAn: !!q1('SELECT 1 FROM push_subs WHERE pid=?', me.id), prefs: prefs(q1('SELECT id,prefs FROM people WHERE id=?', me.id)), ki: !!ENV.GEMINI_API_KEY, post, gesendet, schicht, meineSchichten, dienst, wiki, plaene, standorte, darf: me.rolle == 'coo' ? ['alle', ...ORTE] : me.rolle == 'sl' ? [me.ort] : [], T: M.T, me: P[me.id], orte: ORTE, kurse, P, werte, aend, phasen: M.phasen, vapid: vapid.publicKey, rolle: ROLLE };
   if (me.rolle == 'coo') {
     out.entwuerfe = q("SELECT id,titel,status,hinweis,version,fortschritt,kat FROM courses WHERE status!='live' AND status!='archiv' ORDER BY id DESC").map(c => ({ ...c, platz: warteplatz(c.id) }));
     out.mails = q('SELECT an,betreff,tag,ok FROM mail_log ORDER BY rowid DESC LIMIT 60');
@@ -598,6 +598,7 @@ async function ordioHeaderSuchen() {
   return null;
 }
 if (process.argv[2] == 'feedbackfotos') feedbackFotos().then(r => { console.log(JSON.stringify(r, null, 1)); process.exit(0); }, e => { console.log('FEHLER:', e.message); process.exit(1); });
+else if (process.argv[2] == 'fbcheck') setTimeout(async () => { console.log(await feedbackChecklisten().catch(e => ({ ok: false, grund: e.message }))); process.exit(0); }, 0);
 else if (process.argv[2] == 'ordiomails') (async () => { console.log(await ordioMails()); process.exit(0); })();
 else if (process.argv[2] == 'ordiodiagnose') (async () => {
   const kopf = { 'content-type': 'application/json', accept: 'application/json', [ENV.ORDIO_AUTH_HEADER || 'Authorization']: (ENV.ORDIO_AUTH_PREFIX ?? 'Bearer ') + ENV.ORDIO_API_KEY };
@@ -1366,26 +1367,69 @@ app.post('/api/checkliste/extern', express.json(), (req, res) => {
 // ---------- Checklisten für erste und letzte Schicht ----------
 const CL_N = { erste: 'Checkliste erste Schicht', letzte: 'Checkliste letzte Schicht', runner: 'Checkliste Runner-Schicht', teamlead: 'Checkliste Teamlead' };
 // Je Standort ein Google-Formular mit allen Listen (erste, letzte, Runner, Gruppe nicht erschienen)
-const CL_FORM_STD = { 'München': 'https://docs.google.com/forms/d/e/1FAIpQLScJK6sy1hYB1w2PCHOBGRoz2i0aHJe996PUZm3bJU2Yk7A6KQ/viewform', 'Berlin': 'https://docs.google.com/forms/d/e/1FAIpQLScYTO4CQFGAKd2Kd3cc98eTSWKtUNxVyJpvQ-zvCFyWg_v3vQ/viewform', 'Düsseldorf': 'https://docs.google.com/forms/d/e/1FAIpQLScwKzv08jawUtZGBKNjVGG4jyx0Qgw4B4dPh3VcB1sS7bFFBA/viewform', 'Hamburg': 'https://docs.google.com/forms/d/e/1FAIpQLSfbV-u2PraqwaibK-qpX5RaudIqUcBYPaJo-5JF8kb_ILJqSg/viewform' };
-const clFormulare = () => ({ ...CL_FORM_STD, ...(getS('checkl_formulare', {}) || {}) });
+const CL_GOOGLE_ALT = Object.values({ 'München': 'https://docs.google.com/forms/d/e/1FAIpQLScJK6sy1hYB1w2PCHOBGRoz2i0aHJe996PUZm3bJU2Yk7A6KQ/viewform', 'Berlin': 'https://docs.google.com/forms/d/e/1FAIpQLScYTO4CQFGAKd2Kd3cc98eTSWKtUNxVyJpvQ-zvCFyWg_v3vQ/viewform', 'Düsseldorf': 'https://docs.google.com/forms/d/e/1FAIpQLScwKzv08jawUtZGBKNjVGG4jyx0Qgw4B4dPh3VcB1sS7bFFBA/viewform', 'Hamburg': 'https://docs.google.com/forms/d/e/1FAIpQLSfbV-u2PraqwaibK-qpX5RaudIqUcBYPaJo-5JF8kb_ILJqSg/viewform' });
+// Checklisten im Feedback-Tool: je Standort ein Basis-Link, die Liste kommt als ?liste=… dazu
+const FB_BASIS = (ENV.FEEDBACK_ORIGIN || 'https://feedback.yourshowdown.com').replace(/\/$/, '');
+const CL_FORM_STD = { 'München': FB_BASIS + '/c/muenchen', 'Berlin': FB_BASIS + '/c/berlin-kreuzberg', 'Düsseldorf': FB_BASIS + '/c/duesseldorf', 'Hamburg': FB_BASIS + '/c/hamburg' };
+const CL_LISTE = { erste: 'erste-schicht-des-tages', letzte: 'letzte-schicht-des-tages', runner: 'runner-schicht', noshow: 'gruppe-ist-nicht-erschienen-to-dos', teamlead: 'teamlead' };
+const CL_TL_ORTE = ['München'];  // Teamlead-Liste gibt es bisher nur in München
+const QK_LINK = FB_BASIS + '/c/standortleitung?liste=qualitaetskontrolle-monatlich';
+const clFormulare = () => { const g = getS('checkl_formulare', {}) || {}; return Object.fromEntries(ORTE.map(o => [o, g[o] && !CL_GOOGLE_ALT.includes(g[o]) ? g[o] : CL_FORM_STD[o] || ''])); };
 const clForm = ort => clFormulare()[ort] || '';
+const clLink = (ort, art) => { const b = clForm(ort); if (!b || /docs\.google\.com/.test(b)) return b; return b + (b.includes('?') ? '&' : '?') + 'liste=' + encodeURIComponent(CL_LISTE[art] || art); };
 const CL_WAHL = { erste: '🌅 Erste Schicht des Tages', letzte: '🌆 Letzte Schicht des Tages', runner: '🏃‍♂️ Runner Schicht', teamlead: '🌟 Teamlead', noshow: '❌ Gruppe ist nicht erschienen - To Dos' };
 const istRunner = x => /runner/i.test(x.position || '');
 // Teamlead-Schicht: Position „Teamlead“ in Ordio, oder die Person ist in der App Teamlead
 const istTL = x => /team ?lead/i.test(x.position || '') || (x.pid && q1("SELECT 1 FROM people WHERE id=? AND rolle='tl'", x.pid));
-const clArten = x => [...(['erste', 'letzte'].includes(x.tag) ? [x.tag] : []), ...(istRunner(x) ? ['runner'] : []), ...(istTL(x) ? ['teamlead'] : [])];
+const clArten = x => [...(['erste', 'letzte'].includes(x.tag) ? [x.tag] : []), ...(istRunner(x) ? ['runner'] : []), ...(istTL(x) && CL_TL_ORTE.includes(x.ort) ? ['teamlead'] : [])];
 const clCfg = () => ({ erste: '', letzte: '', ...getS('checklisten', {}) });
 const clMit = (u, p, art) => !u || /docs\.google\.com/.test(u) ? u : u + (u.includes('?') ? '&' : '?') + new URLSearchParams({ pnr: p.id, art, ort: p.ort || '' });
-const clUrl = (art, ort) => { const c = clCfg()[art]; return (typeof c == 'object' && c ? (c[ort] || c.alle || '') : (c || '')) || clForm(ort); };
+const clUrl = (art, ort) => clLink(ort, art);
 const heuteGrenzen = () => { const T = tagNr(Date.now()), a = Date.now() - (Date.now() - new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Berlin' })).getTime()) ; const b = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Berlin' })); b.setHours(0, 0, 0, 0); const off = Date.now() - new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Berlin' })).getTime(); return { T, von: b.getTime() + off, bis: b.getTime() + off + 864e5 }; };
 app.post('/api/checkliste', auth, (req, res) => {
   const art = req.body?.art; if (!CL_N[art]) return res.status(400).end(); const g = heuteGrenzen();
-  const hat = art == 'runner' || art == 'teamlead' ? q('SELECT pid,position FROM schichten WHERE pid=? AND start<? AND ende>?', req.me.id, g.bis, g.von).some(art == 'runner' ? istRunner : istTL) : !!q1('SELECT 1 FROM schichten WHERE pid=? AND tag=? AND start<? AND ende>?', req.me.id, art, g.bis, g.von);
+  const hat = art == 'runner' || art == 'teamlead' ? q('SELECT pid,ort,position FROM schichten WHERE pid=? AND start<? AND ende>?', req.me.id, g.bis, g.von).some(art == 'runner' ? istRunner : istTL) : !!q1('SELECT 1 FROM schichten WHERE pid=? AND tag=? AND start<? AND ende>?', req.me.id, art, g.bis, g.von);
   if (!hat) return res.status(400).json({ err: 'Du hast heute keine ' + { erste: 'erste Schicht', letzte: 'letzte Schicht', runner: 'Runner-Schicht', teamlead: 'Teamlead-Schicht' }[art] + '.' });
   run('INSERT OR REPLACE INTO checkl(pid,tag,art,ts) VALUES(?,?,?,?)', req.me.id, g.T, art, Date.now()); res.json({ ok: 1 });
 });
 app.put('/api/checklisten', auth, coo, (req, res) => { const u = x => { x = String(x || '').trim(); return /^https?:\/\//.test(x) ? x.slice(0, 500) : ''; }; const f = req.body?.formulare || {}; setS('checkl_formulare', Object.fromEntries(ORTE.map(o => [o, u(f[o]) || CL_FORM_STD[o] || '']))); res.json({ ok: 1 }); });
+
+// Erledigt-Status aus dem Feedback-Tool abholen (alle 10 Minuten): hakt Checklisten ab und merkt sich die monatliche Qualitätskontrolle
+db.exec('CREATE TABLE IF NOT EXISTS qk(ort TEXT,monat TEXT,ts INTEGER,name TEXT,PRIMARY KEY(ort,monat))');
+const ortVon = n => { const x = slug(String(n || '')); return ORTE.find(o => x.includes(slug(o))) || null; };
+const monatB = (ms = Date.now()) => new Date(ms).toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' }).slice(0, 7);
+async function feedbackChecklisten() {
+  if (!ENV.FEEDBACK_KEY) return { ok: false, grund: 'kein FEEDBACK_KEY' };
+  const tag = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' });
+  const r = await fetch(`${FB_BASIS}/api/crew/checklisten?datum=${tag}`, { headers: { 'x-key': ENV.FEEDBACK_KEY, accept: 'application/json' } });
+  if (!r.ok) return { ok: false, grund: 'HTTP ' + r.status };
+  const j = await r.json(), g = heuteGrenzen(), ART = Object.fromEntries(Object.entries(CL_LISTE).map(([a, l]) => [l, a])); let n = 0;
+  const heute = q('SELECT * FROM schichten WHERE pid IS NOT NULL AND start<? AND ende>?', g.bis, g.von);
+  for (const l of j.listen || []) {
+    if (!l.erledigt) continue;
+    if (l.art == 'standortleitung') { for (const e of l.eintraege || []) { const o = ortVon(e.ort); if (o && !q1('SELECT 1 FROM qk WHERE ort=? AND monat=?', o, monatB(Date.parse(e.zeit) || Date.now()))) { run('INSERT INTO qk VALUES(?,?,?,?)', o, monatB(Date.parse(e.zeit) || Date.now()), Date.parse(e.zeit) || Date.now(), String(e.name || '').slice(0, 80)); n++; } } continue; }
+    const art = ART[l.liste], ort = ortVon(l.ort); if (!art || !ort) continue;
+    if (art == 'noshow') { for (const e of l.eintraege || []) for (const le of q("SELECT * FROM people WHERE status='aktiv' AND rolle IN ('sl','tl') AND ort=?", ort)) await notify(le, `fbnoshow|${ort}|${e.zeit}|${le.id}`, 'Gruppe nicht erschienen', `${esc(e.name || 'Jemand')} hat gemeldet, dass eine Gruppe nicht erschienen ist, und die To-dos ausgefüllt.`, { mail: false, url: '/' }); continue; }
+    // Wer heute an diesem Standort diese Schichtart hat, gilt als erledigt (bei Namensgleichheit nur diese Person)
+    const kand = heute.filter(x => x.ort == ort && clArten(x).includes(art)).map(x => x.pid).filter((v, i, a) => a.indexOf(v) == i);
+    const namen = (l.eintraege || []).map(e => slug(String(e.name || ''))).filter(Boolean);
+    const treffer = kand.filter(pid => { const nm = slug(q1('SELECT name FROM people WHERE id=?', pid)?.name || ''); return namen.some(x => x && (nm.startsWith(x) || x.startsWith(nm.split('-')[0]))); });
+    for (const pid of treffer.length ? treffer : kand) if (!q1('SELECT 1 FROM checkl WHERE pid=? AND tag=? AND art=?', pid, g.T, art)) { run('INSERT OR REPLACE INTO checkl(pid,tag,art,ts) VALUES(?,?,?,?)', pid, g.T, art, Date.now()); n++; }
+  }
+  return { ok: true, neu: n };
+}
+// Monatliche Qualitätskontrolle: am 1. Hinweis an die Standortleitungen, ab dem 20. Erinnerung, solange offen
+async function qkLauf() {
+  const d = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Berlin' })), mo = monatB(), t = d.getDate(); if (d.getHours() < 10) return;
+  for (const sl of q("SELECT * FROM people WHERE rolle='sl' AND status='aktiv'")) {
+    if (q1('SELECT 1 FROM qk WHERE ort=? AND monat=?', sl.ort, mo)) continue;
+    if (t == 1) await notify(sl, `qk1|${sl.ort}|${mo}|${sl.id}`, 'Monatliche Qualitätskontrolle', `Bitte fülle diesen Monat die Qualitätskontrolle für ${esc(sl.ort)} aus. Den Link findest du auf deiner Startseite.`, { mail: false, url: '/' });
+    if (t >= 20) await notify(sl, `qk2|${sl.ort}|${mo}|${sl.id}|${Math.floor(t / 5)}`, 'Erinnerung: Qualitätskontrolle', `Die Qualitätskontrolle für ${esc(sl.ort)} ist diesen Monat noch offen.`, { mail: false, url: '/' });
+  }
+}
 async function checklistenLauf() {
+  try { await feedbackChecklisten(); } catch (e) { log('Checklisten', 'Feedback-Tool: ' + e.message); }
+  try { await qkLauf(); } catch (e) { log('Checklisten', 'Qualitätskontrolle: ' + e.message); }
   const jetzt = Date.now(), g = heuteGrenzen();
   const liste = q("SELECT * FROM schichten WHERE pid IS NOT NULL AND start<? AND ende>?", g.bis, g.von).flatMap(x => clArten(x).map(tag => ({ ...x, tag })));
   for (const x of liste) {
@@ -1394,9 +1438,11 @@ async function checklistenLauf() {
     // 1. Hinweis: zu Schichtbeginn (letzte Schicht: 45 Minuten vor Ende)
     const ziel = x.tag == 'letzte' ? x.ende - 45 * 60e3 : x.start;
     if (jetzt >= ziel && jetzt <= ziel + 3600e3) await notify(p, `cl|${x.pid}|${g.T}|${x.tag}`, CL_N[x.tag], { erste: 'Du hast heute die erste Schicht. Bitte geh die Checkliste durch und hake sie in der App ab.', letzte: 'Du hast heute die letzte Schicht. Denk vor dem Gehen an die Checkliste und hake sie in der App ab.', runner: 'Du hast heute eine Runner-Schicht. Bitte geh die Checkliste durch und hake sie in der App ab.', teamlead: 'Du bist heute als Teamlead eingeteilt. Bitte geh die Teamlead-Checkliste durch und hake sie in der App ab.' }[x.tag], { mail: false, url: '/' });
-    // 2. Erinnerung, wenn noch nicht abgehakt: erste und Runner 60 Minuten nach Beginn, letzte zum Schichtende
-    const z2 = x.tag == 'letzte' ? x.ende : x.start + 60 * 60e3;
-    if (jetzt >= z2 && jetzt <= z2 + 2 * 3600e3) await notify(p, `cl2|${x.pid}|${g.T}|${x.tag}`, 'Erinnerung: ' + CL_N[x.tag], 'Die Checkliste ist noch nicht abgehakt. Bitte jetzt ausfüllen und in der App auf „Erledigt“ tippen.', { mail: false, url: '/' });
+    // 2. Erinnerung zur Fälligkeit: erste und Teamlead 30 Minuten nach Beginn, Runner zur Mitte, letzte zum Schichtende
+    const z2 = x.tag == 'letzte' ? x.ende : x.tag == 'runner' ? Math.round((x.start + x.ende) / 2) : x.start + 30 * 60e3;
+    if (jetzt >= z2 && jetzt <= z2 + 2 * 3600e3) await notify(p, `cl2|${x.pid}|${g.T}|${x.tag}`, 'Erinnerung: ' + CL_N[x.tag], 'Die Checkliste ist noch nicht ausgefüllt. Bitte jetzt erledigen.', { mail: false, url: '/' });
+    // 3. Noch 30 Minuten später offen: Hinweis an Teamlead und Standortleitung des Standorts
+    if (jetzt >= z2 + 30 * 60e3 && jetzt <= z2 + 3 * 3600e3) for (const l of q("SELECT * FROM people WHERE status='aktiv' AND rolle IN ('sl','tl') AND ort=? AND id!=?", x.ort, x.pid)) await notify(l, `cl3|${x.pid}|${g.T}|${x.tag}|${l.id}`, CL_N[x.tag] + ' fehlt', `${esc(p.name)} hat die ${esc(CL_N[x.tag])} heute noch nicht ausgefüllt.`, { mail: false, url: '/' });
   }
 }
 setInterval(() => checklistenLauf().catch(e => log('Checklisten', e.message)), 10 * 60e3);
@@ -1494,4 +1540,4 @@ if (cmd == 'coo') {
   const pin = newPin(); run('UPDATE people SET pin_hash=? WHERE id=?', hash(pin), nr); console.log(`\nCOO-Zugang angelegt.\nPersonalnummer: ${nr}\nPIN: ${pin}\n`); process.exit(0);
 } else if (cmd == 'demo') {
   require('./demo')({ q, q1, run, today, hash, ORTE }); console.log('Beispieldaten angelegt (PIN aller Beispielpersonen: 123456).'); process.exit(0);
-} else if (!['mailtest', 'ordiotest', 'ordiodiagnose', 'ordiomails'].includes(cmd)) app.listen(PORT, '127.0.0.1', () => log(`Showdown Crew läuft auf Port ${PORT} (${BASE_URL}). Mail: ${mailer ? 'an' : 'aus'}, KI: ${ENV.GEMINI_API_KEY ? 'an' : 'aus'}`));
+} else if (!['mailtest', 'ordiotest', 'ordiodiagnose', 'ordiomails', 'fbcheck'].includes(cmd)) app.listen(PORT, '127.0.0.1', () => log(`Showdown Crew läuft auf Port ${PORT} (${BASE_URL}). Mail: ${mailer ? 'an' : 'aus'}, KI: ${ENV.GEMINI_API_KEY ? 'an' : 'aus'}`));
