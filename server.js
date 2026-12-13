@@ -1189,35 +1189,40 @@ async function ordioZuweisen(pruefPfad, ausfPfad, body, bestaetigt) {
   if (!a.ok) { const g2 = gruende(a.j); return { err: grundText(g2) || (a.j?.message ? String(a.j.message).slice(0, 200) : 'Ordio hat die Übernahme abgelehnt (' + a.status + ').') }; }
   return { ok: 1 };
 }
+// COO darf in der Vorschau für eine Person handeln (z. B. Testtausch); alle anderen nur für sich selbst
+const wer = req => req.me.rolle == 'coo' && req.body?.fuer ? (q1("SELECT * FROM people WHERE id=? AND status='aktiv'", String(req.body.fuer)) || req.me) : req.me;
 app.post('/api/tausch/suchen', auth, async (req, res) => {
-  const x = q1('SELECT * FROM schichten WHERE id=? AND pid=?', +req.body?.id, req.me.id), an = req.body?.an !== false; if (!x) return res.status(404).json({ err: 'Schicht nicht gefunden.' });
+  const me = wer(req);
+  const x = q1('SELECT * FROM schichten WHERE id=? AND pid=?', +req.body?.id, me.id), an = req.body?.an !== false; if (!x) return res.status(404).json({ err: 'Schicht nicht gefunden.' });
   if (!x.osid || !x.oeid) return res.status(400).json({ err: 'Diese Schicht kann nur direkt in Ordio getauscht werden.' }); if (x.start <= Date.now()) return res.status(400).json({ err: 'Die Schicht hat schon begonnen.' });
   const r = await ordioReq('PUT', `/api/v3/shifts/${encodeURIComponent(x.osid)}/replacement-search/${encodeURIComponent(x.oeid)}`, { search_for_replacement: an });
   if (r.status == 401 || r.status == 403) return res.status(400).json({ err: 'Der Ordio-Schlüssel darf den Dienstplan nicht ändern.' });
   if (!r.ok) return res.status(400).json({ err: GRUND[r.j?.code] || r.j?.message || 'Ordio hat abgelehnt (' + r.status + ').' });
   run('UPDATE schichten SET ersatz=? WHERE id=?', an ? 1 : 0, x.id);
-  if (an) for (const k of q("SELECT * FROM people WHERE ort=? AND status='aktiv' AND vorab IS NULL AND id!=? AND rolle IN ('gm','tl','sl')", x.ort, req.me.id)) notify(k, `ersatz|${x.id}|${k.id}`, 'Ersatz gesucht', `${esc(req.me.name.split(' ')[0])} sucht Ersatz: ${esc(schichtText(x))}. Du kannst die Schicht in der App übernehmen.`, { mail: false, url: '/#plaene' });
+  if (an) for (const k of q("SELECT * FROM people WHERE ort=? AND status='aktiv' AND vorab IS NULL AND id!=? AND rolle IN ('gm','tl','sl')", x.ort, me.id)) notify(k, `ersatz|${x.id}|${k.id}`, 'Ersatz gesucht', `${esc(me.name.split(' ')[0])} sucht Ersatz: ${esc(schichtText(x))}. Du kannst die Schicht in der App übernehmen.`, { mail: false, url: '/#plaene' });
   res.json({ ok: 1 });
 });
 app.post('/api/tausch/uebernehmen', auth, async (req, res) => {
-  const x = q1('SELECT * FROM schichten WHERE id=? AND ersatz=1', +req.body?.id); if (!x || (x.ort != req.me.ort && req.me.rolle != 'coo') || x.pid == req.me.id) return res.status(404).json({ err: 'Für diese Schicht wird kein Ersatz mehr gesucht.' });
+  const me = wer(req);
+  const x = q1('SELECT * FROM schichten WHERE id=? AND ersatz=1', +req.body?.id); if (!x || (x.ort != me.ort && me.rolle != 'coo') || x.pid == me.id) return res.status(404).json({ err: 'Für diese Schicht wird kein Ersatz mehr gesucht.' });
   if (!x.osid || !x.ocid) return res.status(400).json({ err: 'Diese Schicht bitte direkt in Ordio übernehmen.' });
-  const meinO = await ordioIdVon(req.me); if (!meinO) return res.status(400).json({ err: 'Dein Ordio-Konto ist noch nicht mit der App verknüpft. Das passiert automatisch, sobald du eine Schicht in Ordio hast. Bis dahin bitte direkt in Ordio übernehmen.' });
+  const meinO = await ordioIdVon(me); if (!meinO) return res.status(400).json({ err: 'Dein Ordio-Konto ist noch nicht mit der App verknüpft. Das passiert automatisch, sobald du eine Schicht in Ordio hast. Bis dahin bitte direkt in Ordio übernehmen.' });
   const r = await ordioZuweisen(`/api/v3/shifts/${encodeURIComponent(x.osid)}/replace-candidate/${encodeURIComponent(x.ocid)}/validate`, `/api/v3/shifts/${encodeURIComponent(x.osid)}/replace-candidate/${encodeURIComponent(x.ocid)}`, { employee_id: meinO }, !!req.body?.bestaetigt);
   if (!r.ok) return res.status(r.warnung ? 200 : 400).json(r);
   const alt = x.pid && q1('SELECT * FROM people WHERE id=?', x.pid);
-  run('UPDATE schichten SET pid=?,name=NULL,ersatz=0,ocid=NULL,oeid=? WHERE id=?', req.me.id, meinO, x.id);
-  if (alt) notify(alt, `uebern|${x.id}|${req.me.id}`, 'Ersatz gefunden', `${esc(req.me.name)} übernimmt deine Schicht ${esc(schichtText(x))}. Sie ist in Ordio umgetragen.`, { mail: true, url: '/#plaene', force: false });
+  run('UPDATE schichten SET pid=?,name=NULL,ersatz=0,ocid=NULL,oeid=? WHERE id=?', me.id, meinO, x.id);
+  if (alt) notify(alt, `uebern|${x.id}|${me.id}`, 'Ersatz gefunden', `${esc(me.name)} übernimmt deine Schicht ${esc(schichtText(x))}. Sie ist in Ordio umgetragen.`, { mail: true, url: '/#plaene', force: false });
   setTimeout(() => ordioSync().catch(() => {}), 3000); res.json({ ok: 1 });
 });
 app.post('/api/offen/uebernehmen', auth, async (req, res) => {
-  const x = q1('SELECT * FROM offene WHERE id=?', +req.body?.id); if (!x || (x.ort != req.me.ort && req.me.rolle != 'coo') || req.me.vorab) return res.status(404).json({ err: 'Die Schicht ist nicht mehr offen.' });
+  const me = wer(req);
+  const x = q1('SELECT * FROM offene WHERE id=?', +req.body?.id); if (!x || (x.ort != me.ort && me.rolle != 'coo') || me.vorab) return res.status(404).json({ err: 'Die Schicht ist nicht mehr offen.' });
   if (!x.osid) return res.status(400).json({ err: 'Diese Schicht bitte direkt in Ordio übernehmen.' });
-  const meinO = await ordioIdVon(req.me); if (!meinO) return res.status(400).json({ err: 'Dein Ordio-Konto ist noch nicht mit der App verknüpft. Bitte direkt in Ordio bewerben.' });
+  const meinO = await ordioIdVon(me); if (!meinO) return res.status(400).json({ err: 'Dein Ordio-Konto ist noch nicht mit der App verknüpft. Bitte direkt in Ordio bewerben.' });
   const r = await ordioZuweisen(`/api/v3/shifts/${encodeURIComponent(x.osid)}/add-candidate/${encodeURIComponent(meinO)}/validate`, `/api/v3/shifts/${encodeURIComponent(x.osid)}/add-candidate/${encodeURIComponent(meinO)}`, {}, !!req.body?.bestaetigt);
   if (!r.ok) return res.status(r.warnung ? 200 : 400).json(r);
   run('UPDATE offene SET frei=frei-1 WHERE id=?', x.id); run('DELETE FROM offene WHERE id=? AND frei<=0', x.id);
-  run('INSERT INTO schichten(pid,ort,start,ende,position,osid,oeid) VALUES(?,?,?,?,?,?,?)', req.me.id, x.ort, x.start, x.ende, x.position, x.osid, meinO);
+  run('INSERT INTO schichten(pid,ort,start,ende,position,osid,oeid) VALUES(?,?,?,?,?,?,?)', me.id, x.ort, x.start, x.ende, x.position, x.osid, meinO);
   setTimeout(() => ordioSync().catch(() => {}), 3000); res.json({ ok: 1 });
 });
 // ---------- Gamification: Punkte, Level, Standort-Pokal, Quizfrage der Woche, Wrapped ----------
