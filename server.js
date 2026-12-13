@@ -545,6 +545,7 @@ function ordioVerarbeiten(items, von, bis) {
       if (!status.includes(String(c.status))) continue;
       const nr = String(c.employee?.employee_number || '').trim(), mail = String(c.employee?.email || '').trim();
       const p = (nr && q1("SELECT id,ort FROM people WHERE id=? AND status!='ausgetreten'", nr)) || (mail && q1("SELECT id,ort FROM people WHERE lower(email)=lower(?) AND status!='ausgetreten'", mail));
+      if (p && nr && mail && p.id == nr && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) run("UPDATE people SET email=? WHERE id=? AND COALESCE(email,'')=''", mail.toLowerCase(), p.id);
       const nm = ((c.employee?.first_name || '') + ' ' + (c.employee?.second_name || '')).trim(), tel = String(c.employee?.phone || '').trim().slice(0, 40);
       const oinfo = { tag: schichtTag(sh), oid: sh.id != null ? String(sh.id) : null, ocid: c.id != null ? String(c.id) : null, oeid: String(c.employee?.id ?? c.employee_id ?? '') || null, ersatz: String(c.status) == '3' ? 1 : 0 };
       if (!p) { unbekannt.add(nr || mail || nm); if (ort) liste.push({ pid: null, tel, name: nm || nr, ort, start: st, ende: en, position: ordioPos(sh.branch_working_area?.working_area?.name, ortName), ...oinfo }); continue; }
@@ -594,6 +595,7 @@ async function ordioHeaderSuchen() {
   return null;
 }
 if (process.argv[2] == 'feedbackfotos') feedbackFotos().then(r => { console.log(JSON.stringify(r, null, 1)); process.exit(0); }, e => { console.log('FEHLER:', e.message); process.exit(1); });
+else if (process.argv[2] == 'ordiomails') (async () => { console.log(await ordioMails()); process.exit(0); })();
 else if (process.argv[2] == 'ordiodiagnose') (async () => {
   const kopf = { 'content-type': 'application/json', accept: 'application/json', [ENV.ORDIO_AUTH_HEADER || 'Authorization']: (ENV.ORDIO_AUTH_PREFIX ?? 'Bearer ') + ENV.ORDIO_API_KEY };
   for (let t = 0; t < 8; t++) {
@@ -956,11 +958,13 @@ app.post('/api/hr-sync', async (req, res) => {
   const rows = Array.isArray(req.body.rows) ? req.body.rows : [], bericht = { neu: 0, geaendert: 0, ausgetreten: 0, fehler: [] }, ids = new Set();
   const feld = (r, ...n) => { for (const k of Object.keys(r)) if (n.some(x => k.toLowerCase().replace(/[^a-zäöü]/g, '').includes(x))) return String(r[k] ?? '').trim(); return ''; };
   for (const r of rows) {
-    const tel = feld(r, 'telefon', 'handy', 'mobil', 'phone'), id = feld(r, 'personalnummer', 'persnr', 'nummer'), name = feld(r, 'name'), email = feld(r, 'email', 'mail'), ortT = feld(r, 'standort', 'ort'), st = statusVon(feld(r, 'status')), rolle = rolleVon(feld(r, 'rolle', 'titel', 'position', 'funktion'), name);
+    const tel = feld(r, 'telefon', 'handy', 'mobil', 'phone'), id = feld(r, 'personalnummer', 'persnr', 'nummer'), name = feld(r, 'name');
+    let email = feld(r, 'email', 'mail'); const ortT = feld(r, 'standort', 'ort'), st = statusVon(feld(r, 'status')), rolle = rolleVon(feld(r, 'rolle', 'titel', 'position', 'funktion'), name);
     if (!id) continue; ids.add(id); if (rolle == 'skip') continue;
     const ort = rolle == 'coo' ? 'alle' : ORTE.find(o => slug(o) == slug(ortT)); if (!ort) { bericht.fehler.push(`${id}: Standort „${ortT}“ unbekannt`); continue; }
-    if (!email && st == 'aktiv') bericht.fehler.push(`${id}: E-Mail fehlt`);
     const alt = q1('SELECT * FROM people WHERE id=?', id);
+    if (!email && alt?.email) { email = alt.email; bericht.mailAusOrdio = (bericht.mailAusOrdio || 0) + 1; }
+    if (!email && st == 'aktiv') bericht.fehler.push(`${id}: E-Mail fehlt`);
     const rolleNeu = alt => alt && alt.rolle == 'tl' && rolle == 'gm' ? 'tl' : rolle;
     if (tel) setTimeout(() => run('UPDATE people SET telefon=? WHERE id=?', tel.slice(0, 40), id), 0);
     { const ev = feld(r, 'eintritt', 'beginn', 'startdatum'); let ed = null, m; if ((m = ev.match(/^(\d{1,2})\.(\d{1,2})\.(\d{2,4})/))) ed = Math.floor(Date.UTC(+m[3] < 100 ? 2000 + +m[3] : +m[3], +m[2] - 1, +m[1]) / 864e5); else if ((m = ev.match(/^(\d{4})-(\d{2})-(\d{2})/))) ed = Math.floor(Date.UTC(+m[1], +m[2] - 1, +m[3]) / 864e5); if (ed) setTimeout(() => run('UPDATE people SET eintritt=? WHERE id=?', ed, id), 0); }
@@ -1150,6 +1154,15 @@ async function ordioReq(method, pfad, body) {
 const GRUND = { shift_not_found: 'Die Schicht gibt es nicht mehr', shift_inactive: 'Die Schicht wurde gelöscht', no_permission: 'Keine Berechtigung in Ordio', employee_inactive: 'Dein Ordio-Konto ist nicht aktiv', not_in_working_area: 'Du bist in Ordio nicht für diesen Bereich eingetragen', missing_skill: 'Dir fehlt in Ordio die passende Qualifikation', before_employment_start: 'Deine Anstellung hat noch nicht begonnen', after_employment_end: 'Deine Anstellung ist dann schon beendet', absence: 'Du bist an dem Tag abwesend', already_assigned: 'Du bist schon eingeteilt', replacement_pending: 'Für die Schicht läuft schon eine Übernahme', shift_full: 'Die Schicht ist schon voll', overlap: 'Du hast zur gleichen Zeit schon eine Schicht', position_required: 'Position fehlt', absence_half_day: 'Du hast an dem Tag einen halben Tag frei', absence_pending: 'Du hast für den Tag einen offenen Abwesenheitsantrag', availability_unavailable: 'Du hast dich für die Zeit als nicht verfügbar eingetragen', availability_partial: 'Du bist nur teilweise verfügbar', limit_week: 'Damit überschreitest du deine Wochenstunden', limit_month: 'Damit überschreitest du deine Monatsgrenze', rest_time: 'Die Ruhezeit zwischen zwei Schichten wäre zu kurz', underage: 'Jugendschutz: nicht erlaubt', short_term_limit: 'Grenze für kurzfristige Beschäftigung erreicht', double_occupancy: 'Du hast zur gleichen Zeit schon eine Schicht', not_searching_replacement: 'Für die Schicht wird kein Ersatz mehr gesucht', shift_started: 'Die Schicht hat schon begonnen', take_over_pending: 'Für die Schicht läuft schon eine Übernahme', not_assigned: 'Du bist für die Schicht nicht mehr eingeteilt', replacement_search_not_allowed: 'Für diese Schicht ist die Ersatzsuche in Ordio nicht erlaubt', shift_not_open: 'Die Schicht ist nicht mehr offen' };
 const gruende = j => { const l = j?.reasons || j?.data?.reasons || j?.errors || []; return (Array.isArray(l) ? l : []).map(r => typeof r == 'string' ? { code: r, blockiert: true } : { code: r.code || r.reason || r.type, blockiert: r.blocking ?? r.is_blocking ?? (r.severity ? /block|error/i.test(r.severity) : (r.level ? /block|error/i.test(r.level) : true)) }); };
 const grundText = l => l.map(r => GRUND[r.code] || r.code).filter(Boolean).join('. ');
+
+// Fehlende E-Mail-Adressen aus Ordio ergänzen (Abgleich über die Personalnummer). Das HR-Sheet bleibt führend: Steht dort eine Adresse, gilt diese.
+async function ordioMails() {
+  if (!ENV.ORDIO_API_KEY) return { ok: false, grund: 'kein ORDIO_API_KEY' };
+  const ohne = q("SELECT id FROM people WHERE status!='ausgetreten' AND vorab IS NULL AND COALESCE(email,'')='' AND rolle!='coo'"); if (!ohne.length) return { ok: true, ergaenzt: 0, offen: 0 };
+  const alle = []; for (const pfad of ['employees/minimal', 'employees']) { try { const r = await ordioReq('GET', `/api/v3/companies/${ENV.ORDIO_COMPANY || 2299}/${pfad}`); const l = r.j?.data?.items || r.j?.items || r.j?.data || (Array.isArray(r.j) ? r.j : []); if (Array.isArray(l)) alle.push(...l); } catch {} }
+  let n = 0; for (const p of ohne) { const e = alle.find(x => String(x.employee_number ?? x.personnel_number ?? '').trim() == p.id && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(x.email || '').trim())); if (e) { run("UPDATE people SET email=? WHERE id=? AND COALESCE(email,'')=''", String(e.email).trim().toLowerCase(), p.id); n++; } }
+  return { ok: true, ergaenzt: n, offen: ohne.length - n, ordio: alle.length };
+}
 async function ordioIdVon(p) {
   const x = q1('SELECT ordio_id FROM people WHERE id=?', p.id)?.ordio_id; if (x) return x;
   const r = await ordioReq('GET', `/api/v3/companies/${ENV.ORDIO_COMPANY || 2299}/employees/minimal`); const l = r.j?.data?.items || r.j?.items || r.j?.data || (Array.isArray(r.j) ? r.j : []);
@@ -1392,6 +1405,7 @@ async function stuendlich() {
     // Geburtstagsgruß um 9 Uhr (Berliner Zeit); am 28.2. auch für 29.2.-Kinder, wenn kein Schaltjahr
     { const d = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Berlin' })), j = d.getFullYear();
       if (bh >= 10 && d.getMonth() >= 1) for (const sl of q("SELECT * FROM people WHERE rolle='sl' AND status='aktiv'")) { const tf = teamfoto(sl.ort); if (!tf || tf.jahr < j) await notify(sl, 'teamfoto|' + sl.ort + '|' + j + '|' + d.getMonth(), 'Neues Teamfoto für ' + sl.ort, `Für ${j} gibt es noch kein Teamfoto von ${esc(sl.ort)}. Lad es in der App auf der Startseite hoch, dann sehen es alle Game Master und es kommt ins Showdown Wrapped.`, { mail: false, url: '/' }); } }
+    try { const om = await ordioMails(); if (om.ergaenzt) log('Ordio', `${om.ergaenzt} E-Mail-Adressen aus Ordio ergänzt`); } catch (e) { log('Ordio', 'E-Mail-Abgleich: ' + e.message); }
     // Vorab-Zugänge ohne Übernahme ins HR-Sheet: 14 Tage vorher Hinweis an die Leitung, dann automatisch beenden
     if (bh >= 9) for (const v of q("SELECT * FROM people WHERE vorab=1 AND status!='ausgetreten'")) {
       const bis = vorabBis(v), leitung = q("SELECT * FROM people WHERE status='aktiv' AND (rolle='coo' OR (rolle='sl' AND ort=?))", v.ort);
@@ -1440,4 +1454,4 @@ if (cmd == 'coo') {
   const pin = newPin(); run('UPDATE people SET pin_hash=? WHERE id=?', hash(pin), nr); console.log(`\nCOO-Zugang angelegt.\nPersonalnummer: ${nr}\nPIN: ${pin}\n`); process.exit(0);
 } else if (cmd == 'demo') {
   require('./demo')({ q, q1, run, today, hash, ORTE }); console.log('Beispieldaten angelegt (PIN aller Beispielpersonen: 123456).'); process.exit(0);
-} else if (!['mailtest', 'ordiotest', 'ordiodiagnose'].includes(cmd)) app.listen(PORT, '127.0.0.1', () => log(`Showdown Crew läuft auf Port ${PORT} (${BASE_URL}). Mail: ${mailer ? 'an' : 'aus'}, KI: ${ENV.GEMINI_API_KEY ? 'an' : 'aus'}`));
+} else if (!['mailtest', 'ordiotest', 'ordiodiagnose', 'ordiomails'].includes(cmd)) app.listen(PORT, '127.0.0.1', () => log(`Showdown Crew läuft auf Port ${PORT} (${BASE_URL}). Mail: ${mailer ? 'an' : 'aus'}, KI: ${ENV.GEMINI_API_KEY ? 'an' : 'aus'}`));
