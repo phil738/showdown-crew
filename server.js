@@ -1367,10 +1367,14 @@ async function checklistenLauf() {
   const jetzt = Date.now(), g = heuteGrenzen();
   const liste = q("SELECT * FROM schichten WHERE pid IS NOT NULL AND start<? AND ende>?", g.bis, g.von).flatMap(x => [...(['erste', 'letzte'].includes(x.tag) ? [{ ...x }] : []), ...(istRunner(x) ? [{ ...x, tag: 'runner' }] : [])]);
   for (const x of liste) {
-    const ziel = x.tag == 'letzte' ? x.ende - 45 * 60e3 : x.start; if (jetzt < ziel || jetzt > ziel + 3600e3) continue;
-    if (q1('SELECT 1 FROM checkl WHERE pid=? AND tag=? AND art=?', x.pid, g.T, x.tag)) continue;
+    if (q1('SELECT 1 FROM checkl WHERE pid=? AND tag IN (?,?) AND art=?', x.pid, g.T, tagNr(x.start), x.tag)) continue; // Schicht über Mitternacht: auch den Tag des Schichtbeginns prüfen
     const p = q1("SELECT * FROM people WHERE id=? AND status='aktiv'", x.pid); if (!p) continue;
-    await notify(p, `cl|${x.pid}|${g.T}|${x.tag}`, CL_N[x.tag], { erste: 'Du hast heute die erste Schicht. Bitte geh die Checkliste durch und hake sie in der App ab.', letzte: 'Du hast heute die letzte Schicht. Denk vor dem Gehen an die Checkliste und hake sie in der App ab.', runner: 'Du hast heute eine Runner-Schicht. Bitte geh die Checkliste durch und hake sie in der App ab.' }[x.tag], { mail: false, url: '/' });
+    // 1. Hinweis: zu Schichtbeginn (letzte Schicht: 45 Minuten vor Ende)
+    const ziel = x.tag == 'letzte' ? x.ende - 45 * 60e3 : x.start;
+    if (jetzt >= ziel && jetzt <= ziel + 3600e3) await notify(p, `cl|${x.pid}|${g.T}|${x.tag}`, CL_N[x.tag], { erste: 'Du hast heute die erste Schicht. Bitte geh die Checkliste durch und hake sie in der App ab.', letzte: 'Du hast heute die letzte Schicht. Denk vor dem Gehen an die Checkliste und hake sie in der App ab.', runner: 'Du hast heute eine Runner-Schicht. Bitte geh die Checkliste durch und hake sie in der App ab.' }[x.tag], { mail: false, url: '/' });
+    // 2. Erinnerung, wenn noch nicht abgehakt: erste und Runner 60 Minuten nach Beginn, letzte zum Schichtende
+    const z2 = x.tag == 'letzte' ? x.ende : x.start + 60 * 60e3;
+    if (jetzt >= z2 && jetzt <= z2 + 2 * 3600e3) await notify(p, `cl2|${x.pid}|${g.T}|${x.tag}`, 'Erinnerung: ' + CL_N[x.tag], 'Die Checkliste ist noch nicht abgehakt. Bitte jetzt ausfüllen und in der App auf „Erledigt“ tippen.', { mail: false, url: '/' });
   }
 }
 setInterval(() => checklistenLauf().catch(e => log('Checklisten', e.message)), 10 * 60e3);
