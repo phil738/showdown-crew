@@ -1,6 +1,6 @@
 {
 // Passen Seitenvorlage und App-Logik nicht zusammen (alter Zwischenspeicher), höchstens einmal je Version neu laden. Die App startet in jedem Fall.
-const CREW_V = '65';
+const CREW_V = '66';
 try { if (document.querySelector('meta[name=crew-v]')?.content !== CREW_V && localStorage.getItem('crew-rl') !== CREW_V) { localStorage.setItem('crew-rl', CREW_V); setTimeout(() => location.reload(), 50); } } catch {}
 const $ = id => document.getElementById(id), app = $('app');
 const e = x => String(x ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -226,7 +226,8 @@ const SC = {
     const dienstListe = l2 => l2.map(x => `<div class="item" style="gap:12px">${x.pid ? `<button class="dz" data-a="person" data-x="${e(x.pid)}" aria-label="${e(x.name)} öffnen">` : '<div class="dz">'}${x.foto ? `<img class="avs" src="${e(x.foto)}" alt="" style="width:44px;height:44px">` : `<span class="avi">${e(ini(x.name))}</span>`}<div><b>${e(x.name)}${tagB(x)}</b><small>${uhr(x.start)}–${uhr(x.ende)}${x.position ? ', ' + e(x.position) : ''}${x.start <= Date.now() && x.ende >= Date.now() ? ' · <span class="ok">im Dienst</span>' : ''}${x.pid ? '' : ' · noch nicht in der App'}</small></div>${x.pid ? '</button>' : '</div>'}${kontakt(x.name, x.telefon)}</div>`).join('');
     const tagKey = t => new Date(t).toDateString(), morgen = new Date(Date.now() + 864e5).toDateString();
     const tage = [...new Set(ms.map(x => tagKey(x.start)))];
-    const schichtTeil = rolle() == 'coo' && !ms.length ? '' : `<h2>Meine Schichten</h2>${tage.map(k => { const l2 = ms.filter(x => tagKey(x.start) == k), t0 = l2[0].start; return `<h3 style="margin:18px 0 4px">${k == new Date().toDateString() ? 'Heute, ' : k == morgen ? 'Morgen, ' : ''}${tagN(t0)}</h3>${l2.map(x => `<div class="item"><div><b>${uhr(x.start)}–${uhr(x.ende)}${tagB(x)}</b><small>${x.position ? e(x.position) + ', ' : ''}${e(x.ort)}${x.ersatz ? ' · <span class="late">Du suchst Ersatz</span>' : ''}</small></div>${x.start <= Date.now() && x.ende >= Date.now() ? '<span class="tag ok">Jetzt</span>' : x.tauschbar && x.start > Date.now() && S.ordioSchreiben ? `<button class="btn alt kqb" data-a="ersatz" data-x="${x.id}" data-y="${x.ersatz ? '0' : '1'}">${x.ersatz ? 'Suche beenden' : 'Ersatz suchen'}</button>` : ''}</div>`).join('')}`; }).join('') || '<p class="s">In den nächsten 7 Tagen hast du keine Schichten.</p>'}`;
+    const umsch = (S.kalender || []).length || ms.length ? `<div class="seg"><button class="${V.kal ? '' : 'an'}" data-a="kalAn" data-x="0">Liste</button><button class="${V.kal ? 'an' : ''}" data-a="kalAn" data-x="1">Kalender</button></div>` : '';
+    const schichtTeil = rolle() == 'coo' && !ms.length && !(S.kalender || []).length ? '' : V.kal ? `<h2>Meine Schichten</h2>${umsch}${kalHtml()}` : `<h2>Meine Schichten</h2>${umsch}${tage.map(k => { const l2 = ms.filter(x => tagKey(x.start) == k), t0 = l2[0].start; return `<h3 style="margin:18px 0 4px">${k == new Date().toDateString() ? 'Heute, ' : k == morgen ? 'Morgen, ' : ''}${tagN(t0)}</h3>${l2.map(x => `<div class="item"><div><b>${uhr(x.start)}–${uhr(x.ende)}${tagB(x)}</b><small>${x.position ? e(x.position) + ', ' : ''}${e(x.ort)}${x.ersatz ? ' · <span class="late">Du suchst Ersatz</span>' : ''}</small></div>${x.start <= Date.now() && x.ende >= Date.now() ? '<span class="tag ok">Jetzt</span>' : x.tauschbar && x.start > Date.now() && S.ordioSchreiben ? `<button class="btn alt kqb" data-a="ersatz" data-x="${x.id}" data-y="${x.ersatz ? '0' : '1'}">${x.ersatz ? 'Suche beenden' : 'Ersatz suchen'}</button>` : ''}</div>`).join('')}`; }).join('') || '<p class="s">In den nächsten 7 Tagen hast du keine Schichten.</p>'}`;
     const wahl = orte.length > 1 ? `<select id="po" aria-label="Standort" style="margin:6px 0"><option value="alle"${o == 'alle' ? ' selected' : ''}>Alle Standorte</option>${orte.map(x => `<option${x == o ? ' selected' : ''}>${e(x)}</option>`).join('')}</select>` : '';
     if (o == 'alle') { const heute = (S.dienst || []).filter(x => istHeute(x.start)), jetzt = Date.now();
       return `<div class="nar"><h1>Schichten heute</h1>${wahl}${S.schicht?.letzte ? `<p class="s">Stand Ordio: ${e(S.schicht.letzte.zeit)}</p>` : '<p class="s">Noch keine Schichtdaten aus Ordio.</p>'}
@@ -453,6 +454,22 @@ function qkHtml() {
   if (x.orte) return `<h2>Qualitätskontrolle ${mon}</h2>${Object.entries(x.orte).map(([o, d]) => `<div class="item"><div><b>${e(o)}</b><small>${d ? `erledigt am ${new Date(d.ts).toLocaleDateString('de-DE')}${d.name ? ' von ' + e(d.name) : ''}` : 'noch offen'}</small></div>${d ? '<span class="tag ok">Erledigt</span>' : '<span class="tag open">Offen</span>'}</div>`).join('')}`;
   return x.erledigt ? `<div class="item"><div><b>Qualitätskontrolle ${mon}</b><small>erledigt am ${new Date(x.erledigt.ts).toLocaleDateString('de-DE')}${x.erledigt.name ? ' von ' + e(x.erledigt.name) : ''}</small></div><span class="tag ok">Erledigt</span></div>` : `<div class="box o"><b>Monatliche Qualitätskontrolle (${mon})</b><p class="s" style="margin:4px 0 10px">Bitte einmal im Monat für deinen Standort ausfüllen. Danach erkennt die App es automatisch.</p><a class="btn go" href="${e(x.link)}" target="_blank" rel="noopener">Qualitätskontrolle öffnen</a></div>`;
 }
+const MON_N = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+function kalHtml() {
+  const l = S.kalender || [], heute = new Date(); V.kalM = V.kalM ?? 0;
+  const m0 = new Date(heute.getFullYear(), heute.getMonth() + V.kalM, 1), jahr = m0.getFullYear(), mon = m0.getMonth(), tageImMonat = new Date(jahr, mon + 1, 0).getDate(), versatz = (m0.getDay() + 6) % 7;
+  const key = d => d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate(), proTag = {};
+  for (const x of l) { const k = key(new Date(x.start)); (proTag[k] = proTag[k] || []).push(x); }
+  const imMonat = l.filter(x => { const d = new Date(x.start); return d.getFullYear() == jahr && d.getMonth() == mon; }), std = Math.round(imMonat.reduce((a, x) => a + (x.ende - x.start), 0) / 36e5);
+  const uhr = t => new Date(t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+  let zellen = '';
+  for (let i = 0; i < versatz; i++) zellen += '<span class="kz leer"></span>';
+  for (let t = 1; t <= tageImMonat; t++) { const d = new Date(jahr, mon, t), k = key(d), s = proTag[k] || [], ist = k == key(heute), vorbei = d < new Date(heute.getFullYear(), heute.getMonth(), heute.getDate());
+    zellen += `<button class="kz${s.length ? ' hat' : ''}${ist ? ' heute' : ''}${vorbei ? ' vorbei' : ''}${V.kalT == k ? ' wahl' : ''}" data-a="kalTag" data-x="${k}" aria-label="${t}. ${MON_N[mon]}${s.length ? ', ' + s.length + ' Schicht' : ''}"><b>${t}</b>${s.length ? `<small>${uhr(s[0].start)}</small>` : ''}</button>`; }
+  const wahl = V.kalT && proTag[V.kalT] ? `<div style="margin-top:12px">${proTag[V.kalT].map(x => `<div class="item"><div><b>${uhr(x.start)}–${uhr(x.ende)}${tagB(x)}</b><small>${new Date(x.start).toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })} · ${x.position ? e(x.position) + ', ' : ''}${e(x.ort)}</small></div></div>`).join('')}</div>` : '';
+  return `<div class="kal"><div class="row sp" style="align-items:center"><button class="btn alt kn" data-a="kalM" data-x="-1" aria-label="Vormonat"${V.kalM <= -2 ? ' disabled' : ''}>‹</button><div style="text-align:center"><b>${MON_N[mon]} ${jahr}</b><small class="s" style="display:block">${imMonat.length} ${imMonat.length == 1 ? 'Schicht' : 'Schichten'}${std ? ', ' + std + ' Stunden' : ''}</small></div><button class="btn alt kn" data-a="kalM" data-x="1" aria-label="Nächster Monat"${V.kalM >= 1 ? ' disabled' : ''}>›</button></div>
+  <div class="kg">${['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map(w => `<span class="kw">${w}</span>`).join('')}${zellen}</div>${wahl}<p class="s" style="margin-top:8px">Aus Ordio, etwa sechs Wochen im Voraus. Tipp auf einen Tag für Details.</p></div>`;
+}
 function einsatzHtml(x) {
   if (!x || (!x.n && !x.hist)) return '';
   if (!x.n) return `<div class="eins"><div class="row sp"><b>Deine Showdown-Einsätze</b></div><p class="s" style="margin:6px 0 0">Noch keine Einsätze. Dein erster Showdown kommt bestimmt bald! 🎬</p></div>`;
@@ -628,6 +645,9 @@ const A = {
   async dlTeilen(x) { const d = (S.downloads || []).find(y => y.id == x); if (!d) return; toast('Wird vorbereitet …');
     try { const b = await (await fetch('/api/downloads/' + x)).blob(), f = new File([b], d.name, { type: b.type }); if (navigator.canShare?.({ files: [f] })) { await navigator.share({ files: [f], title: d.titel }); return; } } catch (y) { if (y?.name == 'AbortError') return; }
     const a = document.createElement('a'); a.href = '/api/downloads/' + x + '?dl=1'; a.download = d.name; a.click(); },
+  kalAn(x) { V.kal = x == '1'; V.kalT = null; render(); },
+  kalM(x) { V.kalM = Math.max(-2, Math.min(1, (V.kalM || 0) + +x)); V.kalT = null; render(); },
+  kalTag(x) { V.kalT = V.kalT == x ? null : x; render(); },
   async wvWeg() { await api('/api/willkommen-video', {}, 'DELETE').catch(fail); await load(); render(); toast('Video entfernt.'); },
   vorabF() { V.vorabF = !V.vorabF; render(); },
   async pinweg() { const nr = $('nr').value.trim(); if (!nr) { $('le').textContent = 'Bitte zuerst deine Personalnummer oder E-Mail eingeben.'; return; } const j = await api('/api/pin-vergessen', { nr }).catch(fail); if (j) $('le').textContent = j.msg; },
