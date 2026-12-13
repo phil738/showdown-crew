@@ -1,6 +1,6 @@
 {
 // Passen Seitenvorlage und App-Logik nicht zusammen (alter Zwischenspeicher), höchstens einmal je Version neu laden. Die App startet in jedem Fall.
-const CREW_V = '70';
+const CREW_V = '71';
 try { if (document.querySelector('meta[name=crew-v]')?.content !== CREW_V && localStorage.getItem('crew-rl') !== CREW_V) { localStorage.setItem('crew-rl', CREW_V); setTimeout(() => location.reload(), 50); } } catch {}
 const $ = id => document.getElementById(id), app = $('app');
 const e = x => String(x ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -62,7 +62,7 @@ const installHilfe = `<details class="box" style="color:var(--t)"><summary style
 
 function render() { setTimeout(() => kiRender(false), 0); setTimeout(utAn, 50); setTimeout(gebPopup, 500);
   if (!S) { app.innerHTML = location.pathname.startsWith('/einladung/') ? einladung() : login(); return; }
-  if (S.me.ds && S.me.vorab && !S.vorname && !S.vorschau) { app.innerHTML = `<main><div class="nar"><img src="/logo-hell.png" alt="Showdown" style="width:160px;background:var(--p);padding:12px;border-radius:12px"><h1 style="margin-top:20px">Schön, dass du da bist!</h1><p>Wie dürfen wir dich nennen?</p><form id="vnf"><label for="vn">Dein Vorname</label><input id="vn" autocomplete="given-name" autocapitalize="words" value="${e(S.me.name.split(' ')[0])}" required maxlength="40"><button class="btn go w" style="margin-top:14px">Weiter</button></form></div></main>`; setTimeout(() => $('vn')?.select(), 50); return; }
+  if (S.me.ds && S.me.vorab && !S.vorname && !S.vorschau) { app.innerHTML = `<main><div class="nar"><img src="/logo-hell.png" alt="Showdown" style="width:160px;background:var(--p);padding:12px;border-radius:12px"><h1 style="margin-top:20px">Schön, dass du da bist!</h1><p>Wie dürfen wir dich nennen?</p><form id="vnf"><label for="vn">Dein Vorname</label><input id="vn" autocomplete="given-name" autocapitalize="words" value="${S.demo ? '' : e(S.me.name.split(' ')[0])}" required maxlength="40"><button class="btn go w" style="margin-top:14px">Weiter</button></form></div></main>`; setTimeout(() => $('vn')?.select(), 50); return; }
   if (!S.me.ds && S.me.rolle != 'coo' && !S.vorschau) { app.innerHTML = `<main><div class="nar"><img src="/logo-hell.png" alt="Showdown" style="width:160px;background:var(--p);padding:12px;border-radius:12px"><h1 style="margin-top:20px">Deine Daten bei Showdown Crew</h1>${dsT}<button class="btn go w" data-a="ds">Gelesen</button></div></main>`; return; }
   const sc = SC[V.s] && (sek() != 'lernen' || NAV[rolle()].some(n => n[0] == root()) || (['edit'].includes(V.s) && rolle() == 'coo')) ? SC[V.s] : SC[NAV[rolle()][0][0]];
   const r = root();
@@ -435,8 +435,9 @@ const vName = () => S.vorname || S.me.name.split(' ')[0];
 function vorabStart() {
   const l = mine(), me = S.me, offen = l.filter(c => kk(me, c).st != 'ok').sort((a, b) => frist(me, a) - frist(me, b)), fertig = l.filter(c => kk(me, c).st == 'ok');
   const n = l.length ? Math.round(100 * fertig.length / l.length) : 100, U = 2 * Math.PI * 50;
+  const vid0 = !S.willkVideo && S.demo ? '<div class="box" style="text-align:center;padding:28px 16px"><div style="font-size:34px">🎬</div><b>Hier läuft das Willkommensvideo</b><p class="s" style="margin:6px 0 0">Startet automatisch ohne Ton, mit Untertiteln. Noch nicht hochgeladen: Der COO lädt es unter „Onboarding“ → „Willkommensvideo“ hoch.</p></div>' : '';
   const vid = S.willkVideo ? `<div class="wvid"><video id="wvv" src="${e(S.willkVideo.url)}" autoplay muted playsinline preload="auto">${S.willkVideo.vtt ? `<track default kind="subtitles" srclang="de" label="Deutsch" src="${e(S.willkVideo.vtt)}">` : ''}</video><button class="wvton" data-a="wvTon" aria-label="Ton einschalten">🔇 Ton an</button></div>` : '';
-  return `<div class="nar"><h1 class="vgruss">Herzlich willkommen, ${e(vName())}!</h1>${vid}
+  return `<div class="nar"><h1 class="vgruss">Herzlich willkommen, ${e(vName())}!</h1>${vid}${vid0}
   <details class="box vwillk"${S.willkGelesen ? '' : ' open'}><summary><b>Erste Schritte bei Your Showdown</b></summary><div class="willk">${md(String(S.willkommen || '').replace(/^#[^\n]*\n+/, ''))}</div></details>
   <h2>Dein Fortschritt</h2><div class="hero"><div class="ring"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="50" fill="none" stroke="#2e5560" stroke-width="12"/><circle cx="60" cy="60" r="50" fill="none" stroke="${offen.length ? 'var(--o)' : '#3ccf8e'}" stroke-width="12" stroke-linecap="round" stroke-dasharray="${U * n / 100} ${U}"/></svg><b>${n} %</b></div><div><h1>${offen.length ? `${fertig.length} von ${l.length} erledigt` : 'Alles erledigt!'}</h1><p>${offen.length ? `Nächste Frist: ${e(offen[0].titel)}, ${fd(frist(me, offen[0]))}` : 'Super, du bist bestens vorbereitet für deine erste Schicht.'}</p></div></div>
   <h2>Deine Aufgaben</h2>${offen.map(c => kI(c)).join('') || '<p>Keine offenen Aufgaben.</p>'}

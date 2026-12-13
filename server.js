@@ -887,6 +887,8 @@ app.post('/api/testkonto/modus', auth, (req, res) => {
   if (!req.me.demo) return res.status(403).end(); const m = ['erfahren', 'neu', 'vorab'].includes(req.body?.modus) ? req.body.modus : 'erfahren';
   const t = { erfahren: today() - 20, neu: today() - 3, vorab: today() }[m];
   run('UPDATE people SET vorab=?,start=?,eintritt=?,prefs=json_set(COALESCE(prefs,\'{}\'),\'$.demoModus\',?) WHERE id=?', m == 'vorab' ? 1 : null, t, t, m, req.me.id);
+  // Vor dem Start: wie beim echten ersten Öffnen erst Datenschutz, dann Vorname abfragen
+  if (m == 'vorab') run('UPDATE people SET ds_ack=NULL,rufname=NULL WHERE id=?', req.me.id); else run("UPDATE people SET ds_ack=COALESCE(ds_ack,?),rufname=COALESCE(rufname,'Test') WHERE id=?", today(), req.me.id);
   run('DELETE FROM checkl WHERE pid=?', req.me.id); run('DELETE FROM progress WHERE pid=?', req.me.id); demoErsatz.clear(); res.json({ ok: 1 });
 });
 app.post('/api/testkonto', auth, coo, (req, res) => {
