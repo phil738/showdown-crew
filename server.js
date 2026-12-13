@@ -864,6 +864,7 @@ function demoState(out, M, me) {
   out.serie = 5;
   // Geburtstag: eigener Glückwunsch und Pop-up für einen (erfundenen) Kollegen
   out.gebHeute = [...new Set([...(out.gebHeute || []), me.id])]; out.gebKarten = [{ id: 'demo-geb', name: 'Max Beispiel', ort: 'München', foto: null }];
+  const tf = teamfoto('Berlin') || ORTE.map(o => teamfoto(o)).find(Boolean); if (tf) out.teamfoto = tf;
   out.demo = true;
 }
 function demoWrapped(me) {
@@ -872,7 +873,7 @@ function demoWrapped(me) {
   const p = (x, n) => { fotos.add(x.id); return { name: x.name.split(' ')[0], voll: x.name, ort: x.ort, foto: fotoUrl(x), n }; };
   const mu = echte.filter(x => x.ort == 'München'), andere = ORTE.filter(o => o != 'München').map(o => echte.find(x => x.ort == o)).filter(Boolean);
   wrapFotos.set(me.id, fotos); const mus = getS('wrapped_musik', null);
-  return { jahr, demo: true, musik: mus ? '/api/wrapped-musik?v=' + mus.v : null, teamfoto: teamfoto('München', jahr), name: 'Test', ort: 'München', foto: null, n: 41, stunden: 156, mon: [2, 3, 2, 4, 3, 5, 2, 3, 4, 6, 4, 3], wt: [2, 1, 3, 4, 6, 14, 11], lieblingsTag: 5, erster: Date.UTC(jahr, 0, 9, 17),
+  return { jahr, demo: true, musik: mus ? '/api/wrapped-musik?v=' + mus.v : null, teamfoto: teamfoto('Berlin', jahr) || ORTE.map(o => teamfoto(o, jahr)).find(Boolean), name: 'Test', ort: 'München', foto: null, n: 41, stunden: 156, mon: [2, 3, 2, 4, 3, 5, 2, 3, 4, 6, 4, 3], wt: [2, 1, 3, 4, 6, 14, 11], lieblingsTag: 5, erster: Date.UTC(jahr, 0, 9, 17),
     orte: { 'München': 39, 'Berlin': 2 }, ortShows: 412, ortN: 39, anteil: 9.5, platz: 4, perzentil: 78,
     team: mu.slice(0, 3).map((x, i) => p(x, [17, 12, 9][i])), zwillinge: andere.map((x, i) => ({ ...p(x, [43, 38, 40][i]), tag: 5, gleich: i == 1 ? ['tag', 'monat'] : ['tag'] })),
     gesamt: 87, meilensteine: [50], kurse: 9, puenktlich: 8, perfekt: 6, praxis: 4, eingesprungen: 4,
@@ -1412,12 +1413,16 @@ app.get('/api/wrapped-musik', auth, (req, res) => { const m = getS('wrapped_musi
 const DL_DIR = path.join(DATA, 'downloads'); try { fs.mkdirSync(DL_DIR, { recursive: true }); } catch {}
 const dlListe = () => getS('downloads', []) || [];
 app.post('/api/downloads', auth, coo, (req, res) => {
-  const titel = String(req.query.titel || '').trim().slice(0, 120), name = String(req.query.name || 'datei').replace(/[^\p{L}\p{N} ._()-]/gu, '').slice(0, 120) || 'datei';
-  const ext = (name.match(/\.([a-z0-9]{2,5})$/i) || [, 'bin'])[1].toLowerCase(); if (!['mp4', 'mov', 'm4v', 'jpg', 'jpeg', 'png', 'pdf', 'zip'].includes(ext)) return res.status(400).json({ err: 'Erlaubt sind Videos (MP4, MOV), Bilder (JPG, PNG), PDF und ZIP.' });
+  const roh = String(req.query.name || 'datei'), typ = String(req.get('content-type') || '').toLowerCase(), titel = String(req.query.titel || '').trim().slice(0, 120);
+  // Endung vor dem Kürzen bestimmen (lange Dateinamen verloren sonst ihre Endung); notfalls aus dem Dateityp
+  let ext = ((roh.match(/\.([a-z0-9]{2,5})$/i) || [])[1] || '').toLowerCase() || ({ 'video/quicktime': 'mov', 'video/mp4': 'mp4', 'video/x-m4v': 'm4v', 'video/webm': 'webm', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/heic': 'heic', 'application/pdf': 'pdf', 'application/zip': 'zip' })[typ.split(';')[0]] || '';
+  if (ext == 'qt') ext = 'mov';
+  if (!['mp4', 'mov', 'm4v', 'webm', 'jpg', 'jpeg', 'png', 'heic', 'pdf', 'zip'].includes(ext)) return res.status(400).json({ err: 'Erlaubt sind Videos (MP4, MOV, M4V, WEBM), Bilder (JPG, PNG, HEIC), PDF und ZIP.' });
+  const name = (roh.replace(/\.[a-z0-9]{2,5}$/i, '').replace(/[^\p{L}\p{N} ._()-]/gu, '').trim().slice(0, 100) || 'datei') + '.' + ext;
   const id = Date.now().toString(36), ziel = path.join(DL_DIR, id + '.' + ext); let n = 0, zuGross = false; const w = fs.createWriteStream(ziel);
   req.on('data', d => { n += d.length; if (n > 1e9) { zuGross = true; req.unpipe(w); w.end(); } }); req.pipe(w);
   w.on('finish', () => { if (zuGross || n < 100) { try { fs.unlinkSync(ziel); } catch {} return res.status(zuGross ? 413 : 400).json({ err: zuGross ? 'Die Datei ist zu groß (höchstens 1 GB).' : 'Die Datei ist leer.' }); }
-    setS('downloads', [...dlListe(), { id, titel: titel || name.replace(/\.[^.]+$/, ''), name, ext, groesse: n, datum: new Date().toLocaleDateString('de-DE') }]); res.json({ ok: 1 }); });
+    setS('downloads', [...dlListe(), { id, titel: titel || name.replace(/\.[^.]+$/, '').slice(0, 80), name, ext, groesse: n, datum: new Date().toLocaleDateString('de-DE') }]); res.json({ ok: 1 }); });
 });
 app.delete('/api/downloads/:id', auth, coo, (req, res) => { const d = dlListe().find(x => x.id == req.params.id); if (d) { try { fs.unlinkSync(path.join(DL_DIR, d.id + '.' + d.ext)); } catch {} setS('downloads', dlListe().filter(x => x.id != d.id)); } res.json({ ok: 1 }); });
 app.get('/api/downloads/:id', auth, (req, res) => { const d = dlListe().find(x => x.id == req.params.id); const f = d && path.join(DL_DIR, d.id + '.' + d.ext); if (!d || !fs.existsSync(f)) return res.status(404).end(); if (req.query.dl) res.attachment(d.name); res.set('Cache-Control', 'private, max-age=604800').sendFile(f); });
