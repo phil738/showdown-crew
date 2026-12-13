@@ -942,7 +942,7 @@ const rolleVon = (s, name) => { s = String(s || '').toLowerCase().trim(); if (/g
 const statusVon = s => { s = String(s || '').toLowerCase(); return /aus|ende|inaktiv|gekünd/.test(s) ? 'ausgetreten' : /paus|eltern|krank|ruh/.test(s) ? 'pausiert' : 'aktiv'; };
 // Historie der Showdown-Einsätze aus dem Ordio-Sheet (Apps Script einsaetze-sync.gs). Nur Zählwerte, keine Löhne.
 app.post('/api/einsaetze-sync', express.json({ limit: '5mb' }), (req, res) => {
-  const tok = ENV.SCHICHT_TOKEN || ENV.HR_TOKEN; if (!tok || req.get('x-token') !== tok) return res.status(403).json({ err: 'Falscher Schlüssel' });
+  const t = String(req.get('x-token') || '').trim(); if (!t || ![ENV.HR_TOKEN, ENV.SCHICHT_TOKEN].filter(Boolean).includes(t)) return res.status(403).json({ err: 'Falscher Schlüssel' });
   const b = req.body || {}, bis = +b.bis; if (!bis || !Array.isArray(b.leute)) return res.status(400).json({ err: 'bis oder leute fehlt' });
   let ok = 0; const unbekannt = [];
   db.exec('BEGIN'); try { run('DELETE FROM einsatz_hist');
