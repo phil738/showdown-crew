@@ -1296,7 +1296,7 @@ app.post('/api/offen/uebernehmen', auth, async (req, res) => {
   setTimeout(() => ordioSync().catch(() => {}), 3000); res.json({ ok: 1 });
 });
 // ---------- Gamification: Punkte, Level, Standort-Pokal, Quizfrage der Woche, Wrapped ----------
-const LEVEL = [[0, 'Rookie'], [100, 'Kandidat'], [250, 'Buzzer-Profi'], [500, 'Spielleiter'], [900, 'Showmaster'], [1500, 'Legende']];
+const LEVEL = [[0, 'Rookie'], [100, 'Warm-upper'], [250, 'Buzzer-Profi'], [500, 'Primetime-Junkie'], [900, 'Allrounder'], [1500, 'Showdown-Legende']];
 const wqCfg = () => ({ an: false, tag: 1, h: 10, ...getS('wochenquiz', {}) });
 const wocheVon = d => d - ((d + 4) % 7 + 6) % 7; // Montag der Woche (Tagesnummer)
 const tagNr = ms => Math.floor((ms - new Date(ms).getTimezoneOffset() * 6e4) / 864e5);

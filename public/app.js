@@ -1,6 +1,6 @@
 {
 // Passen Seitenvorlage und App-Logik nicht zusammen (alter Zwischenspeicher), höchstens einmal je Version neu laden. Die App startet in jedem Fall.
-const CREW_V = '71';
+const CREW_V = '72';
 try { if (document.querySelector('meta[name=crew-v]')?.content !== CREW_V && localStorage.getItem('crew-rl') !== CREW_V) { localStorage.setItem('crew-rl', CREW_V); setTimeout(() => location.reload(), 50); } } catch {}
 const $ = id => document.getElementById(id), app = $('app');
 const e = x => String(x ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -483,7 +483,7 @@ function abzeichenHtml(l) {
     ...[['spiel', '🎲', 'Spiele-Profi'], ['prozess', '⚙️', 'Prozess-Profi'], ['standard', '⭐', 'Show-Standard']].map(([k, i, t]) => { const [a, b] = kat(k); return b ? [i, t, a == b, `${a}/${b}`] : null; }).filter(Boolean),
     ['⏱️', '5× pünktlich', serie >= 5, `${Math.min(serie, 5)}/5`], ['🧠', 'Quizprofi', wf >= 10, `${Math.min(wf, 10)}/10`],
     ['🦸', 'Eingesprungen', es >= 1, ''], ['🛟', 'Schichtretter', es >= 10, `${Math.min(es, 10)}/10`],
-    ['🎬', '50 Einsätze', e1 >= 50, `${Math.min(e1, 50)}/50`], ['🏅', '100 Einsätze', e1 >= 100, `${Math.min(e1, 100)}/100`], ['👑', 'Showmaster', lv >= 5, `Level ${lv}/5`]];
+    ['🎬', '50 Einsätze', e1 >= 50, `${Math.min(e1, 50)}/50`], ['🏅', '100 Einsätze', e1 >= 100, `${Math.min(e1, 100)}/100`], ['👑', 'Allrounder', lv >= 5, `Level ${lv}/5`]];
   const hat = A.filter(a => a[2]).length;
   return `<h2 style="margin-top:8px">Deine Abzeichen <small class="s" style="font-weight:400">${hat} von ${A.length}</small></h2><div class="abz">${A.map(([i, t, h, p]) => `<div class="ab${h ? ' hat' : ''}" title="${e(t)}"><span>${i}</span><b>${e(t)}</b>${!h && p ? `<small>${e(p)}</small>` : ''}</div>`).join('')}</div>`;
 }
