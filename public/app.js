@@ -1,6 +1,6 @@
 {
 // Passen Seitenvorlage und App-Logik nicht zusammen (alter Zwischenspeicher), höchstens einmal je Version neu laden. Die App startet in jedem Fall.
-const CREW_V = '61';
+const CREW_V = '62';
 try { if (document.querySelector('meta[name=crew-v]')?.content !== CREW_V && localStorage.getItem('crew-rl') !== CREW_V) { localStorage.setItem('crew-rl', CREW_V); setTimeout(() => location.reload(), 50); } } catch {}
 const $ = id => document.getElementById(id), app = $('app');
 const e = x => String(x ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -16,6 +16,8 @@ const rolle = () => S.me.rolle;
 const ROLLE_N = { sl: 'Standortleitung', tl: 'Teamlead', gm: 'Game Master', vorab: 'Vorab-Onboarding' };
 async function api(url, body, method) {
   if (!navigator.onLine && (body !== undefined || method)) throw new Error('Du bist offline. Das geht erst wieder mit Internet.');
+  // Vorschau: nichts im Namen einer anderen Person auslösen (Schichttausch, Abhaken, Quiz …)
+  if (S?.vorschau && (body !== undefined || method) && !/^\/api\/(logout|frage|ki)/.test(url) && (S.vorschau.als == 'person' || /^\/api\/(tausch|offen)/.test(url))) throw new Error('In der Vorschau nur zum Ansehen. Schichttausch, Abhaken und Quiz kann nur die Person selbst in ihrer App machen.');
   const r = await fetch(url, { method: method || (body !== undefined ? 'POST' : 'GET'), headers: body instanceof Blob ? { 'content-type': 'image/jpeg' } : { 'content-type': 'application/json' }, body: body instanceof Blob ? body : body !== undefined ? JSON.stringify(body) : undefined });
   const j = await r.json().catch(() => ({}));
   if (r.status == 401 && !url.includes('login')) { S = null; render(); throw new Error(j.err); }
