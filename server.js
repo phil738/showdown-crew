@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY,v TEXT);`);
 try { db.exec('ALTER TABLE people ADD COLUMN vorab INTEGER'); } catch {}
 try { db.exec('ALTER TABLE people ADD COLUMN vorab_bis INTEGER'); } catch {}
 try { db.exec('ALTER TABLE people ADD COLUMN rufname TEXT'); } catch {}
+try { db.exec('ALTER TABLE people ADD COLUMN demo INTEGER'); } catch {}
 db.exec('CREATE TABLE IF NOT EXISTS verkn(vid TEXT,hid TEXT,tag INTEGER,PRIMARY KEY(vid,hid))');
 try { db.exec('ALTER TABLE people ADD COLUMN eingeladen INTEGER'); } catch {}
 try { db.exec('ALTER TABLE schichten ADD COLUMN name TEXT'); } catch {}
@@ -148,7 +149,7 @@ if (ENV.FEEDBACK_FOTOS_URL && !process.argv[2]) { setInterval(() => feedbackFoto
 const course = r => r && { ...r, orte: J(r.orte, ORTE), t: J(r.t, {}), fragen: J(r.fragen, []), praxis: J(r.praxis, []) };
 function model() {
   const kurse = q("SELECT * FROM courses WHERE status='live'").map(course);
-  const leute = q("SELECT id,name,email,ort,rolle,status,start,fest,eintritt,ds_ack,photo,photo_ok,fb_photo,vorab,vorab_bis FROM people WHERE status!='ausgetreten'");
+  const leute = q("SELECT id,name,email,ort,rolle,status,start,fest,eintritt,ds_ack,photo,photo_ok,fb_photo,vorab,vorab_bis FROM people WHERE status!='ausgetreten' AND COALESCE(demo,0)=0");
   const pr = {}; for (const g of q('SELECT * FROM progress')) pr[g.pid + '|' + g.cid] = g;
   const phasen = getS('phasen', []);
   const G = (p, c) => pr[p.id + '|' + c.id] || {};
@@ -354,6 +355,7 @@ app.post('/api/logout', (req, res) => { const t = cookie(req).crew; if (t) run('
 // Gesamtzustand für die Oberfläche
 app.get('/api/state', auth, (req, res) => {
   let me = req.me; const M = model(), werte = q('SELECT * FROM werte');
+  if (me.demo) M.leute.push(q1('SELECT id,name,email,ort,rolle,status,start,fest,eintritt,ds_ack,photo,photo_ok,fb_photo,vorab,vorab_bis,demo FROM people WHERE id=?', me.id));
   // Vorschau für den COO: App so sehen wie eine andere Rolle an einem Standort (nur Ansicht, zählt nicht in der Statistik)
   const als = me.rolle == 'coo' && ['gm', 'tl', 'sl', 'vorab'].includes(req.query.als) ? req.query.als : null;
   // Vorschau als bestimmte Person: echte Kurse, Schichten und Kollegen dieser Person (nur Ansicht)
@@ -410,6 +412,7 @@ app.get('/api/state', auth, (req, res) => {
     out.ausgetreten = q("SELECT id,name,ort FROM people WHERE status='ausgetreten'");
   }
   if (RANG[me.rolle] >= 1) out.fotos = leute.filter(p => p.photo && !p.photo_ok).map(p => p.id);
+  if (me.demo) demoState(out, M, me);
   if (als) out.me = { ...out.me, k: Object.fromEntries(Object.entries(out.me.k || {}).map(([i, k]) => [i, { ...k, due: Math.max(k.due || 0, M.T + 7), pdue: Math.max(k.pdue || 0, M.T + 14) }])), ds: true, rolle: me.rolle, ort: me.ort, vorab: !!me.vorab, phase: als == 'vorab' ? 1 : 0 }; res.json(out);
 });
 
@@ -437,7 +440,7 @@ app.get('/api/foto/:id', auth, (req, res) => { const p = q1('SELECT * FROM peopl
 // Schnittstelle für das Feedback-Tool
 const pubKey = (req, res, next) => { if (!ENV.FEEDBACK_KEY || req.query.key !== ENV.FEEDBACK_KEY) return res.status(403).json({ err: 'Falscher Schlüssel' }); res.set('Access-Control-Allow-Origin', ENV.FEEDBACK_ORIGIN || 'https://feedback.yourshowdown.com'); next(); };
 app.get('/api/public/team/:ort', pubKey, (req, res) => {
-  const ort = ORTE.find(o => slug(o) == req.params.ort); if (!ort) return res.status(404).json([]);
+  const x = String(req.params.ort || '').toLowerCase().replace(/[^a-z0-9]/g, ''), ort = ORTE.find(o => x.includes(slug(o).replace(/[^a-z0-9]/g, ''))); if (!ort) return res.status(404).json([]);  // auch „berlinkreuzberg“ aus dem Feedback-Tool
   res.json(q("SELECT id,name,photo,photo_ok FROM people WHERE ort=? AND rolle IN ('gm','tl') AND status='aktiv' AND vorab IS NULL ORDER BY name", ort).map(p => ({ nr: p.id, vorname: p.name.split(' ')[0], foto: p.photo && p.photo_ok ? `${BASE_URL}/api/public/foto/${p.id}?v=${p.photo}&key=${encodeURIComponent(req.query.key)}` : null })));
 });
 app.get('/api/public/foto/:id', pubKey, (req, res) => { const p = q1("SELECT * FROM people WHERE id=? AND status='aktiv' AND photo_ok IS NOT NULL", req.params.id); if (!p?.photo) return res.status(404).end(); res.set('Cache-Control', 'public, max-age=3600').sendFile(path.join(DATA, 'photos', p.id + '.jpg')); });
@@ -836,6 +839,53 @@ app.post('/api/willkommen-video/untertitel', auth, coo, (req, res) => { if (!fs.
 app.get('/api/willkommen-video.vtt', auth, (req, res) => { if (!fs.existsSync(WV + '.vtt')) return res.status(404).end(); res.type('text/vtt').sendFile(WV + '.vtt'); });
 app.delete('/api/willkommen-video', auth, coo, (req, res) => { try { fs.unlinkSync(WV); } catch {} try { fs.unlinkSync(WV + '.vtt'); } catch {} setS('willk_video', null); res.json({ ok: 1 }); });
 app.get('/api/willkommen-video', auth, (req, res) => { if (!fs.existsSync(WV)) return res.status(404).end(); res.set('Cache-Control', 'private, max-age=604800').sendFile(WV); });
+
+// ---------- Testkonto „Game Master Test“: zeigt alle Funktionen mit Beispieldaten, ohne echte Daten zu verändern ----------
+const DEMO_ID = 'TEST1', demoErsatz = new Set();
+function demoSchichten() {
+  const h = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Berlin' })), off = Date.now() - h.getTime(), d0 = new Date(h.getFullYear(), h.getMonth(), h.getDate()).getTime() + off;
+  const at = (tag, std, dauer, pos, t, extra = {}) => ({ id: -1000 - tag * 10 - Math.round(std), start: d0 + tag * 864e5 + std * 36e5, ende: d0 + tag * 864e5 + (std + dauer) * 36e5, position: pos, ort: 'München', tag: t || null, ...extra });
+  const jetzt = (Date.now() - d0) / 36e5, l = [{ id: -1, start: Date.now() - 30 * 60e3, ende: Date.now() + 3.5 * 36e5, position: 'Runner · Teamlead', ort: 'München', tag: 'erste' }];
+  for (const [t, st] of [[1, 17], [3, 18], [5, 12.5], [8, 18], [12, 18], [15, 17], [19, 18], [22, 12.5], [26, 18], [33, 18]]) l.push(at(t, st, t == 5 ? 5 : 4, 'Game Master', t == 1 ? 'letzte' : null));
+  for (const t of [-2, -4, -7, -9, -11, -14, -16, -20, -23, -25, -30, -33, -37, -40, -45, -52]) l.push(at(t, 18, 4, 'Game Master'));
+  return l.map(x => ({ ...x, ersatz: demoErsatz.has(x.id) ? 1 : 0, tauschbar: x.start > Date.now() ? 1 : 0 })).sort((a, b) => a.start - b.start);
+}
+function demoState(out, M, me) {
+  const l = demoSchichten(), g = heuteGrenzen();
+  out.kalender = l; out.meineSchichten = l.filter(x => x.ende >= Date.now()).slice(0, 40); out.ordioSchreiben = true;
+  out.checkl = ['erste', 'runner', 'teamlead'].map(art => ({ art, name: CL_N[art], url: clMit(clUrl(art, 'München'), me, art), wahl: null, erledigt: !!q1('SELECT 1 FROM checkl WHERE pid=? AND tag=? AND art=?', me.id, g.T, art) }));
+  out.clNoshow = { url: clMit(clLink('München', 'noshow'), me, 'noshow'), wahl: null };
+  out.einsaetze = { n: 87, std: 312, erster: Date.UTC(2024, 3, 12), letzter: Date.now(), diesesJahr: 41, jahre: { 2024: 22, 2025: 24, 2026: 41 }, orte: { 'München': 81, 'Berlin': 6 }, naechster: 100, letzterMS: 50, hist: true };
+  out.eingesprungen = { gesamt: 6, jahr: 4 }; out.wrapped = new Date().getFullYear();
+  if (!out.wochenfrage) { const c = M.kurse.find(k => (k.fragen || []).some(f => f.f)); if (c) { run('INSERT OR IGNORE INTO wochenfrage(pid,woche,cid,fidx,ts) VALUES(?,?,?,?,?)', me.id, wocheVon(M.T), c.id, (c.fragen || []).findIndex(f => f.f), Date.now()); out.wochenfrage = wochenfrageFuer(M, me); } }
+  // Abzeichen in allen Zuständen: erledigt, Praxis fehlt, überfällig, offen
+  const ids = Object.keys(out.me?.k || {}), ST = ['ok', 'prax', 'late', 'open', 'ok', 'ok', 'open', 'ok'];
+  ids.forEach((id, i) => { const k = out.me.k[id], st = ST[i % ST.length]; out.me.k[id] = { ...k, st, quiz: st == 'open' || st == 'late' ? null : M.T - 10 - i, px: st == 'ok' ? M.T - 5 - i : null, due: st == 'late' ? M.T - 2 : Math.max(k.due || 0, M.T + 5), pdue: Math.max(k.pdue || 0, M.T + 10) }; if (out.P?.[me.id]?.k) out.P[me.id].k[id] = out.me.k[id]; });
+  out.serie = 5;
+  // Geburtstag: eigener Glückwunsch und Pop-up für einen (erfundenen) Kollegen
+  out.gebHeute = [...new Set([...(out.gebHeute || []), me.id])]; out.gebKarten = [{ id: 'demo-geb', name: 'Max Beispiel', ort: 'München', foto: null }];
+  out.demo = true;
+}
+function demoWrapped(me) {
+  const jahr = new Date().getFullYear(), fotos = new Set();
+  const echte = q("SELECT id,name,ort,photo,fb_photo FROM people WHERE status='aktiv' AND rolle IN ('gm','tl') AND vorab IS NULL AND COALESCE(demo,0)=0 ORDER BY (photo IS NOT NULL OR fb_photo IS NOT NULL) DESC, name");
+  const p = (x, n) => { fotos.add(x.id); return { name: x.name.split(' ')[0], voll: x.name, ort: x.ort, foto: fotoUrl(x), n }; };
+  const mu = echte.filter(x => x.ort == 'München'), andere = ORTE.filter(o => o != 'München').map(o => echte.find(x => x.ort == o)).filter(Boolean);
+  wrapFotos.set(me.id, fotos); const mus = getS('wrapped_musik', null);
+  return { jahr, demo: true, musik: mus ? '/api/wrapped-musik?v=' + mus.v : null, teamfoto: teamfoto('München', jahr), name: 'Test', ort: 'München', foto: null, n: 41, stunden: 156, mon: [2, 3, 2, 4, 3, 5, 2, 3, 4, 6, 4, 3], wt: [2, 1, 3, 4, 6, 14, 11], lieblingsTag: 5, erster: Date.UTC(jahr, 0, 9, 17),
+    orte: { 'München': 39, 'Berlin': 2 }, ortShows: 412, ortN: 39, anteil: 9.5, platz: 4, perzentil: 78,
+    team: mu.slice(0, 3).map((x, i) => p(x, [17, 12, 9][i])), zwillinge: andere.map((x, i) => ({ ...p(x, [43, 38, 40][i]), tag: 5, gleich: i == 1 ? ['tag', 'monat'] : ['tag'] })),
+    gesamt: 87, meilensteine: [50], kurse: 9, puenktlich: 8, perfekt: 6, praxis: 4, eingesprungen: 4,
+    retter: { fuer: mu[3] ? p(mu[3], 3) : null, hero: mu[4] ? p(mu[4], 2) : mu[0] ? p(mu[0], 2) : null },
+    wfRichtig: 11, wfGesamt: 14, xp: 640, level: levelVon(640), levelVorher: levelVon(180), pokalPlatz: 2, pokalOrte: 4 };
+}
+app.post('/api/testkonto', auth, coo, (req, res) => {
+  const pin = newPin();
+  if (!q1('SELECT 1 FROM people WHERE id=?', DEMO_ID)) run("INSERT INTO people(id,name,email,ort,rolle,status,start,demo) VALUES(?,?,?,?,?,?,?,1)", DEMO_ID, 'Game Master Test', '', 'München', 'gm', 'aktiv', today() - 400);
+  run("UPDATE people SET name='Game Master Test',ort='München',rolle='gm',status='aktiv',demo=1,eintritt=?,start=?,ds_ack=COALESCE(ds_ack,?),willk=COALESCE(willk,?),rufname='Test',pin_hash=?,fails=0,locked_until=0,vorab=NULL WHERE id=?", today() - 20, today() - 20, today(), today(), hash(pin), DEMO_ID);
+  run('DELETE FROM checkl WHERE pid=?', DEMO_ID); run('DELETE FROM wochenfrage WHERE pid=?', DEMO_ID); demoErsatz.clear();
+  res.json({ ok: 1, nr: DEMO_ID, pin });
+});
 // Vorab-Onboarding: Einladung per E-Mail, noch ohne Personalnummer
 async function einladen(p) {
   const tok = crypto.randomBytes(24).toString('hex'), pin = newPin();
@@ -993,7 +1043,7 @@ app.post('/api/hr-sync', async (req, res) => {
       if (st == 'ausgetreten' && alt.status != 'ausgetreten') { bericht.ausgetreten++; run('DELETE FROM sessions WHERE pid=?', id); run('DELETE FROM push_subs WHERE pid=?', id); try { fs.unlinkSync(path.join(DATA, 'photos', id + '.jpg')); } catch {} run('UPDATE people SET photo=NULL,photo_ok=NULL,pin_hash=NULL,seen=? WHERE id=?', today(), id); }
     }
   }
-  const fehlt = rows.length ? q("SELECT id,name FROM people WHERE status!='ausgetreten' AND vorab IS NULL").filter(p => !ids.has(p.id)) : [];
+  const fehlt = rows.length ? q("SELECT id,name FROM people WHERE status!='ausgetreten' AND vorab IS NULL AND COALESCE(demo,0)=0").filter(p => !ids.has(p.id)) : [];
   if (fehlt.length) bericht.fehler.push(`Nicht mehr im Sheet (nicht gesperrt): ${fehlt.map(p => p.name).join(', ')}`);
   if (bericht.fehler.length) { const c = q1("SELECT * FROM people WHERE rolle='coo' AND status='aktiv'"); if (c) notify(c, 'hr|' + today() + '|' + crypto.createHash('md5').update(bericht.fehler.join()).digest('hex'), 'HR-Abgleich: bitte prüfen', bericht.fehler.map(esc).join('<br>'), { push: false }); }
   setS('hr_last', { tag: today(), zeit: new Date().toLocaleString('de-DE'), ...bericht });
@@ -1198,6 +1248,7 @@ async function ordioZuweisen(pruefPfad, ausfPfad, body, bestaetigt) {
 const wer = req => req.me.rolle == 'coo' && req.body?.fuer ? (q1("SELECT * FROM people WHERE id=? AND status='aktiv'", String(req.body.fuer)) || req.me) : req.me;
 app.post('/api/tausch/suchen', auth, async (req, res) => {
   const me = wer(req);
+  if (me.demo) { const id = +req.body?.id; if (req.body?.an !== false) demoErsatz.add(id); else demoErsatz.delete(id); return res.json({ ok: 1 }); }
   const x = q1('SELECT * FROM schichten WHERE id=? AND pid=?', +req.body?.id, me.id), an = req.body?.an !== false; if (!x) return res.status(404).json({ err: 'Schicht nicht gefunden.' });
   if (!x.osid || !x.oeid) return res.status(400).json({ err: 'Diese Schicht kann nur direkt in Ordio getauscht werden.' }); if (x.start <= Date.now()) return res.status(400).json({ err: 'Die Schicht hat schon begonnen.' });
   const r = await ordioReq('PUT', `/api/v3/shifts/${encodeURIComponent(x.osid)}/replacement-search/${encodeURIComponent(x.oeid)}`, { search_for_replacement: an });
@@ -1209,6 +1260,7 @@ app.post('/api/tausch/suchen', auth, async (req, res) => {
 });
 app.post('/api/tausch/uebernehmen', auth, async (req, res) => {
   const me = wer(req);
+  if (me.demo) return res.status(400).json({ err: 'Testkonto: Übernehmen ist hier nur zur Ansicht. Echte Game Master tragen die Schicht so direkt in Ordio um.' });
   const x = q1('SELECT * FROM schichten WHERE id=? AND ersatz=1', +req.body?.id); if (!x || (x.ort != me.ort && me.rolle != 'coo') || x.pid == me.id) return res.status(404).json({ err: 'Für diese Schicht wird kein Ersatz mehr gesucht.' });
   if (!x.osid || !x.ocid) return res.status(400).json({ err: 'Diese Schicht bitte direkt in Ordio übernehmen.' });
   const meinO = await ordioIdVon(me); if (!meinO) return res.status(400).json({ err: 'Dein Ordio-Konto ist noch nicht mit der App verknüpft. Das passiert automatisch, sobald du eine Schicht in Ordio hast. Bis dahin bitte direkt in Ordio übernehmen.' });
@@ -1221,6 +1273,7 @@ app.post('/api/tausch/uebernehmen', auth, async (req, res) => {
 });
 app.post('/api/offen/uebernehmen', auth, async (req, res) => {
   const me = wer(req);
+  if (me.demo) return res.status(400).json({ err: 'Testkonto: Übernehmen ist hier nur zur Ansicht. Echte Game Master tragen sich so direkt in Ordio ein.' });
   const x = q1('SELECT * FROM offene WHERE id=?', +req.body?.id); if (!x || (x.ort != me.ort && me.rolle != 'coo') || me.vorab) return res.status(404).json({ err: 'Die Schicht ist nicht mehr offen.' });
   if (!x.osid) return res.status(400).json({ err: 'Diese Schicht bitte direkt in Ordio übernehmen.' });
   const meinO = await ordioIdVon(me); if (!meinO) return res.status(400).json({ err: 'Dein Ordio-Konto ist noch nicht mit der App verknüpft. Bitte direkt in Ordio bewerben.' });
@@ -1299,13 +1352,14 @@ function jahrDaten(pid, jahr, mitTeam) {
 }
 function wrapCrew(jahr) {
   const k = jahr + '|' + Math.floor(Date.now() / 6e5); if (wrapCache.has(k)) return wrapCache.get(k); wrapCache.clear();
-  const leute = q("SELECT id,name,ort,photo,fb_photo FROM people WHERE status='aktiv' AND rolle!='coo' AND vorab IS NULL").map(p => ({ ...p, d: jahrDaten(p.id, jahr, false) }));
+  const leute = q("SELECT id,name,ort,photo,fb_photo FROM people WHERE status='aktiv' AND rolle!='coo' AND vorab IS NULL AND COALESCE(demo,0)=0").map(p => ({ ...p, d: jahrDaten(p.id, jahr, false) }));
   const shows = { ...((getS('einsatz_shows', {}) || {})[jahr] || {}) }, bis = getS('einsatz_bis', null) || 0, ms0 = Math.max(bis + 1, Date.UTC(jahr, 0, 1) - 3600e3), ms1 = Math.min(Date.now(), Date.UTC(jahr + 1, 0, 1) - 3600e3);
   if (ms0 < ms1) for (const x of q('SELECT ort,start,position FROM schichten WHERE pid IS NOT NULL AND start>=? AND start<? AND ende<? GROUP BY ort,start', ms0, ms1, Date.now())) if (!EINSATZ_AUS.test(x.position || '') && x.ort) shows[x.ort] = (shows[x.ort] || 0) + 1;
   const r = { leute, shows }; wrapCache.set(k, r); return r;
 }
 const lieblingsTag = d => { const m = Math.max(...d.wt); return m > 0 ? d.wt.indexOf(m) : -1; };
 app.get('/api/wrapped', auth, (req, res) => {
+  if (req.me.demo) return res.json(demoWrapped(req.me));
   const jahr = wrappedJahr(req.me.rolle == 'coo'); if (!jahr) return res.status(404).json({ err: 'Showdown Wrapped gibt es ab dem 27. Dezember.' });
   const M = model(), me = M.leute.find(p => p.id == req.me.id) || req.me, a = tagNr(Date.UTC(jahr, 0, 1, 12)), b = tagNr(Date.UTC(jahr, 11, 31, 12)), ms0 = Date.UTC(jahr, 0, 1) - 3600e3, ms1 = Date.UTC(jahr + 1, 0, 1) - 3600e3;
   const d = jahrDaten(me.id, jahr, true), crew = wrapCrew(jahr), fotos = new Set();
@@ -1403,6 +1457,7 @@ const clUrl = (art, ort) => clLink(ort, art);
 const heuteGrenzen = () => { const T = tagNr(Date.now()), a = Date.now() - (Date.now() - new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Berlin' })).getTime()) ; const b = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Berlin' })); b.setHours(0, 0, 0, 0); const off = Date.now() - new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Berlin' })).getTime(); return { T, von: b.getTime() + off, bis: b.getTime() + off + 864e5 }; };
 app.post('/api/checkliste', auth, (req, res) => {
   const art = req.body?.art; if (!CL_N[art]) return res.status(400).end(); const g = heuteGrenzen();
+  if (req.me.demo) { run('INSERT OR REPLACE INTO checkl(pid,tag,art,ts) VALUES(?,?,?,?)', req.me.id, g.T, art, Date.now()); return res.json({ ok: 1 }); }
   const hat = art == 'runner' || art == 'teamlead' ? q('SELECT pid,ort,position FROM schichten WHERE pid=? AND start<? AND ende>?', req.me.id, g.bis, g.von).some(art == 'runner' ? istRunner : istTL) : !!q1('SELECT 1 FROM schichten WHERE pid=? AND tag=? AND start<? AND ende>?', req.me.id, art, g.bis, g.von);
   if (!hat) return res.status(400).json({ err: 'Du hast heute keine ' + { erste: 'erste Schicht', letzte: 'letzte Schicht', runner: 'Runner-Schicht', teamlead: 'Teamlead-Schicht' }[art] + '.' });
   run('INSERT OR REPLACE INTO checkl(pid,tag,art,ts) VALUES(?,?,?,?)', req.me.id, g.T, art, Date.now()); res.json({ ok: 1 });
