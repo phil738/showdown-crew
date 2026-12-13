@@ -1,7 +1,8 @@
 /**
  * Showdown Crew – Showdown-Einsätze aus der Ordio-Historie
  * Einfügen im Sheet „Ordio Historie“ (Blätter „Ordio Schichten (ab 2024)“ und „Ordio Einsätze (ab 2024)“)
- * unter Erweiterungen → Apps Script. Einmal „einsaetzeAbgleich“ ausführen, danach optional einen
+ * unter Erweiterungen → Apps Script ALS NEUE DATEI (links bei „Dateien“ auf + → Skript, Name z. B. „Crew“).
+ * Vorhandene Skripte (z. B. das Ordio Dashboard) bleiben unverändert. Einmal „einsaetzeAbgleich“ ausführen, danach optional einen
  * täglichen Trigger einrichten (Uhr-Symbol → Trigger hinzufügen → einsaetzeAbgleich → Tagesbasiert).
  *
  * Übertragen wird je Personalnummer NUR: Anzahl Einsätze, Minuten, erster und letzter Einsatz,
@@ -9,19 +10,19 @@
  * Kolleginnen und Kollegen, mit denen jemand am häufigsten gleichzeitig im Einsatz war (Top 8 je Jahr),
  * und die Zahl der Showdowns je Standort und Jahr. Namen, E-Mails, Löhne und Kosten bleiben im Sheet.
  * Gezählt werden Einsätze mit Kandidat-Status 2 (eingeteilt), die schon vorbei sind,
- * ohne Arbeitsbereiche wie Büro oder Lager (siehe AUSSCHLUSS).
+ * ohne Arbeitsbereiche wie Büro oder Lager (siehe EINS_AUSSCHLUSS).
  */
-const CREW_URL = 'https://crew.yourshowdown.com/api/einsaetze-sync';
-const HR_TOKEN = 'HIER_DEN_HR_TOKEN_EINFÜGEN';
-const BLATT_SCHICHTEN = 'Ordio Schichten (ab 2024)';
-const BLATT_EINSAETZE = 'Ordio Einsätze (ab 2024)';
-const AUSSCHLUSS = /büro|buero|office|verwaltung|lager/i;
-const ORTE = ['München', 'Berlin', 'Düsseldorf', 'Hamburg'];
+const EINS_CREW_URL = 'https://crew.yourshowdown.com/api/einsaetze-sync';
+const EINS_TOKEN = 'HIER_DEN_HR_TOKEN_EINFÜGEN';
+const EINS_BLATT_SCHICHTEN = 'Ordio Schichten (ab 2024)';
+const EINS_BLATT_EINSAETZE = 'Ordio Einsätze (ab 2024)';
+const EINS_AUSSCHLUSS = /büro|buero|office|verwaltung|lager/i;
+const EINS_ORTE = ['München', 'Berlin', 'Düsseldorf', 'Hamburg'];
 
 function einsaetzeAbgleich() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const sch = ss.getSheetByName(BLATT_SCHICHTEN).getDataRange().getDisplayValues();
-  const ein = ss.getSheetByName(BLATT_EINSAETZE).getDataRange().getDisplayValues();
+  const sch = ss.getSheetByName(EINS_BLATT_SCHICHTEN).getDataRange().getDisplayValues();
+  const ein = ss.getSheetByName(EINS_BLATT_EINSAETZE).getDataRange().getDisplayValues();
   const sk = sch[0], ek = ein[0], si = n => sk.indexOf(n), ei = n => ek.indexOf(n);
   // Schicht-ID → Arbeitsbereich, Standort, Plan-Zeiten
   const schicht = {};
@@ -32,11 +33,11 @@ function einsaetzeAbgleich() {
     const sid = z[ei('Schicht-ID')], nr = String(z[ei('Personalnummer')] || '').trim();
     if (!sid || !nr || String(z[ei('Kandidat-Status')]) !== '2') continue;
     const key = sid + '|' + nr; if (doppelt.has(key)) continue; doppelt.add(key);   // Abfragefenster überlappen sich
-    const s = schicht[sid] || {}; if (AUSSCHLUSS.test(s.bereich || '')) continue;
+    const s = schicht[sid] || {}; if (EINS_AUSSCHLUSS.test(s.bereich || '')) continue;
     const st = Date.parse(z[ei('Ist Start')]) || s.start; if (!st || st > jetzt) continue;
     const min = +z[ei('Arbeitszeit Min')] || s.min || 0;
     // Standort aus dem Arbeitsbereich (z. B. „🧡 Düsseldorf Showdown“), sonst aus der Filiale
-    const ort = ORTE.find(o => String(s.bereich || '').includes(o)) || ORTE.find(o => String(s.standort || '').includes(o)) || '';
+    const ort = EINS_ORTE.find(o => String(s.bereich || '').includes(o)) || EINS_ORTE.find(o => String(s.standort || '').includes(o)) || '';
     const l = leute[nr] || (leute[nr] = { nr, n: 0, min: 0, erster: st, letzter: st, jahre: {}, orte: {}, wrap: {} });
     l.n++; l.min += min; l.erster = Math.min(l.erster, st); l.letzter = Math.max(l.letzter, st);
     const j = new Date(st).getFullYear(); l.jahre[j] = (l.jahre[j] || 0) + 1; if (ort) l.orte[ort] = (l.orte[ort] || 0) + 1;
@@ -54,6 +55,6 @@ function einsaetzeAbgleich() {
     const bx = leute[x.nr].wrap[x.j].b, by = leute[y.nr].wrap[y.j].b; bx[y.nr] = (bx[y.nr] || 0) + 1; by[x.nr] = (by[x.nr] || 0) + 1;
   }
   for (const l of Object.values(leute)) for (const w of Object.values(l.wrap)) w.b = Object.entries(w.b).sort((p, q) => q[1] - p[1]).slice(0, 8);
-  const r = UrlFetchApp.fetch(CREW_URL, { method: 'post', contentType: 'application/json', headers: { 'x-token': HR_TOKEN }, payload: JSON.stringify({ bis, shows, leute: Object.values(leute) }), muteHttpExceptions: true });
+  const r = UrlFetchApp.fetch(EINS_CREW_URL, { method: 'post', contentType: 'application/json', headers: { 'x-token': EINS_TOKEN }, payload: JSON.stringify({ bis, shows, leute: Object.values(leute) }), muteHttpExceptions: true });
   Logger.log(r.getResponseCode() + ' ' + r.getContentText());
 }
