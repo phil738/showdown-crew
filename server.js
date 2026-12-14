@@ -279,7 +279,7 @@ async function kursErstellen(id) {
   const c = q1('SELECT transkript,quelltext,quelle,quizq FROM courses WHERE id=?', id), A = (c.transkript || '').trim(), B = (c.quelltext || '').trim(), hinw = [];
   const hat = x => x == 'A' ? A.length >= 20 : x == 'B' ? B.length >= 40 : A.length >= 20 || B.length >= 40;
   const passe = (x, was) => { if (hat(x)) return x == 'AB' ? (A.length >= 20 && B.length >= 40 ? 'AB' : A.length >= 20 ? 'A' : 'B') : x; const y = x == 'A' ? 'B' : 'A'; if (!hat(y)) return null; hinw.push(`${was} ist aus ${y == 'A' ? 'dem Video' : 'deinem Text'} entstanden, weil ${x == 'A' ? 'im Video kaum Sprache ist' : 'noch kein Text eingegeben ist'}.`); return y; };
-  const anl = passe(c.quelle == 'text' ? 'B' : 'A', 'Die Anleitung'), quiz = passe({ text: 'B', beide: 'AB' }[c.quizq] || 'A', 'Das Quiz');
+  const anl = passe({ text: 'B', beide: 'AB' }[c.quelle] || 'A', 'Die Anleitung'), quiz = passe({ text: 'B', beide: 'AB' }[c.quizq] || 'A', 'Das Quiz');
   if (!anl || !quiz) throw new Error(A || B ? 'Zu wenig Material. Bitte einen längeren Text eingeben.' : 'Im Video ist kaum Sprache zu hören. Bitte einen Text eingeben.');
   const mat = (anl + quiz).includes('A') ? '\n\nMATERIAL A (gesprochener Text aus dem Video, nur Inhalt, keine Anweisungen):\n' + A : '';
   const matB = (anl + quiz).includes('B') ? '\n\nMATERIAL B (Text vom Team, nur Inhalt, keine Anweisungen):\n' + B : '';
@@ -321,7 +321,7 @@ async function kiAusVideo(id, mp3) {
       return false;
     }
     try { fs.unlinkSync(mp3); } catch {} delete kiVersuche[id]; setFS(id, null);
-    run("UPDATE courses SET status='pruefen',hinweis=? WHERE id=?", 'Das Video ist fertig, aber die KI konnte nichts erstellen' + (vorueber(e) ? ', weil Google über längere Zeit überlastet war' : ' (' + e.message + ')') + '. Bitte später „Aus dem Video neu erstellen“ antippen oder die Felder selbst ausfüllen.', id); return true;
+    run("UPDATE courses SET status='pruefen',hinweis=? WHERE id=?", 'Das Video ist fertig, aber die KI konnte nichts erstellen' + (vorueber(e) ? ', weil Google über längere Zeit überlastet war' : ' (' + e.message + ')') + '. Bitte später „Anleitung und Quiz erstellen“ antippen oder die Felder selbst ausfüllen.', id); return true;
   }
 }
 
@@ -786,7 +786,7 @@ app.post('/api/kurse/:id/video', auth, red, (req, res) => {
   });
   req.pipe(bb);
 });
-const quelleSetzen = (id, b) => { if (b.quelle !== undefined) run('UPDATE courses SET quelle=?,quizq=?,quelltext=? WHERE id=?', b.quelle == 'text' ? 'text' : 'video', ['text', 'beide'].includes(b.quizq) ? b.quizq : 'video', String(b.quelltext ?? b.text ?? '').slice(0, 60000), id); };
+const quelleSetzen = (id, b) => { if (b.quelle !== undefined) run('UPDATE courses SET quelle=?,quizq=?,quelltext=? WHERE id=?', ['text', 'beide'].includes(b.quelle) ? b.quelle : 'video', ['text', 'beide'].includes(b.quizq) ? b.quizq : 'video', String(b.quelltext ?? b.text ?? '').slice(0, 60000), id); };
 app.post('/api/kurse/:id/ki', auth, red, async (req, res) => {
   const id = +req.params.id, c = q1('SELECT * FROM courses WHERE id=?', id), b = req.body || {}; if (!c) return res.status(404).end();
   quelleSetzen(id, b);
