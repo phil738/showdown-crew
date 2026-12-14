@@ -1,6 +1,6 @@
 {
 // Passen Seitenvorlage und App-Logik nicht zusammen (alter Zwischenspeicher), höchstens einmal je Version neu laden. Die App startet in jedem Fall.
-const CREW_V = '74';
+const CREW_V = '75';
 try { if (document.querySelector('meta[name=crew-v]')?.content !== CREW_V && localStorage.getItem('crew-rl') !== CREW_V) { localStorage.setItem('crew-rl', CREW_V); setTimeout(() => location.reload(), 50); } } catch {}
 const $ = id => document.getElementById(id), app = $('app');
 const e = x => String(x ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -253,7 +253,7 @@ const SC = {
       <button class="btn alt" data-a="getrKNeu">+ Kühlschrank hinzufügen</button>
       <h2>Getränke</h2><p class="s">Eins pro Zeile.</p><textarea id="gk-drinks" rows="8">${e(g.drinks.join('\n'))}</textarea>
       <button class="btn go w" data-a="getrSpeichern" style="margin-top:12px">Speichern</button></div>`;
-    const sendenB = `<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px"><button class="btn" data-a="getrSenden" data-x="dienst">An Kollegen im Dienst</button><button class="btn alt" data-a="getrSenden" data-x="alle">An alle am Standort</button><button class="btn alt" data-a="getrTeilen">Teilen</button></div><p class="s" style="margin:4px 0 0">Kollegen bekommen eine Push-Nachricht mit der Liste.</p>`;
+    const sendenB = `<div class="box" style="margin-top:10px"><b>Liste schicken an</b>${(g.dienst || []).length ? `<div class="gdienst">${g.dienst.map(p => `<button data-a="getrSenden" data-x="${e(p.id)}">${p.foto ? `<img src="${e(p.foto)}" alt="">` : `<span>${e(ini(p.name))}</span>`}<small>${e(p.name.split(' ')[0])}</small></button>`).join('')}</div><p class="s" style="margin:4px 0 0">Kollegen, die heute im Dienst sind. Sie bekommen die Liste als Push-Nachricht.</p>` : '<p class="s" style="margin:4px 0 0">Heute ist sonst niemand im Dienst.</p>'}<button class="btn alt" data-a="getrTeilen" style="margin-top:8px">Anders teilen</button></div>`;
     let inhalt;
     if (alle) {
       const sum = g.drinks.map(d => [d, F.reduce((a, f) => a + (fehlt(f, d) || 0), 0)]).filter(x => x[1] > 0), ohne = F.filter(f => !g.letzte[f.id] && !V.ist?.[f.id]);
@@ -710,7 +710,7 @@ const A = {
   async testkonto() { const r = await api('/api/testkonto', {}).catch(fail); if (r) { V.demo = r; render(); } },
   async clPruefen() { toast('Wird geprüft …'); await api('/api/checkliste/pruefen', {}).catch(() => {}); await load(); render(); const offen = (S.checkl || []).filter(c => !c.erledigt).length; toast(offen ? 'Noch nicht ausgefüllt. Es kann ein bis zwei Minuten dauern, bis das Ausfüllen erkannt wird.' : 'Erledigt. Danke!'); },
   getrK(x) { V.kid = x; render(); },
-  async getrSenden(x) { const txt = getrText(); if (!/\d×/.test(txt)) return toast('Es fehlt nichts, die Liste ist leer.'); const r = await api('/api/getraenke/senden', { ort: V.getr.ort, wer: x, text: txt }).catch(fail); if (r) toast(r.demo ? `Testkonto: Würde an ${r.n} Kollegen gehen.` : `Gesendet an ${r.n} ${r.n == 1 ? 'Kollegen' : 'Kollegen'}.`); },
+  async getrSenden(x) { const txt = getrText(); if (!/\d×/.test(txt)) return toast('Es fehlt nichts, die Liste ist leer.'); const r = await api('/api/getraenke/senden', { ort: V.getr.ort, an: x, text: txt }).catch(fail); if (r) toast(r.demo ? `Testkonto: Würde an ${r.name.split(' ')[0]} gehen.` : `Gesendet an ${r.name.split(' ')[0]}.`); },
   async getrKSchnell() { const g = V.getr, n = g.fridges.length + 1; const r = await api('/api/getraenke', { ort: g.ort, drinks: g.drinks, fridges: [...g.fridges, { id: 'k' + Date.now().toString(36), name: 'Kühlschrank ' + n, soll: {} }] }, 'PUT').catch(fail); if (!r) return; V.getr = r; V.kid = r.fridges.at(-1).id; V.getrEdit = true; render(); toast(`Kühlschrank ${n} angelegt. Trag jetzt den Sollbestand ein.`); },
   getrOrt() { V.getrOrt = $('getro').value; V.getr = null; V.kid = null; render(); },
   getrPlus(x, y) { const g = V.getr, f = g.fridges.find(k => k.id == (V.kid || g.fridges[0].id)); V.ist = V.ist || {}; V.ist[f.id] = V.ist[f.id] || {}; const alt = V.ist[f.id][x] ?? g.letzte[f.id]?.ist?.[x] ?? (y > 0 ? -1 : 0); V.ist[f.id][x] = Math.max(0, +alt + +y); render(); },

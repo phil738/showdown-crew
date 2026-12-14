@@ -1464,40 +1464,53 @@ app.post('/api/checkliste/extern', express.json(), (req, res) => {
 
 // ---------- Tool „Getränke zählen“: Kühlschränke je Standort mit Sollbestand, Zählung ergibt, was fehlt ----------
 db.exec('CREATE TABLE IF NOT EXISTS zaehl(id INTEGER PRIMARY KEY AUTOINCREMENT,ort TEXT,kid TEXT,pid TEXT,ts INTEGER,ist TEXT)');
-const GETR_STD = ['Wasser still', 'Wasser sprudelnd', 'Cola', 'Cola Zero', 'Fanta', 'Sprite', 'Apfelschorle', 'Eistee', 'Bier', 'Alkoholfreies Bier', 'Radler'];
-const getrCfg = ort => { const c = getS('getr|' + ort, null); return c && Array.isArray(c.drinks) ? c : { drinks: GETR_STD, fridges: [1, 2, 3, 4, 5].map(i => ({ id: 'k' + i, name: 'Kühlschrank ' + i, soll: {} })) }; };
+// Getränke je Standort wie im Feedback-Tool (Getränkebestand); Milch und 1-Liter-Flaschen stehen nicht im Kühlschrank
+const GETR_FB = {
+  'Berlin': ['Sinalco Cola', 'Sinalco Cola ohne Zucker', 'Sinalco Cola Mix (Spezi)', 'Sinalco Orange', 'Sinalco Zitrone', 'Sinalco Apfel', 'Sinalco Apfel-Kirsch', 'Mio Mio Mate', 'Krombacher Pils', 'Krombacher Radler (naturtrüb)', 'Krombacher 0,0%', 'Starnberger Helles', 'Rheinfels Wasser still', 'Rheinfels Wasser medium', 'Rheinfels Wasser Lemon', 'Weinschorle Erwyn weiß', 'Weinschorle Erwyn rosè', 'Weinschorle Erwyn Wildberry', 'Weinschorle Erwyn Aperrol', 'Rotkäppchen Piccolo trocken', 'Rotkäppchen Piccolo rosè'],
+  'München': ['Sinalco Cola', 'Sinalco Cola ohne Zucker', 'Sinalco Cola Mix (Spezi)', 'Sinalco Orange', 'Sinalco Zitrone', 'Sinalco Apfel', 'Sinalco Apfel-Kirsch', 'Krombacher Pils', 'Krombacher Radler (naturtrüb)', 'Krombacher 0,0%', 'Starnberger Helles', 'Rheinfels Wasser still', 'Rheinfels Wasser medium', 'Rheinfels Wasser Lemon', 'WINZZ Weinschorle weiß', 'WINZZ Weinschorle rosè', 'MUMchen Sekt trocken'],
+  'Hamburg': ['Sinalco Cola', 'Sinalco Cola ohne Zucker', 'Sinalco Cola Mix (Spezi)', 'Sinalco Orange', 'Sinalco Zitrone', 'Sinalco Apfel', 'Sinalco Apfel-Kirsch', 'Krombacher Pils', 'Krombacher Radler (naturtrüb)', 'Krombacher 0,0%', 'Starnberger Helles', 'Rheinfels Wasser still', 'Rheinfels Wasser medium', 'Rheinfels Wasser Lemon', 'WINZZ Weinschorle weiß', 'WINZZ Weinschorle rosè', 'MUMchen Sekt trocken'],
+  'Düsseldorf': ['Sinalco Cola', 'Sinalco Cola zuckerfrei', 'Sinalco Cola Mix (Spezi)', 'Sinalco Orange', 'Sinalco Zitrone', 'Sinalco Apfelschorle', 'Sinalco Apfel-Kirsch', 'Krombacher Pils (Relief)', 'Krombacher Radler (naturtrüb)', 'Krombacher 0,0%', 'Starnberger Helles', 'Schumacher Alt', 'Rheinfels Wasser still', 'Rheinfels Wasser medium', 'Rheinfels Wasser Lemon', 'Weinschorle Strandgut weiß', 'Weinschorle Strandgut rosè', 'Rotkäppchen Piccolo trocken', 'Rotkäppchen Piccolo rosè'] };
+const GETR_SLUG = { 'Berlin': 'berlin-kreuzberg', 'München': 'muenchen', 'Düsseldorf': 'duesseldorf', 'Hamburg': 'hamburg' };
+const getrStd = ort => { const live = getS('getr_fb|' + ort, null); return live?.length ? live : GETR_FB[ort] || GETR_FB['München']; };
+// Falls das Feedback-Tool die aktuelle Getränkeliste anbietet (GET /api/crew/getraenke/<standort>), stündlich übernehmen
+async function getrAusFeedback() {
+  if (!ENV.FEEDBACK_KEY) return;
+  for (const o of ORTE) { try { const r = await fetch(`${FB_BASIS}/api/crew/getraenke/${GETR_SLUG[o] || slug(o)}`, { headers: { 'x-key': ENV.FEEDBACK_KEY } }); if (!r.ok) continue; const j = await r.json(), l = (j.items || j || []).filter(i => i && i.active !== false && !/milch/i.test(i.category || i.name || '') && !/\b1 ?l\b/i.test(i.name || '')).map(i => String(i.name || '').trim()).filter(Boolean); if (l.length) setS('getr_fb|' + o, l); } catch {} }
+}
+if (ENV.FEEDBACK_KEY && !process.argv[2]) { setTimeout(() => getrAusFeedback(), 30e3); setInterval(() => getrAusFeedback(), 3600e3); }
+const getrCfg = ort => { const c = getS('getr|' + ort, null); return c && Array.isArray(c.drinks) ? { ...c, drinks: c.eigeneListe ? c.drinks : getrStd(ort) } : { drinks: getrStd(ort), fridges: [1, 2, 3, 4, 5].map(i => ({ id: 'k' + i, name: 'Kühlschrank ' + i, soll: {} })) }; };
 const getrOrt = (req, o) => req.me.rolle == 'coo' && ORTE.includes(o) ? o : req.me.ort;
-function getrState(ort) {
+function getrDienst(ort, ohne) { const g = heuteGrenzen(); const ids = [...new Set(q('SELECT pid FROM schichten WHERE ort=? AND pid IS NOT NULL AND start<? AND ende>? ORDER BY start', ort, g.bis, g.von).map(x => x.pid))].filter(id => id != ohne); return ids.map(id => q1("SELECT id,name,photo,fb_photo FROM people WHERE id=? AND status='aktiv' AND COALESCE(demo,0)=0", id)).filter(Boolean).map(p => ({ id: p.id, name: p.name, foto: fotoUrl(p) })); }
+function getrState(ort, me) {
   const c = getrCfg(ort), letzte = {};
   for (const f of c.fridges) { const z = q1('SELECT z.*,p.name FROM zaehl z LEFT JOIN people p ON p.id=z.pid WHERE z.ort=? AND z.kid=? ORDER BY z.ts DESC LIMIT 1', ort, f.id); if (z) letzte[f.id] = { ts: z.ts, name: (z.name || '').split(' ')[0], ist: JSON.parse(z.ist || '{}') }; }
-  return { ort, ...c, letzte };
+  return { ort, ...c, letzte, dienst: me ? getrDienst(ort, me.id) : [] };
 }
-app.get('/api/getraenke', auth, (req, res) => { if (req.me.vorab) return res.status(403).end(); res.json(getrState(getrOrt(req, req.query.ort))); });
+app.get('/api/getraenke', auth, (req, res) => { if (req.me.vorab) return res.status(403).end(); res.json(getrState(getrOrt(req, req.query.ort), req.me)); });
 app.put('/api/getraenke', auth, (req, res) => {
   if (req.me.vorab || req.me.demo) return res.status(403).json({ err: 'Im Testkonto nur zum Ansehen.' }); const ort = getrOrt(req, req.body?.ort), b = req.body || {};
   const drinks = (Array.isArray(b.drinks) ? b.drinks : []).map(x => String(x || '').trim().slice(0, 40)).filter((x, i, a) => x && a.indexOf(x) == i).slice(0, 60);
   const fridges = (Array.isArray(b.fridges) ? b.fridges : []).slice(0, 20).map((f, i) => ({ id: String(f.id || 'k' + Date.now().toString(36) + i).slice(0, 20), name: String(f.name || 'Kühlschrank ' + (i + 1)).trim().slice(0, 40), soll: Object.fromEntries(Object.entries(f.soll || {}).filter(([k, v]) => drinks.includes(k) && +v > 0).map(([k, v]) => [k, Math.min(999, Math.round(+v))])) }));
   if (!drinks.length || !fridges.length) return res.status(400).json({ err: 'Mindestens ein Getränk und ein Kühlschrank.' });
-  setS('getr|' + ort, { drinks, fridges, von: req.me.name, ts: Date.now() }); res.json(getrState(ort));
+  const eigeneListe = drinks.join('|') != getrStd(ort).join('|');  // nur als eigene Liste merken, wenn sie wirklich abweicht
+  setS('getr|' + ort, { drinks, fridges, eigeneListe, von: req.me.name, ts: Date.now() }); res.json(getrState(ort, req.me));
 });
 // Auffüll-Liste an Kollegen am Standort schicken (Push + Nachricht in der App)
 app.post('/api/getraenke/senden', auth, async (req, res) => {
-  if (req.me.vorab) return res.status(403).end(); const ort = getrOrt(req, req.body?.ort), text = String(req.body?.text || '').trim().slice(0, 1500), nurDienst = req.body?.wer != 'alle';
+  if (req.me.vorab) return res.status(403).end(); const ort = getrOrt(req, req.body?.ort), text = String(req.body?.text || '').trim().slice(0, 1500);
   if (!text) return res.status(400).json({ err: 'Die Liste ist leer.' });
-  const g = heuteGrenzen(), imDienst = new Set(q('SELECT pid FROM schichten WHERE ort=? AND pid IS NOT NULL AND start<? AND ende>?', ort, g.bis, g.von).map(x => x.pid));
-  const l = q("SELECT * FROM people WHERE ort=? AND status='aktiv' AND vorab IS NULL AND COALESCE(demo,0)=0 AND rolle IN ('gm','tl','sl') AND id!=?", ort, req.me.id).filter(p => !nurDienst || imDienst.has(p.id));
-  if (!l.length) return res.status(400).json({ err: nurDienst ? 'Heute ist sonst niemand am Standort im Dienst.' : 'Am Standort ist sonst niemand.' });
-  if (req.me.demo) return res.json({ ok: 1, n: l.length, demo: 1 });
-  const titel = 'Getränke auffüllen', r = run('INSERT INTO nachrichten(von,von_name,titel,text,ziel,an,zeit) VALUES(?,?,?,?,?,?,?)', req.me.id, req.me.name, titel, text, JSON.stringify({ orte: [ort], tool: 'getraenke' }), JSON.stringify(l.map(p => p.id)), Date.now());
-  res.json({ ok: 1, n: l.length });
-  for (const p of l) await notify(p, 'getr|' + r.lastInsertRowid + '|' + p.id, titel + ' (von ' + req.me.name.split(' ')[0] + ')', esc(text).replace(/\n/g, '<br>'), { mail: false, url: '/#post' });
+  const p = getrDienst(ort, req.me.id).find(x => x.id == String(req.body?.an || '')); if (!p) return res.status(400).json({ err: 'Diese Person ist heute nicht im Dienst.' });
+  if (req.me.demo) return res.json({ ok: 1, name: p.name, demo: 1 });
+  const titel = 'Getränke auffüllen', r = run('INSERT INTO nachrichten(von,von_name,titel,text,ziel,an,zeit) VALUES(?,?,?,?,?,?,?)', req.me.id, req.me.name, titel, text, JSON.stringify({ orte: [ort], tool: 'getraenke' }), JSON.stringify([p.id]), Date.now());
+  res.json({ ok: 1, name: p.name });
+  await notify(q1('SELECT * FROM people WHERE id=?', p.id), 'getr|' + r.lastInsertRowid + '|' + p.id, titel + ' (von ' + req.me.name.split(' ')[0] + ')', esc(text).replace(/\n/g, '<br>'), { mail: false, url: '/#post' });
 });
 app.post('/api/getraenke/zaehlung', auth, (req, res) => {
   if (req.me.vorab) return res.status(403).end(); const ort = getrOrt(req, req.body?.ort), c = getrCfg(ort), kid = String(req.body?.kid || '');
   if (!c.fridges.some(f => f.id == kid)) return res.status(404).json({ err: 'Kühlschrank nicht gefunden.' });
   const ist = Object.fromEntries(Object.entries(req.body?.ist || {}).filter(([k, v]) => c.drinks.includes(k) && v !== '' && v != null && +v >= 0).map(([k, v]) => [k, Math.min(999, Math.round(+v))]));
   if (!req.me.demo) run('INSERT INTO zaehl(ort,kid,pid,ts,ist) VALUES(?,?,?,?,?)', ort, kid, req.me.id, Date.now(), JSON.stringify(ist));
-  res.json(getrState(ort));
+  res.json(getrState(ort, req.me));
 });
 // ---------- Checklisten für erste und letzte Schicht ----------
 const CL_N = { erste: 'Checkliste erste Schicht', letzte: 'Checkliste letzte Schicht', runner: 'Checkliste Runner-Schicht', teamlead: 'Checkliste Teamlead' };
