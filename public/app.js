@@ -1,6 +1,6 @@
 {
 // Passen Seitenvorlage und App-Logik nicht zusammen (alter Zwischenspeicher), höchstens einmal je Version neu laden. Die App startet in jedem Fall.
-const CREW_V = '93';
+const CREW_V = '94';
 try { if (document.querySelector('meta[name=crew-v]')?.content !== CREW_V && localStorage.getItem('crew-rl') !== CREW_V) { localStorage.setItem('crew-rl', CREW_V); setTimeout(() => location.reload(), 50); } } catch {}
 const $ = id => document.getElementById(id), app = $('app');
 const e = x => String(x ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -382,19 +382,27 @@ function quelleFrage() {
 // ---------- Props: anbuzzern ----------
 function redHtml() { return S.kannRed && !S.redModus && !S.vorschau ? `<button class="item" data-a="redModus" data-x="1"><span class="pbz">${I('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>')}</span><div><b>Redaktion öffnen</b><small>Kurse, Preise, Wiki, Pläne und Medien pflegen</small></div></button>` : ''; }
 function propsHtml() { const p = S.props; if (!p || S.vorschau) return ''; return `<button class="item propsb" data-a="buzzAuf"><span class="pbz">${I(BUZZ)}</span><div><b>Props geben</b><small>Buzzer jemanden an, der heute stark war${p.erhalten ? ` · Du hast ${p.erhalten}× Props bekommen` : ''}</small></div></button>`; }
+const PEMO = ['🧡', '🔥', '💪', '🙌', '🎉', '👏', '⭐', '🏆', '🚀', '😎', '🤩', '🥳'];
+// Konfettiregen aus Emojis (beim Empfangen von Props)
+function emojiRegen(liste) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches || !liste.length) return; const box = document.createElement('div'); box.className = 'emregen'; box.setAttribute('aria-hidden', 'true');
+  for (let i = 0; i < 46; i++) { const s = document.createElement('span'); s.textContent = liste[i % liste.length]; s.style.left = Math.random() * 100 + 'vw'; s.style.fontSize = 20 + Math.random() * 22 + 'px'; s.style.animationDuration = 2.4 + Math.random() * 2.2 + 's'; s.style.animationDelay = Math.random() * 1.4 + 's'; s.style.setProperty('--dx', (Math.random() * 80 - 40) + 'px'); s.style.setProperty('--rot', (Math.random() * 540 - 270) + 'deg'); box.append(s); }
+  document.body.append(box); setTimeout(() => box.remove(), 6000);
+}
 function buzzSheet(vor) {
   document.querySelector('.bzpop')?.remove(); const L = S.buzzKoll || [], heute = new Set((S.dienst || []).filter(x => new Date(x.start).toDateString() == new Date().toDateString()).map(x => x.pid)), schon = new Set(S.props?.heuteAn || []);
-  const sort = [...L].sort((a, b) => (heute.has(b.id) - heute.has(a.id)) || a.name.localeCompare(b.name, 'de')); let wahl = vor && L.some(x => x.id == vor) && !schon.has(vor) ? vor : null;
+  const sort = [...L].sort((a, b) => (heute.has(b.id) - heute.has(a.id)) || a.name.localeCompare(b.name, 'de')); let wahl = vor && L.some(x => x.id == vor) && !schon.has(vor) ? vor : null, emo = '🧡';
   const d = document.createElement('div'); d.className = 'gebpop bzpop'; d.setAttribute('role', 'dialog');
   const zeichne = () => { d.innerHTML = `<div class="gebk bzk"><span class="pbz gross">${I(BUZZ)}</span><b style="font-size:19px">Props geben</b><p class="s" style="margin:4px 0 10px">Wen möchtest du anbuzzern?</p><input id="bzq" placeholder="Name suchen" aria-label="Name suchen" style="margin-bottom:8px"><div class="bzl">${sort.map(x => `<button class="bzp${wahl == x.id ? ' an' : ''}" data-bz="${e(x.id)}"${schon.has(x.id) ? ' disabled' : ''} data-n="${e(x.name.toLowerCase())}">${x.foto ? `<img src="${e(x.foto)}" alt="">` : `<span class="gebi">${e(ini(x.name))}</span>`}<span><b>${e(x.name)}</b><small>${schon.has(x.id) ? 'heute schon gebuzzert' : heute.has(x.id) ? 'heute mit dir im Dienst' : e(x.ort)}</small></span></button>`).join('') || '<p class="s">Noch niemand zum Anbuzzern da.</p>'}</div>
-    <label for="bzt" style="text-align:left;margin-top:10px">Wofür? (optional)</label><input id="bzt" maxlength="140" placeholder="z. B. Danke fürs Einspringen!"><button class="btn go w bzgo" style="margin-top:12px"${wahl ? '' : ' disabled'}>${I(BUZZ)} Anbuzzern</button><button class="back" data-zu style="margin-top:6px">Schließen</button></div>`; };
+    <div style="text-align:left;margin-top:10px;font-weight:600">Emoji für den Konfettiregen</div><div class="bzem" role="group" aria-label="Emoji wählen">${PEMO.map(x => `<button type="button" data-em="${x}" class="${emo == x ? 'an' : ''}" aria-pressed="${emo == x}">${x}</button>`).join('')}</div><label for="bzt" style="text-align:left;margin-top:10px">Wofür? (optional)</label><input id="bzt" maxlength="140" placeholder="z. B. Danke fürs Einspringen!"><button class="btn go w bzgo" style="margin-top:12px"${wahl ? '' : ' disabled'}>${I(BUZZ)} Anbuzzern</button><button class="back" data-zu style="margin-top:6px">Schließen</button></div>`; };
   zeichne(); document.body.append(d);
   d.addEventListener('input', ev => { if (ev.target.id == 'bzq') { const w = ev.target.value.toLowerCase(); d.querySelectorAll('.bzp').forEach(b => b.style.display = b.dataset.n.includes(w) ? '' : 'none'); } });
   d.addEventListener('click', async ev => {
     if (ev.target === d || ev.target.closest('[data-zu]')) return d.remove();
+    const em = ev.target.closest('[data-em]'); if (em) { emo = em.dataset.em; d.querySelectorAll('[data-em]').forEach(x => { x.classList.toggle('an', x === em); x.setAttribute('aria-pressed', x === em); }); return; }
     const b = ev.target.closest('[data-bz]'); if (b && !b.disabled) { wahl = b.dataset.bz; d.querySelectorAll('.bzp').forEach(x => x.classList.toggle('an', x === b)); d.querySelector('.bzgo').disabled = false; return; }
     if (ev.target.closest('.bzgo') && wahl) { const t = $('bzt').value.trim(), g = d.querySelector('.bzgo'); g.disabled = true;
-      try { const r = await api('/api/props', { an: wahl, text: t }); d.querySelector('.bzk').classList.add('buzzed'); const n = (L.find(x => x.id == wahl)?.name || '').split(' ')[0];
+      try { const r = await api('/api/props', { an: wahl, text: t, emoji: emo }); d.querySelector('.bzk').classList.add('buzzed'); const n = (L.find(x => x.id == wahl)?.name || '').split(' ')[0];
         d.querySelector('.bzk').innerHTML = `<span class="pbz gross puls">${I(BUZZ)}</span><b style="font-size:20px">Gebuzzert!</b><p style="margin:6px 0 14px">${e(n)} bekommt deine Props${r.demo ? ' (im Testkonto nur simuliert)' : ''}.</p><button class="btn go w" data-zu>Fertig</button>`;
         if (!r.demo) { if (S.me.rolle != 'coo') S.props.heuteAn = [...(S.props.heuteAn || []), wahl]; S.props.gesendet++; } } catch (y) { g.disabled = false; fail(y); } }
   });
@@ -422,11 +430,11 @@ function propsPopup() {
   const L = S?.props?.neu || []; if (!L.length || S.vorschau || document.querySelector('.gebpop') || !S.me.ds || ['willk', 'quiz', 'abn1', 'edit'].includes(V.s)) return;
   const key = 'propspop|' + S.me.id; if (S.demo) { try { if (localStorage.getItem(key) == String(S.tagHeute)) return; localStorage.setItem(key, String(S.tagHeute)); } catch {} }
   const d = document.createElement('div'); d.className = 'gebpop bzpop'; d.setAttribute('role', 'dialog'); const v = L[L.length - 1], namen = [...new Set(L.map(x => x.name.split(' ')[0]))];
-  d.innerHTML = `<div class="gebk bzk"><span class="pbz gross puls">${I(BUZZ)}</span><b style="font-size:20px">${L.length > 1 ? `${L.length}× angebuzzert!` : 'Du wurdest angebuzzert!'}</b><div class="gebl">${L.slice(-3).map(x => `<div class="gebp">${x.foto ? `<img src="${e(x.foto)}" alt="">` : `<span class="gebi">${e(ini(x.name))}</span>`}<div><b>${e(x.name.split(' ')[0])}</b>${x.text ? `<div class="s">„${e(x.text)}“</div>` : '<div class="s">schickt dir Props</div>'}</div></div>`).join('')}</div>
+  d.innerHTML = `<div class="gebk bzk"><span class="pbz gross puls">${I(BUZZ)}</span><b style="font-size:20px">${L.length > 1 ? `${L.length}× angebuzzert!` : 'Du wurdest angebuzzert!'}</b><div class="gebl">${L.slice(-3).map(x => `<div class="gebp">${x.foto ? `<img src="${e(x.foto)}" alt="">` : `<span class="gebi">${e(ini(x.name))}</span>`}<div><b>${e(x.name.split(' ')[0])}</b>${x.emoji ? `<span class="gebemo" aria-hidden="true">${x.emoji}</span>` : ''}${x.text ? `<div class="s">„${e(x.text)}“</div>` : '<div class="s">schickt dir Props</div>'}</div></div>`).join('')}</div>
     <button class="btn go w" data-zur="${e(v.von)}" style="margin-top:12px">${I(BUZZ)} ${namen.length == 1 ? e(namen[0]) + ' zurückbuzzern' : 'Zurückbuzzern'}</button><button class="back" data-zu style="margin-top:6px">Danke!</button></div>`;
   const weg = () => { d.remove(); if (!S.demo) api('/api/props/gesehen', {}).catch(() => {}); S.props.neu = []; };
   d.addEventListener('click', ev => { if (ev.target === d || ev.target.closest('[data-zu]')) return weg(); const z = ev.target.closest('[data-zur]'); if (z) { weg(); buzzSheet(z.dataset.zur); } });
-  document.body.append(d);
+  document.body.append(d); emojiRegen([...new Set(L.map(x => x.emoji || '🧡'))]);
 }
 function nachVideo() { if (document.querySelector('.nvpop')) return; const d = document.createElement('div'); d.className = 'nvpop'; d.setAttribute('role', 'dialog'); d.innerHTML = '<div class="box"><b>Video geschafft 👍</b><p style="margin:8px 0 14px">Bitte lies dir jetzt noch die Anleitung durch. Erst im Anschluss bearbeitest du unten das Quiz.</p><button class="btn go w">Zur Anleitung</button></div>'; d.querySelector('button').onclick = () => { d.remove(); $('anl')?.scrollIntoView({ behavior: 'smooth' }); }; document.body.append(d); }
 function lies() { const d = ED; d.titel = $('nt').value.trim(); if ($('nnr')) d.nr = $('nnr').value.trim().toUpperCase(); document.querySelectorAll('[data-t]').forEach(x => d.t[x.dataset.t] = x.value); document.querySelectorAll('[data-f]').forEach(x => { const q = d.fragen[x.dataset.f]; if (x.dataset.j) q.a[x.dataset.j] = x.value.trim(); else q.f = x.value.trim(); }); d.art = $('na').value; d.kat = document.querySelector('input[name=nkat]:checked')?.value || null; d.praxis = li($('npx').value); d.orte = [...document.querySelectorAll('[data-o]:checked')].map(x => x.dataset.o); d.phase = +$('nph').value; d.frist = +$('nfr').value || 7; d.pfrist = +$('npf').value || 21; if ($('nroh')) { d.quelle = document.querySelector('input[name=nq]:checked')?.value || 'video'; d.quizq = document.querySelector('input[name=nqq]:checked')?.value || 'video'; d.quelltext = $('nroh').value; } }

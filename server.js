@@ -108,6 +108,7 @@ const log = (...a) => console.log(new Date().toISOString(), ...a);
 
 // ---------- Profilfotos: 1. selbst hochgeladen, 2. aus dem Feedback-Tool ----------
 db.exec('CREATE TABLE IF NOT EXISTS props(id INTEGER PRIMARY KEY AUTOINCREMENT,von TEXT,an TEXT,ts INTEGER,text TEXT,gesehen INTEGER)');
+try { db.exec('ALTER TABLE props ADD COLUMN emoji TEXT'); } catch {}
 db.exec('CREATE TABLE IF NOT EXISTS einsatz_hist(pid TEXT PRIMARY KEY,n INTEGER,min INTEGER,erster INTEGER,letzter INTEGER,jahre TEXT,orte TEXT)');
 try { db.exec('ALTER TABLE einsatz_hist ADD COLUMN wrap TEXT'); } catch {}
 const EINSATZ_AUS = new RegExp(process.env.EINSATZ_AUSSCHLUSS || 'büro|buero|office|verwaltung|lager', 'i');
@@ -971,6 +972,7 @@ function demoSchichten() {
 }
 // ---------- Props: Kolleginnen und Kollegen anbuzzern (Wertschätzung) ----------
 const PROPS_MAX_TAG = 10;
+const PROPS_EMOJI = ['🧡', '🔥', '💪', '🙌', '🎉', '👏', '⭐', '🏆', '🚀', '😎', '🤩', '🥳'];
 const vorn = n => String(n || '').split(' ')[0];
 // Wen man anbuzzern kann: aktive Crew am eigenen Standort plus alle, mit denen man in den letzten 60 Tagen Schicht hatte
 function buzzKoll(me) {
@@ -981,20 +983,20 @@ function buzzKoll(me) {
 }
 function propsState(me) {
   const j0 = new Date(new Date().getFullYear(), 0, 1).getTime(), heute = tagNr(Date.now());
-  const neu = q('SELECT p.id,p.text,p.ts,v.id vid,v.name,v.photo,v.fb_photo FROM props p JOIN people v ON v.id=p.von WHERE p.an=? AND p.gesehen IS NULL ORDER BY p.ts', me.id).map(x => ({ id: x.id, text: x.text, ts: x.ts, von: x.vid, name: x.name, foto: fotoUrl({ id: x.vid, photo: x.photo, fb_photo: x.fb_photo }) }));
+  const neu = q('SELECT p.id,p.text,p.emoji,p.ts,v.id vid,v.name,v.photo,v.fb_photo FROM props p JOIN people v ON v.id=p.von WHERE p.an=? AND p.gesehen IS NULL ORDER BY p.ts', me.id).map(x => ({ id: x.id, text: x.text, emoji: x.emoji, ts: x.ts, von: x.vid, name: x.name, foto: fotoUrl({ id: x.vid, photo: x.photo, fb_photo: x.fb_photo }) }));
   return { neu, erhalten: q1('SELECT count(*) n FROM props WHERE an=? AND ts>=?', me.id, j0).n, gesendet: q1('SELECT count(*) n FROM props WHERE von=? AND ts>=?', me.id, j0).n,
     heuteAn: me.rolle == 'coo' ? [] : q('SELECT an,ts FROM props WHERE von=? AND ts>?', me.id, Date.now() - 864e5).filter(x => tagNr(x.ts) == heute).map(x => x.an) };  // COO: ohne Tageslimit
 }
 app.post('/api/props', auth, async (req, res) => {
-  const me = req.me, an = String(req.body?.an || ''), text = String(req.body?.text || '').replace(/\s+/g, ' ').trim().slice(0, 140);
+  const me = req.me, an = String(req.body?.an || ''), text = String(req.body?.text || '').replace(/\s+/g, ' ').trim().slice(0, 140), emoji = PROPS_EMOJI.includes(req.body?.emoji) ? req.body.emoji : null;
   const p = buzzKoll(me).find(x => x.id == an) || (me.demo ? { id: an } : null); if (!p) return res.status(400).json({ err: 'Diese Person kannst du nicht anbuzzern.' });
   if (me.demo) return res.json({ ok: 1, demo: 1 });  // Testkonto: nur simuliert, niemand bekommt etwas
   const heute = q('SELECT an,ts FROM props WHERE von=? AND ts>?', me.id, Date.now() - 864e5).filter(x => tagNr(x.ts) == tagNr(Date.now()));
   if (me.rolle != 'coo' && heute.some(x => x.an == an)) return res.status(400).json({ err: 'Du hast heute schon gebuzzert. Morgen wieder!' });
   if (me.rolle != 'coo' && heute.length >= PROPS_MAX_TAG) return res.status(400).json({ err: 'Für heute hast du genug Props verteilt.' });
-  run('INSERT INTO props(von,an,ts,text) VALUES(?,?,?,?)', me.id, an, Date.now(), text || null);
+  run('INSERT INTO props(von,an,ts,text,emoji) VALUES(?,?,?,?,?)', me.id, an, Date.now(), text || null, emoji);
   const ziel = q1('SELECT * FROM people WHERE id=?', an);
-  if (ziel) notify(ziel, null, `${vorn(me.name)} hat dich angebuzzert!`, text ? `„${esc(text)}“` : 'Props für dich. Weiter so!', { mail: false, url: '/', force: true }).catch(() => {});
+  if (ziel) notify(ziel, null, `${vorn(me.name)} hat dich angebuzzert!${emoji ? ' ' + emoji : ''}`, text ? `„${esc(text)}“` : 'Props für dich. Weiter so!', { mail: false, url: '/', force: true }).catch(() => {});
   res.json({ ok: 1 });
 });
 app.post('/api/props/gesehen', auth, (req, res) => { run('UPDATE props SET gesehen=? WHERE an=? AND gesehen IS NULL', Date.now(), req.me.id); res.json({ ok: 1 }); });
@@ -1018,7 +1020,7 @@ function demoState(out, M, me) {
   out.gebHeute = [...new Set([...(out.gebHeute || []), me.id])]; out.gebKarten = [{ id: 'demo-geb', name: 'Max Beispiel', ort: 'München', foto: null }];
   const tf = teamfoto('Berlin') || ORTE.map(o => teamfoto(o)).find(Boolean); if (tf) out.teamfoto = tf;
   out.wfRichtig = 11; out.level = levelVon(640);
-  { const k = buzzKoll({ id: me.id, ort: 'München' }); out.buzzKoll = k; out.props = { neu: k[0] ? [{ id: 0, von: k[0].id, name: k[0].name, foto: k[0].foto, text: 'Danke fürs Einspringen am Samstag!', ts: Date.now() }] : [], erhalten: 14, gesendet: 9, heuteAn: [] }; }
+  { const k = buzzKoll({ id: me.id, ort: 'München' }); out.buzzKoll = k; out.props = { neu: k[0] ? [{ id: 0, von: k[0].id, name: k[0].name, foto: k[0].foto, emoji: '🔥', text: 'Danke fürs Einspringen am Samstag!', ts: Date.now() }] : [], erhalten: 14, gesendet: 9, heuteAn: [] }; }
 }
 function demoWrapped(me) {
   const jahr = new Date().getFullYear(), fotos = new Set();
