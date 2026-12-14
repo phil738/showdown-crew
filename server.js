@@ -1471,13 +1471,7 @@ const GETR_FB = {
   'Hamburg': ['Sinalco Cola', 'Sinalco Cola ohne Zucker', 'Sinalco Cola Mix (Spezi)', 'Sinalco Orange', 'Sinalco Zitrone', 'Sinalco Apfel', 'Sinalco Apfel-Kirsch', 'Krombacher Pils', 'Krombacher Radler (naturtrüb)', 'Krombacher 0,0%', 'Starnberger Helles', 'Rheinfels Wasser still', 'Rheinfels Wasser medium', 'Rheinfels Wasser Lemon', 'WINZZ Weinschorle weiß', 'WINZZ Weinschorle rosè', 'MUMchen Sekt trocken'],
   'Düsseldorf': ['Sinalco Cola', 'Sinalco Cola zuckerfrei', 'Sinalco Cola Mix (Spezi)', 'Sinalco Orange', 'Sinalco Zitrone', 'Sinalco Apfelschorle', 'Sinalco Apfel-Kirsch', 'Krombacher Pils (Relief)', 'Krombacher Radler (naturtrüb)', 'Krombacher 0,0%', 'Starnberger Helles', 'Schumacher Alt', 'Rheinfels Wasser still', 'Rheinfels Wasser medium', 'Rheinfels Wasser Lemon', 'Weinschorle Strandgut weiß', 'Weinschorle Strandgut rosè', 'Rotkäppchen Piccolo trocken', 'Rotkäppchen Piccolo rosè'] };
 const GETR_SLUG = { 'Berlin': 'berlin-kreuzberg', 'München': 'muenchen', 'Düsseldorf': 'duesseldorf', 'Hamburg': 'hamburg' };
-const getrStd = ort => { const live = getS('getr_fb|' + ort, null); return live?.length ? live : GETR_FB[ort] || GETR_FB['München']; };
-// Falls das Feedback-Tool die aktuelle Getränkeliste anbietet (GET /api/crew/getraenke/<standort>), stündlich übernehmen
-async function getrAusFeedback() {
-  if (!ENV.FEEDBACK_KEY) return;
-  for (const o of ORTE) { try { const r = await fetch(`${FB_BASIS}/api/crew/getraenke/${GETR_SLUG[o] || slug(o)}`, { headers: { 'x-key': ENV.FEEDBACK_KEY } }); if (!r.ok) continue; const j = await r.json(), l = (j.items || j || []).filter(i => i && i.active !== false && !/milch/i.test(i.category || i.name || '') && !/\b1 ?l\b/i.test(i.name || '')).map(i => String(i.name || '').trim()).filter(Boolean); if (l.length) setS('getr_fb|' + o, l); } catch {} }
-}
-if (ENV.FEEDBACK_KEY && !process.argv[2]) { setTimeout(() => getrAusFeedback(), 30e3); setInterval(() => getrAusFeedback(), 3600e3); }
+const getrStd = ort => GETR_FB[ort] || GETR_FB['München'];
 const getrCfg = ort => { const c = getS('getr|' + ort, null); return c && Array.isArray(c.drinks) ? { ...c, drinks: c.eigeneListe ? c.drinks : getrStd(ort) } : { drinks: getrStd(ort), fridges: [1, 2, 3, 4, 5].map(i => ({ id: 'k' + i, name: 'Kühlschrank ' + i, soll: {} })) }; };
 const getrOrt = (req, o) => req.me.rolle == 'coo' && ORTE.includes(o) ? o : req.me.ort;
 function getrDienst(ort, ohne) { const g = heuteGrenzen(); const ids = [...new Set(q('SELECT pid FROM schichten WHERE ort=? AND pid IS NOT NULL AND start<? AND ende>? ORDER BY start', ort, g.bis, g.von).map(x => x.pid))].filter(id => id != ohne); return ids.map(id => q1("SELECT id,name,photo,fb_photo FROM people WHERE id=? AND status='aktiv' AND COALESCE(demo,0)=0", id)).filter(Boolean).map(p => ({ id: p.id, name: p.name, foto: fotoUrl(p) })); }
