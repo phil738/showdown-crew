@@ -104,6 +104,7 @@ const RANG = { gm: 0, tl: 1, sl: 2, coo: 3 }, ROLLE = { coo: 'COO', red: 'Redakt
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
 // ---------- Profilfotos: 1. selbst hochgeladen, 2. aus dem Feedback-Tool ----------
+db.exec('CREATE TABLE IF NOT EXISTS props(id INTEGER PRIMARY KEY AUTOINCREMENT,von TEXT,an TEXT,ts INTEGER,text TEXT,gesehen INTEGER)');
 db.exec('CREATE TABLE IF NOT EXISTS einsatz_hist(pid TEXT PRIMARY KEY,n INTEGER,min INTEGER,erster INTEGER,letzter INTEGER,jahre TEXT,orte TEXT)');
 try { db.exec('ALTER TABLE einsatz_hist ADD COLUMN wrap TEXT'); } catch {}
 const EINSATZ_AUS = new RegExp(process.env.EINSATZ_AUSSCHLUSS || 'büro|buero|office|verwaltung|lager', 'i');
@@ -474,6 +475,7 @@ app.get('/api/state', auth, (req, res) => {
     out.treffer = Object.fromEntries(werte.map(w => [w.id, q("SELECT id,nr,titel,t,fragen FROM courses WHERE status='live'").filter(c => (c.t + c.fragen).includes('{{' + w.id + '}}')).map(c => c.titel)]));
   }
   if (RANG[me.rolle] >= 1) out.fotos = leute.filter(p => p.photo && !p.photo_ok).map(p => p.id);
+  if (!me.vorab && ['gm', 'tl', 'sl'].includes(me.rolle) && !alsP && !als) { out.props = propsState(me); out.buzzKoll = buzzKoll(me); }
   if (me.demo) demoState(out, M, me);
   if (als) out.me = { ...out.me, k: Object.fromEntries(Object.entries(out.me.k || {}).map(([i, k]) => [i, { ...k, due: Math.max(k.due || 0, M.T + 7), pdue: Math.max(k.pdue || 0, M.T + 14) }])), ds: true, rolle: me.rolle, ort: me.ort, vorab: !!me.vorab, phase: als == 'vorab' ? 1 : 0 }; res.json(out);
 });
@@ -940,6 +942,35 @@ function demoSchichten() {
   for (const t of [-2, -4, -7, -9, -11, -14, -16, -20, -23, -25, -30, -33, -37, -40, -45, -52]) l.push(at(t, 18, 4, 'Game Master'));
   return l.map(x => ({ ...x, ersatz: demoErsatz.has(x.id) ? 1 : 0, tauschbar: x.start > Date.now() ? 1 : 0 })).sort((a, b) => a.start - b.start);
 }
+// ---------- Props: Kolleginnen und Kollegen anbuzzern (Wertschätzung) ----------
+const PROPS_MAX_TAG = 10;
+const vorn = n => String(n || '').split(' ')[0];
+// Wen man anbuzzern kann: aktive Crew am eigenen Standort plus alle, mit denen man in den letzten 60 Tagen Schicht hatte
+function buzzKoll(me) {
+  const ids = new Set(q('SELECT DISTINCT b.pid FROM schichten a JOIN schichten b ON a.ort=b.ort AND a.start<b.ende AND b.start<a.ende WHERE a.pid=? AND b.pid IS NOT NULL AND b.pid!=? AND a.start>?', me.id, me.id, Date.now() - 60 * 864e5).map(x => x.pid));
+  return q("SELECT id,name,ort,photo,fb_photo FROM people WHERE status='aktiv' AND id!=? AND rolle IN ('gm','tl','sl') AND vorab IS NULL AND COALESCE(demo,0)=0", me.id)
+    .filter(p => p.ort == me.ort || ids.has(p.id)).map(p => ({ id: p.id, name: p.name, ort: p.ort, foto: fotoUrl(p) })).sort((a, b) => a.name.localeCompare(b.name, 'de'));
+}
+function propsState(me) {
+  const j0 = new Date(new Date().getFullYear(), 0, 1).getTime(), heute = tagNr(Date.now());
+  const neu = q('SELECT p.id,p.text,p.ts,v.id vid,v.name,v.photo,v.fb_photo FROM props p JOIN people v ON v.id=p.von WHERE p.an=? AND p.gesehen IS NULL ORDER BY p.ts', me.id).map(x => ({ id: x.id, text: x.text, ts: x.ts, von: x.vid, name: x.name, foto: fotoUrl({ id: x.vid, photo: x.photo, fb_photo: x.fb_photo }) }));
+  return { neu, erhalten: q1('SELECT count(*) n FROM props WHERE an=? AND ts>=?', me.id, j0).n, gesendet: q1('SELECT count(*) n FROM props WHERE von=? AND ts>=?', me.id, j0).n,
+    heuteAn: q('SELECT an,ts FROM props WHERE von=? AND ts>?', me.id, Date.now() - 864e5).filter(x => tagNr(x.ts) == heute).map(x => x.an) };
+}
+app.post('/api/props', auth, async (req, res) => {
+  const me = req.me, an = String(req.body?.an || ''), text = String(req.body?.text || '').replace(/\s+/g, ' ').trim().slice(0, 140);
+  const p = buzzKoll(me).find(x => x.id == an) || (me.demo ? { id: an } : null); if (!p) return res.status(400).json({ err: 'Diese Person kannst du nicht anbuzzern.' });
+  if (me.demo) return res.json({ ok: 1, demo: 1 });  // Testkonto: nur simuliert, niemand bekommt etwas
+  const heute = q('SELECT an,ts FROM props WHERE von=? AND ts>?', me.id, Date.now() - 864e5).filter(x => tagNr(x.ts) == tagNr(Date.now()));
+  if (heute.some(x => x.an == an)) return res.status(400).json({ err: 'Du hast heute schon gebuzzert. Morgen wieder!' });
+  if (heute.length >= PROPS_MAX_TAG) return res.status(400).json({ err: 'Für heute hast du genug Props verteilt.' });
+  run('INSERT INTO props(von,an,ts,text) VALUES(?,?,?,?)', me.id, an, Date.now(), text || null);
+  const ziel = q1('SELECT * FROM people WHERE id=?', an);
+  if (ziel) notify(ziel, null, `${vorn(me.name)} hat dich angebuzzert!`, text ? `„${esc(text)}“` : 'Props für dich. Weiter so!', { mail: false, url: '/' }).catch(() => {});
+  res.json({ ok: 1 });
+});
+app.post('/api/props/gesehen', auth, (req, res) => { run('UPDATE props SET gesehen=? WHERE an=? AND gesehen IS NULL', Date.now(), req.me.id); res.json({ ok: 1 }); });
+
 function demoState(out, M, me) {
   const modus = prefs(me).demoModus || 'erfahren'; out.demo = modus;
   if (modus == 'vorab') { out.wrapped = null; return; }
@@ -959,6 +990,7 @@ function demoState(out, M, me) {
   out.gebHeute = [...new Set([...(out.gebHeute || []), me.id])]; out.gebKarten = [{ id: 'demo-geb', name: 'Max Beispiel', ort: 'München', foto: null }];
   const tf = teamfoto('Berlin') || ORTE.map(o => teamfoto(o)).find(Boolean); if (tf) out.teamfoto = tf;
   out.wfRichtig = 11; out.level = levelVon(640);
+  { const k = buzzKoll({ id: me.id, ort: 'München' }); out.buzzKoll = k; out.props = { neu: k[0] ? [{ id: 0, von: k[0].id, name: k[0].name, foto: k[0].foto, text: 'Danke fürs Einspringen am Samstag!', ts: Date.now() }] : [], erhalten: 14, gesendet: 9, heuteAn: [] }; }
 }
 function demoWrapped(me) {
   const jahr = new Date().getFullYear(), fotos = new Set();
@@ -971,6 +1003,7 @@ function demoWrapped(me) {
     team: mu.slice(0, 3).map((x, i) => p(x, [17, 12, 9][i])), zwillinge: andere.map((x, i) => ({ ...p(x, [43, 38, 40][i]), tag: 5, gleich: i == 1 ? ['tag', 'monat'] : ['tag'] })),
     gesamt: 87, meilensteine: [50], kurse: 9, puenktlich: 8, perfekt: 6, praxis: 4, eingesprungen: 4,
     retter: { fuer: mu[3] ? p(mu[3], 3) : null, hero: mu[4] ? p(mu[4], 2) : mu[0] ? p(mu[0], 2) : null },
+    props: { erhalten: 14, gesendet: 9, top: mu[1] ? p(mu[1], 5) : null, fan: mu[2] ? p(mu[2], 3) : null },
     wfRichtig: 11, wfGesamt: 14, xp: 640, level: levelVon(640), levelVorher: levelVon(180), pokalPlatz: 2, pokalOrte: 4 };
 }
 app.post('/api/testkonto/modus', auth, (req, res) => {
@@ -1483,6 +1516,9 @@ app.get('/api/wrapped', auth, (req, res) => {
   const fuer = q('SELECT von,count(*) n FROM eingesprungen WHERE pid=? AND von IS NOT NULL AND ts>=? AND ts<? GROUP BY von ORDER BY n DESC LIMIT 1', me.id, ms0, ms1)[0];
   const hero = q('SELECT pid,count(*) n FROM eingesprungen WHERE von=? AND ts>=? AND ts<? GROUP BY pid ORDER BY n DESC LIMIT 1', me.id, ms0, ms1)[0];
   const retter = { fuer: fuer ? person(fuer.von, fuer.n) : null, hero: hero ? person(hero.pid, hero.n) : null };
+  // Props: wie oft angebuzzert, von wem am meisten, wen man selbst am meisten angebuzzert hat
+  const pTop = q('SELECT von,count(*) n FROM props WHERE an=? AND ts>=? AND ts<? GROUP BY von ORDER BY n DESC LIMIT 1', me.id, ms0, ms1)[0], pFan = q('SELECT an,count(*) n FROM props WHERE von=? AND ts>=? AND ts<? GROUP BY an ORDER BY n DESC LIMIT 1', me.id, ms0, ms1)[0];
+  const props = { erhalten: q1('SELECT count(*) n FROM props WHERE an=? AND ts>=? AND ts<?', me.id, ms0, ms1).n, gesendet: q1('SELECT count(*) n FROM props WHERE von=? AND ts>=? AND ts<?', me.id, ms0, ms1).n, top: pTop ? person(pTop.von, pTop.n) : null, fan: pFan ? person(pFan.an, pFan.n) : null };
   wrapFotos.set(me.id, fotos);
   // Meilensteine, die in diesem Jahr gefallen sind
   const gesamt = einsaetze(me.id).n, vorher = gesamt - d.n, MS = [10, 25, 50, 100, 150, 200, 300, 500, 750, 1000, 1500, 2000];
@@ -1495,7 +1531,7 @@ app.get('/api/wrapped', auth, (req, res) => {
   res.json({ jahr, musik: mu ? '/api/wrapped-musik?v=' + mu.v : null, teamfoto: me.ort && me.ort != 'alle' ? teamfoto(me.ort, jahr) : null, name: me.name.split(' ')[0], ort: me.ort, foto: fotoUrl({ id: me.id, ...pz }), n: d.n, stunden: Math.round(d.min / 60), mon: d.mon, wt: d.wt, lieblingsTag: lt, erster: d.erster, orte: d.o,
     ortShows, ortN, anteil: ortShows && ortN ? Math.round(ortN / ortShows * 1000) / 10 : null, platz: platz && platz <= 10 ? platz : null, perzentil, team, zwillinge,
     gesamt, meilensteine: MS.filter(m => m > vorher && m <= gesamt),
-    kurse, puenktlich, perfekt, praxis, eingesprungen: q1('SELECT count(*) n FROM eingesprungen WHERE pid=? AND ts>=? AND ts<?', me.id, ms0, ms1).n, retter, wfRichtig: wf.filter(x => x.richtig).length, wfGesamt: wf.length, xp: punkte(M, me, a, b), level: levelVon(punkte(M, me)), levelVorher: levelVon(punkte(M, me, 0, a - 1)), pokalPlatz: pk.findIndex(x => x.ort == me.ort) + 1, pokalOrte: pk.length });
+    kurse, puenktlich, perfekt, praxis, eingesprungen: q1('SELECT count(*) n FROM eingesprungen WHERE pid=? AND ts>=? AND ts<?', me.id, ms0, ms1).n, retter, props, wfRichtig: wf.filter(x => x.richtig).length, wfGesamt: wf.length, xp: punkte(M, me, a, b), level: levelVon(punkte(M, me)), levelVorher: levelVon(punkte(M, me, 0, a - 1)), pokalPlatz: pk.findIndex(x => x.ort == me.ort) + 1, pokalOrte: pk.length });
 });
 
 // Eigene Musik für Showdown Wrapped (nur COO, nur Dateien mit Nutzungsrechten)
