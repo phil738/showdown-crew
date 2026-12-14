@@ -315,8 +315,12 @@ async function kiAusVideo(id, mp3) {
     }
     setFS(id, 'anleitung'); run("UPDATE courses SET hinweis='Anleitung, Quiz und Praxispunkte werden erstellt …' WHERE id=?", id);
     // Beim Hochladen wird gefragt: nur Video oder zusätzlich Text? Auf die Antwort bis zu 5 Minuten warten, sonst nur Video
-    for (let i = 0; i < 60 && q1('SELECT quelle FROM courses WHERE id=?', id)?.quelle == 'offen'; i++) { if (!i) run("UPDATE courses SET hinweis='Wartet auf deine Wahl: nur Video oder zusätzlich Text …' WHERE id=?", id); await warte(5000); }
-    run("UPDATE courses SET quelle='video' WHERE id=? AND quelle='offen'", id); run("UPDATE courses SET hinweis='Anleitung, Quiz und Praxispunkte werden erstellt …' WHERE id=?", id);
+    // Nicht in der Warteschlange warten (sonst blockiert das andere Uploads): später erstellen, sobald gewählt ist
+    if (q1('SELECT quelle FROM courses WHERE id=?', id)?.quelle == 'offen') {
+      run("UPDATE courses SET status='pruefen',hinweis='Wartet auf deine Wahl: nur Video oder zusätzlich Text …' WHERE id=?", id); setFS(id, null);
+      setTimeout(() => { if (wartetWahl(id)) { run("UPDATE courses SET quelle='video' WHERE id=? AND quelle='offen'", id); kiNachholen(id); } }, 5 * 60e3);
+      try { fs.unlinkSync(mp3); } catch {} return true;
+    }
     await kursErstellen(id); setFS(id, null);
     try { fs.unlinkSync(mp3); } catch {} delete kiVersuche[id]; return true;
   } catch (e) {
@@ -793,7 +797,13 @@ app.post('/api/kurse/:id/video', auth, red, (req, res) => {
   });
   req.pipe(bb);
 });
-const quelleSetzen = (id, b) => { if (b.quelle !== undefined) run('UPDATE courses SET quelle=?,quizq=?,quelltext=? WHERE id=?', ['text', 'beide', 'offen'].includes(b.quelle) ? b.quelle : 'video', ['text', 'beide'].includes(b.quizq) ? b.quizq : 'video', String(b.quelltext ?? b.text ?? '').slice(0, 60000), id); };
+const quelleSetzen = (id, b) => { if (b.quelle === undefined) return; const qu = ['text', 'beide', 'offen'].includes(b.quelle) ? b.quelle : 'video'; run('UPDATE courses SET quelle=?,quizq=?,quelltext=? WHERE id=?', qu, ['text', 'beide'].includes(b.quizq) ? b.quizq : 'video', String(b.quelltext ?? b.text ?? '').slice(0, 60000), id); if (qu != 'offen' && wartetWahl(id)) kiNachholen(id); };
+// Video ist fertig, Anleitung und Quiz warteten auf die Wahl „nur Video / zusätzlich Text“: jetzt im Hintergrund erstellen
+function wartetWahl(id) { return /^Wartet auf deine Wahl/.test(q1('SELECT hinweis FROM courses WHERE id=?', id)?.hinweis || ''); }
+function kiNachholen(id) {
+  setFS(id, 'anleitung'); run("UPDATE courses SET status='verarbeitung',hinweis='Anleitung, Quiz und Praxispunkte werden erstellt …' WHERE id=?", id);
+  kursErstellen(id).then(() => setFS(id, null)).catch(e => { log('KI-Fehler', id, e.message); setFS(id, null); run("UPDATE courses SET status='pruefen',hinweis=? WHERE id=?", 'Die KI konnte nichts erstellen (' + e.message + '). Bitte „Anleitung und Quiz erstellen“ antippen oder die Felder selbst ausfüllen.', id); });
+}
 app.post('/api/kurse/:id/ki', auth, red, async (req, res) => {
   const id = +req.params.id, c = q1('SELECT * FROM courses WHERE id=?', id), b = req.body || {}; if (!c) return res.status(404).end();
   quelleSetzen(id, b);
