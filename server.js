@@ -1461,6 +1461,32 @@ app.post('/api/checkliste/extern', express.json(), (req, res) => {
   if (art == 'noshow') for (const l of q("SELECT * FROM people WHERE status='aktiv' AND rolle IN ('sl','tl') AND ort=?", p.ort)) notify(l, `noshow|${p.id}|${tagNr(ts)}|${l.id}`, 'Gruppe nicht erschienen', `${esc(p.name)} hat gemeldet, dass eine Gruppe nicht erschienen ist, und die To-dos im Feedback-Tool ausgefüllt.`, { mail: false, url: '/' });
   res.json({ ok: 1, person: p.id });
 });
+
+// ---------- Tool „Getränke zählen“: Kühlschränke je Standort mit Sollbestand, Zählung ergibt, was fehlt ----------
+db.exec('CREATE TABLE IF NOT EXISTS zaehl(id INTEGER PRIMARY KEY AUTOINCREMENT,ort TEXT,kid TEXT,pid TEXT,ts INTEGER,ist TEXT)');
+const GETR_STD = ['Wasser still', 'Wasser sprudelnd', 'Cola', 'Cola Zero', 'Fanta', 'Sprite', 'Apfelschorle', 'Eistee', 'Bier', 'Alkoholfreies Bier', 'Radler'];
+const getrCfg = ort => { const c = getS('getr|' + ort, null); return c && Array.isArray(c.drinks) ? c : { drinks: GETR_STD, fridges: [{ id: 'k1', name: 'Kühlschrank 1', soll: {} }] }; };
+const getrOrt = (req, o) => req.me.rolle == 'coo' && ORTE.includes(o) ? o : req.me.ort;
+function getrState(ort) {
+  const c = getrCfg(ort), letzte = {};
+  for (const f of c.fridges) { const z = q1('SELECT z.*,p.name FROM zaehl z LEFT JOIN people p ON p.id=z.pid WHERE z.ort=? AND z.kid=? ORDER BY z.ts DESC LIMIT 1', ort, f.id); if (z) letzte[f.id] = { ts: z.ts, name: (z.name || '').split(' ')[0], ist: JSON.parse(z.ist || '{}') }; }
+  return { ort, ...c, letzte };
+}
+app.get('/api/getraenke', auth, (req, res) => { if (req.me.vorab) return res.status(403).end(); res.json(getrState(getrOrt(req, req.query.ort))); });
+app.put('/api/getraenke', auth, (req, res) => {
+  if (req.me.vorab || req.me.demo) return res.status(403).json({ err: 'Im Testkonto nur zum Ansehen.' }); const ort = getrOrt(req, req.body?.ort), b = req.body || {};
+  const drinks = (Array.isArray(b.drinks) ? b.drinks : []).map(x => String(x || '').trim().slice(0, 40)).filter((x, i, a) => x && a.indexOf(x) == i).slice(0, 60);
+  const fridges = (Array.isArray(b.fridges) ? b.fridges : []).slice(0, 20).map((f, i) => ({ id: String(f.id || 'k' + Date.now().toString(36) + i).slice(0, 20), name: String(f.name || 'Kühlschrank ' + (i + 1)).trim().slice(0, 40), soll: Object.fromEntries(Object.entries(f.soll || {}).filter(([k, v]) => drinks.includes(k) && +v > 0).map(([k, v]) => [k, Math.min(999, Math.round(+v))])) }));
+  if (!drinks.length || !fridges.length) return res.status(400).json({ err: 'Mindestens ein Getränk und ein Kühlschrank.' });
+  setS('getr|' + ort, { drinks, fridges, von: req.me.name, ts: Date.now() }); res.json(getrState(ort));
+});
+app.post('/api/getraenke/zaehlung', auth, (req, res) => {
+  if (req.me.vorab) return res.status(403).end(); const ort = getrOrt(req, req.body?.ort), c = getrCfg(ort), kid = String(req.body?.kid || '');
+  if (!c.fridges.some(f => f.id == kid)) return res.status(404).json({ err: 'Kühlschrank nicht gefunden.' });
+  const ist = Object.fromEntries(Object.entries(req.body?.ist || {}).filter(([k, v]) => c.drinks.includes(k) && v !== '' && v != null && +v >= 0).map(([k, v]) => [k, Math.min(999, Math.round(+v))]));
+  if (!req.me.demo) run('INSERT INTO zaehl(ort,kid,pid,ts,ist) VALUES(?,?,?,?,?)', ort, kid, req.me.id, Date.now(), JSON.stringify(ist));
+  res.json(getrState(ort));
+});
 // ---------- Checklisten für erste und letzte Schicht ----------
 const CL_N = { erste: 'Checkliste erste Schicht', letzte: 'Checkliste letzte Schicht', runner: 'Checkliste Runner-Schicht', teamlead: 'Checkliste Teamlead' };
 // Je Standort ein Google-Formular mit allen Listen (erste, letzte, Runner, Gruppe nicht erschienen)
