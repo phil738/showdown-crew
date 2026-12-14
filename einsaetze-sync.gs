@@ -36,8 +36,9 @@ function einsaetzeAbgleich() {
     const s = schicht[sid] || {}; if (EINS_AUSSCHLUSS.test(s.bereich || '')) continue;
     const st = Date.parse(z[ei('Ist Start')]) || s.start; if (!st || st > jetzt) continue;
     const min = +z[ei('Arbeitszeit Min')] || s.min || 0;
-    // Standort aus dem Arbeitsbereich (z. B. „🧡 Düsseldorf Showdown“), sonst aus der Filiale
-    const ort = EINS_ORTE.find(o => String(s.bereich || '').includes(o)) || EINS_ORTE.find(o => String(s.standort || '').includes(o)) || '';
+    // Standort aus der Ordio-Filiale. Nicht aus dem Arbeitsbereich: Ordio zeigt bei alten Schichten den heutigen
+    // Namen des Bereichs, und Berliner Bereiche wurden später umbenannt (z. B. in „🧡 Düsseldorf Showdown“).
+    const ort = EINS_ORTE.find(o => String(s.standort || '').includes(o)) || (/kreuzberg|tempelhof/i.test(s.standort || '') ? 'Berlin' : '') || EINS_ORTE.find(o => String(s.bereich || '').includes(o)) || '';
     const l = leute[nr] || (leute[nr] = { nr, n: 0, min: 0, erster: st, letzter: st, jahre: {}, orte: {}, wrap: {} });
     l.n++; l.min += min; l.erster = Math.min(l.erster, st); l.letzter = Math.max(l.letzter, st);
     const j = new Date(st).getFullYear(); l.jahre[j] = (l.jahre[j] || 0) + 1; if (ort) l.orte[ort] = (l.orte[ort] || 0) + 1;
