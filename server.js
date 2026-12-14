@@ -37,6 +37,7 @@ try { db.exec('ALTER TABLE people ADD COLUMN prefs TEXT'); } catch {}
 try { db.exec('ALTER TABLE courses ADD COLUMN vbearb TEXT'); } catch {}
 try { db.exec('ALTER TABLE courses ADD COLUMN fortschritt TEXT'); } catch {}
 try { db.exec('ALTER TABLE courses ADD COLUMN kat TEXT'); } catch {}
+try { db.exec('ALTER TABLE courses ADD COLUMN nr TEXT'); } catch {}
 const KATS = { spiel: 'Spiel', prozess: 'Prozess', standard: 'Game-Show-Standard' };
 db.exec("UPDATE courses SET vbearb=NULL WHERE vbearb='läuft'");
 db.exec('CREATE TABLE IF NOT EXISTS ki_fragen(id INTEGER PRIMARY KEY AUTOINCREMENT,pid TEXT,ort TEXT,frage TEXT,antwort TEXT,quellen TEXT,offen INTEGER,ts INTEGER)');
@@ -146,6 +147,23 @@ async function feedbackFotos() {
 if (ENV.FEEDBACK_FOTOS_URL && !process.argv[2]) { setInterval(() => feedbackFotos().catch(e => log('Feedback-Fotos', e.message)), 60 * 60e3); setTimeout(() => feedbackFotos().catch(e => log('Feedback-Fotos', e.message)), 25e3); }
 
 // ---------- Kursdaten aufbereiten ----------
+
+// Individualnummer je Kurs: S = Spiel, P = Prozess, G = Game-Show-Standard, K = ohne Kategorie. Nummern werden nie neu vergeben;
+// eine neue Version übernimmt die Nummer des Kurses, den sie ersetzt.
+const NR_PRE = { spiel: 'S', prozess: 'P', standard: 'G' };
+function kursNummern() {
+  const alle = q('SELECT id,kat,nr,status FROM courses ORDER BY id'), next = {};
+  for (const c of alle) { const m = /^([A-Z])-(\d+)$/.exec(c.nr || ''); if (m) next[m[1]] = Math.max(next[m[1]] || 0, +m[2]); }
+  for (const c of alle) {
+    const vorg = +getS('ersetzt_' + c.id, 0);
+    if (vorg) { const v = q1('SELECT nr FROM courses WHERE id=?', vorg); if (v?.nr && v.nr != c.nr) run('UPDATE courses SET nr=? WHERE id=?', v.nr, c.id); continue; }
+    const pre = NR_PRE[c.kat] || 'K';
+    if (c.nr && (c.nr[0] == pre || c.status == 'archiv')) continue;
+    next[pre] = (next[pre] || 0) + 1; const nr = pre + '-' + String(next[pre]).padStart(3, '0');
+    run('UPDATE courses SET nr=? WHERE id=?', nr, c.id);
+    for (const k of q("SELECT k FROM settings WHERE k LIKE 'ersetzt_%' AND v=?", String(c.id))) run('UPDATE courses SET nr=? WHERE id=?', nr, +k.k.slice(9));
+  }
+}
 const course = r => r && { ...r, orte: J(r.orte, ORTE), t: J(r.t, {}), fragen: J(r.fragen, []), praxis: J(r.praxis, []) };
 function model() {
   const kurse = q("SELECT * FROM courses WHERE status='live'").map(course);
@@ -356,6 +374,7 @@ app.post('/api/logout', (req, res) => { const t = cookie(req).crew; if (t) run('
 
 // Gesamtzustand für die Oberfläche
 app.get('/api/state', auth, (req, res) => {
+  kursNummern();
   let me = req.me; const M = model(), werte = q('SELECT * FROM werte');
   if (me.rolle == 'red') M.leute.push(q1('SELECT id,name,email,ort,rolle,status,start,fest,eintritt,ds_ack,photo,photo_ok,fb_photo,vorab,vorab_bis,demo FROM people WHERE id=?', me.id));
   if (me.demo) M.leute.push(q1('SELECT id,name,email,ort,rolle,status,start,fest,eintritt,ds_ack,photo,photo_ok,fb_photo,vorab,vorab_bis,demo FROM people WHERE id=?', me.id));
@@ -400,7 +419,7 @@ app.get('/api/state', auth, (req, res) => {
   const checkHeute = RANG[me.rolle] >= 1 ? q("SELECT s.pid,s.ort,s.tag,s.position,s.start,s.ende,COALESCE(p.name,s.name) name FROM schichten s LEFT JOIN people p ON p.id=s.pid WHERE s.start<? AND s.ende>? ORDER BY s.ort,s.start", clG.bis, clG.von).flatMap(x => clArten(x).map(tag => ({ ...x, tag }))).filter(x => me.rolle == 'coo' || x.ort == me.ort).map(x => ({ ...x, erledigt: !!(x.pid && q1('SELECT 1 FROM checkl WHERE pid=? AND tag=? AND art=?', x.pid, clG.T, x.tag)) })) : [];
   const out = { stichtag: req.me.rolle == 'coo' ? { tag: M.stichtag, vorher: M.leute.filter(p => M.bestand(p)).length, ohneDatum: M.leute.filter(p => p.rolle != 'coo' && !p.vorab && !p.eintritt && p.status == 'aktiv').length } : undefined, checkl, checkHeute, clCfg: req.me.rolle == 'coo' ? clCfg() : undefined, level: mP && me.rolle != 'coo' && !me.vorab ? levelVon(punkte(M, mP)) : null, pokal: me.vorab ? null : pokal(M, monat0), wochenfrage: mP && !me.vorab ? wochenfrageFuer(M, mP) : null, wqCfg: req.me.rolle == 'coo' ? wqCfg() : undefined, wrapped: !me.vorab && me.rolle != 'coo' ? wrappedJahr() : (req.me.rolle == 'coo' ? wrappedJahr(true) : null), vorschau: alsP ? { als: 'person', ort: me.ort, name: alsP.name, rolle: alsP.vorab ? 'vorab' : alsP.rolle } : als ? { als, ort: me.ort } : null, echt: req.me.rolle, ersatzGesucht, ordioSchreiben: !!ENV.ORDIO_API_KEY, offene: offeneS, ordioUrl: ENV.ORDIO_APP_URL || 'https://app.ordio.com', gebKarten, tagHeute: today(), wfRichtig: q1('SELECT count(*) n FROM wochenfrage WHERE pid=? AND richtig=1', me.id).n, kalender: me.vorab ? [] : kalender, eingesprungen: me.vorab || me.rolle == 'coo' ? null : { gesamt: q1('SELECT count(*) n FROM eingesprungen WHERE pid=?', me.id).n, jahr: q1('SELECT count(*) n FROM eingesprungen WHERE pid=? AND ts>=?', me.id, Date.UTC(new Date().getFullYear(), 0, 1) - 3600e3).n }, qk: me.rolle == 'sl' ? { link: QK_LINK, erledigt: q1('SELECT ts,name FROM qk WHERE ort=? AND monat=?', me.ort, monatB()) || null } : me.rolle == 'coo' ? { link: QK_LINK, orte: Object.fromEntries(ORTE.map(o => [o, q1('SELECT ts,name FROM qk WHERE ort=? AND monat=?', o, monatB()) || null])) } : undefined, downloads: me.vorab ? [] : dlListe(), clNoshow: me.vorab ? null : { url: clMit(clLink(me.ort, 'noshow'), me, 'noshow'), wahl: /docs\.google\.com/.test(clForm(me.ort)) ? CL_WAHL.noshow : null }, clFormulare: me.rolle == 'coo' ? clFormulare() : undefined, vorname: q1('SELECT rufname FROM people WHERE id=?', me.id)?.rufname || null, willkVideo: (wv => wv && fs.existsSync(WV) ? { url: '/api/willkommen-video?v=' + wv.v, datum: wv.datum, vtt: fs.existsSync(WV + '.vtt') ? '/api/willkommen-video.vtt?v=' + wv.v : null, ut: wv.ut } : null)(getS('willk_video', null)), wrappedMusik: ['coo', 'red'].includes(me.rolle) ? getS('wrapped_musik', null) : undefined, teamfoto: me.ort && me.ort != 'alle' ? teamfoto(me.ort) : null, teamfotos: ['coo', 'red'].includes(me.rolle) ? Object.fromEntries(ORTE.map(o => [o, teamfoto(o)])) : undefined, vorabTage: me.rolle == 'coo' ? vorabTage() : undefined, verkn: RANG[me.rolle] >= 2 ? q('SELECT * FROM verkn').map(x => ({ v: q1('SELECT id,name,email,ort FROM people WHERE id=?', x.vid), h: q1('SELECT id,name,email,ort FROM people WHERE id=?', x.hid) })).filter(x => x.v && x.h && (me.rolle == 'coo' || (x.h.ort == me.ort && sieht(me, x.v)))) : [], einsaetze: me.vorab || me.rolle == 'coo' ? null : einsaetze(me.id), gebHeute: [...gebIds].filter(i => i == me.id || RANG[me.rolle] >= 1 || M.leute.find(p => p.id == i)?.ort == me.ort), sperre: sperrIds, sperreCfg: me.rolle == 'coo' ? sperreCfg() : undefined, letzteSchicht, serie, willkommen: willkT, willkGelesen: !!q1('SELECT willk FROM people WHERE id=?', me.id)?.willk, willkRoh: me.rolle == 'coo' ? (getS('willkommen', null) || WILLK_STD) : undefined, pushAn: !!q1('SELECT 1 FROM push_subs WHERE pid=?', me.id), prefs: prefs(q1('SELECT id,prefs FROM people WHERE id=?', me.id)), ki: !!ENV.GEMINI_API_KEY, post, gesendet, schicht, meineSchichten, dienst, wiki, plaene, standorte, darf: ['coo', 'red'].includes(me.rolle) ? ['alle', ...ORTE] : me.rolle == 'sl' ? [me.ort] : [], T: M.T, me: P[me.id], orte: ORTE, kurse, P, werte, aend, phasen: M.phasen, vapid: vapid.publicKey, rolle: ROLLE };
   if (me.rolle == 'coo') {
-    out.entwuerfe = q("SELECT id,titel,status,hinweis,version,fortschritt,kat FROM courses WHERE status!='live' AND status!='archiv' ORDER BY id DESC").map(c => ({ ...c, platz: warteplatz(c.id) }));
+    out.entwuerfe = q("SELECT id,nr,titel,status,hinweis,version,fortschritt,kat FROM courses WHERE status!='live' AND status!='archiv' ORDER BY id DESC").map(c => ({ ...c, platz: warteplatz(c.id) }));
     out.mails = q('SELECT an,betreff,tag,ok FROM mail_log ORDER BY rowid DESC LIMIT 60');
     out.kistat = q1('SELECT count(*) n,sum(tok_ein) ein,sum(tok_aus) aus,max(modell) modell FROM ki_fragen WHERE ts>?', Date.now() - 30 * 864e5);
     out.kiwissen = q('SELECT * FROM ki_wissen ORDER BY ts DESC');
@@ -408,7 +427,7 @@ app.get('/api/state', auth, (req, res) => {
     out.kifragen = q('SELECT f.id,f.frage,f.antwort,f.offen,f.ts,f.ort,f.tok_ein,f.tok_aus,p.name FROM ki_fragen f LEFT JOIN people p ON p.id=f.pid ORDER BY f.ts DESC LIMIT 100');
     out.falsch = Object.fromEntries(M.kurse.map(c => [c.id, q('SELECT idx,n FROM falsch WHERE cid=? ORDER BY n DESC LIMIT 1', c.id)[0]]).filter(x => x[1]).map(([k, v]) => [k, { f: M.kurse.find(c => c.id == k).fragen[v.idx]?.f, n: v.n }]));
     out.fragenText = Object.fromEntries(M.kurse.map(c => [c.id, c.fragen.map(f => sub(f.f, werte))]));
-    out.treffer = Object.fromEntries(werte.map(w => [w.id, q('SELECT id,titel,t,fragen FROM courses WHERE status=\'live\'').filter(c => (c.t + c.fragen).includes('{{' + w.id + '}}')).map(c => c.titel)]));
+    out.treffer = Object.fromEntries(werte.map(w => [w.id, q('SELECT id,nr,titel,t,fragen FROM courses WHERE status=\'live\'').filter(c => (c.t + c.fragen).includes('{{' + w.id + '}}')).map(c => c.titel)]));
     out.hr = getS('hr_last', null);
     out.live = live(); out.nichtEingeladen = q1("SELECT count(*) n FROM people WHERE status='aktiv' AND rolle!='coo' AND vorab IS NULL AND eingeladen IS NULL AND email!='' AND id NOT IN (SELECT hid FROM verkn)").n;
     out.update = updateInfo();
@@ -416,12 +435,12 @@ app.get('/api/state', auth, (req, res) => {
     out.redaktion = q("SELECT id,name,email FROM people WHERE rolle='red' AND status='aktiv'");
   }
   if (me.rolle == 'red') {  // Redaktion: Inhalte, aber keine Personaldaten (keine Namen bei KI-Fragen, keine Mails, kein HR)
-    out.entwuerfe = q("SELECT id,titel,status,hinweis,version,fortschritt,kat FROM courses WHERE status!='live' AND status!='archiv' ORDER BY id DESC").map(c => ({ ...c, platz: warteplatz(c.id) }));
+    out.entwuerfe = q("SELECT id,nr,titel,status,hinweis,version,fortschritt,kat FROM courses WHERE status!='live' AND status!='archiv' ORDER BY id DESC").map(c => ({ ...c, platz: warteplatz(c.id) }));
     out.falsch = Object.fromEntries(M.kurse.map(c => [c.id, q('SELECT idx,n FROM falsch WHERE cid=? ORDER BY n DESC LIMIT 1', c.id)[0]]).filter(x => x[1]).map(([k, v]) => [k, { f: (M.kurse.find(c => c.id == k)?.fragen[v.idx]?.f) || '', n: v.n }]));
     out.fragenText = Object.fromEntries(M.kurse.map(c => [c.id, c.fragen.map(f => sub(f.f, werte))]));
     out.kiwissen = q('SELECT * FROM ki_wissen ORDER BY ts DESC'); out.kioffen = q1('SELECT count(*) n FROM ki_fragen WHERE offen=1').n;
     out.kifragen = q('SELECT id,frage,antwort,offen,ts,ort FROM ki_fragen ORDER BY ts DESC LIMIT 100');  // ohne Namen
-    out.treffer = Object.fromEntries(werte.map(w => [w.id, q("SELECT id,titel,t,fragen FROM courses WHERE status='live'").filter(c => (c.t + c.fragen).includes('{{' + w.id + '}}')).map(c => c.titel)]));
+    out.treffer = Object.fromEntries(werte.map(w => [w.id, q("SELECT id,nr,titel,t,fragen FROM courses WHERE status='live'").filter(c => (c.t + c.fragen).includes('{{' + w.id + '}}')).map(c => c.titel)]));
   }
   if (RANG[me.rolle] >= 1) out.fotos = leute.filter(p => p.photo && !p.photo_ok).map(p => p.id);
   if (me.demo) demoState(out, M, me);
@@ -1103,7 +1122,7 @@ app.post('/api/frage', auth, async (req, res) => {
   const M = model(), werte = q('SELECT * FROM werte'), W = t => String(t || '').replace(/\{\{(\w+)\}\}/g, (m, k) => werte.find(w => w.id == k)?.wert ?? m);
   const orte = me.rolle == 'coo' ? ORTE : [me.ort], N = { worum: 'Worum geht es', neu: 'Was ist neu', vorb: 'Vorbereitung', ablauf: 'Ablauf', fehler: 'Typische Fehler', stoer: 'Störungen' };
   const quellen = [];
-  for (const c of M.zug(me)) quellen.push({ q: 'Kurs: ' + c.titel, t: (KATS[c.kat] ? 'Kategorie: ' + KATS[c.kat] + '\n' : '') + Object.entries(N).map(([k, n]) => c.t[k] && !/^\s*\[FEHLT\]/i.test(c.t[k]) ? `${n}:\n${W(c.t[k])}` : '').filter(Boolean).join('\n') });
+  for (const c of M.zug(me)) quellen.push({ q: 'Kurs: ' + c.titel, t: (c.nr ? 'Kursnummer: ' + c.nr + '\n' : '') + (KATS[c.kat] ? 'Kategorie: ' + KATS[c.kat] + '\n' : '') + Object.entries(N).map(([k, n]) => c.t[k] && !/^\s*\[FEHLT\]/i.test(c.t[k]) ? `${n}:\n${W(c.t[k])}` : '').filter(Boolean).join('\n') });
   for (const w of q('SELECT * FROM wiki')) if (w.ort == 'alle' || orte.includes(w.ort)) quellen.push({ q: 'Wiki: ' + w.titel, t: W(w.text) });
   for (const o of orte) { const d = J(q1('SELECT data FROM standorte WHERE ort=?', o)?.data, {}); const t = Object.values(d).filter(x => typeof x == 'string').join('\n'); if (t) quellen.push({ q: 'Standort ' + o, t }); }
   for (const k of q('SELECT * FROM ki_wissen')) if (k.ort == 'alle' || orte.includes(k.ort)) quellen.push({ q: 'Info: ' + k.frage, t: W(k.antwort) });
