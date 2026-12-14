@@ -78,7 +78,7 @@ const WILLK_STD = `# Erste Schritte bei Your Showdown
 Schön, dass du bald Teil unserer Crew in {{standort}} bist. In dieser App bereitest du dich auf deine ersten Schichten vor.
 
 # Was jetzt auf dich zukommt
-1. **{{vorphase}}:** Unter „Lernen“ findest du deine ersten Kurse. Jeder hat ein kurzes Video und ein Quiz mit 5 Fragen. Bitte erledige sie bis zum **{{frist}}**.
+1. **{{vorphase}}:** Unter „Lernen“ findest du deine ersten Kurse. Jeder hat ein kurzes Video, eine Anleitung und ein kurzes Quiz. Bitte erledige sie bis zum **{{frist}}**.
 2. **Deine ersten Schichten:** Vor Ort zeigt dir dein Teamlead die Spiele in der Praxis und hakt sie ab.
 3. **Onboarding Phase 1 bis 3:** Nach deinem Start schalten sich nach und nach weitere Kurse frei. Alles, was du vorher schon gemacht hast, bleibt erhalten.
 
@@ -272,10 +272,10 @@ const AUFTRAG = (werte, anl = 'A', quiz = 'A') => {
   const q = x => x == 'AB' ? 'MATERIAL A und MATERIAL B' : 'MATERIAL ' + x;
   return `Du erstellst interne Schulungskurse für Game Master einer Gameshow (Showdown). Nutze NUR Informationen aus dem Material. Erfinde keine Regeln, Zahlen oder Abläufe. Fehlt etwas für einen Abschnitt, schreibe dort "[FEHLT] " und was fehlt. Einfaches, klares Deutsch, Du-Form.
 SO KURZ WIE MÖGLICH: Jede Information steht genau einmal in der ganzen Anleitung, nie doppelt (auch nicht umformuliert in einem anderen Abschnitt). Kurze Sätze bzw. Stichpunkte, keine Einleitungen, kein Füllwort, keine Wiederholung des Titels. Nur, was man zum Verstehen und Durchführen braucht. Alles, wonach das Quiz fragt, muss in der Anleitung stehen (soweit es aus dem Material der Anleitung stammt).
-Die Anleitung (alle Abschnitte, Titel und Praxispunkte) entsteht NUR aus ${q(anl)}. Die 5 Quizfragen entstehen NUR aus ${q(quiz)}.
+Die Anleitung (alle Abschnitte, Titel und Praxispunkte) entsteht NUR aus ${q(anl)}. Die Quizfragen entstehen NUR aus ${q(quiz)}.
 Wenn ein Wert aus dieser Liste vorkommt, ersetze ihn durch das Kürzel in doppelten geschweiften Klammern: ${werte.map(w => `${w.name} = ${w.wert} -> {{${w.id}}}`).join('; ')}.
 Die Anleitung hat IMMER genau diese 6 Abschnitte, alle gefüllt: kurz (📝 Kurzbeschreibung: 2–3 Sätze, worum es geht), setup (👥 Setup & Spieleranzahl: Aufbau, Material, wie viele Spieler bzw. Teams, ein Punkt pro Zeile), ablauf (🛠️ Der Spielablauf: ein Schritt pro Zeile, in der richtigen Reihenfolge), punkte (🎯 Die Punkteverteilung: wofür es wie viele Punkte gibt, ein Punkt pro Zeile), regeln (⚖️ Die wichtigsten Regeln: eine pro Zeile), tipps (💡 Tipps, Tricks & typische Fehler: einer pro Zeile). Ist der Kurs kein Spiel (z. B. ein Prozess), fülle die Abschnitte sinngemäß (Setup = Vorbereitung und wer beteiligt ist, Ablauf = Schritte); gibt es wirklich keine Punkte, schreibe bei punkte "Bei diesem Kurs gibt es keine Punkte." Steht etwas nicht im Material, schreibe "[FEHLT] " und was fehlt.
-Antworte nur mit JSON: {"titel":string,"kategorie":"spiel" (ein konkretes Spiel der Show: Aufbau, Regeln, Ablauf) | "prozess" (organisatorischer Ablauf, z. B. Kasse, Bar, Schichtbeginn, Reinigung, Buchung) | "standard" (Game-Show-Standard: übergreifende Regeln für Moderation, Auftreten, Begrüßung, Siegerehrung, Umgang mit Gästen),"kurz":string,"setup":string,"ablauf":string,"punkte":string,"regeln":string,"tipps":string,"neu":string (nur füllen, wenn das Material ausdrücklich eine Änderung gegenüber vorher beschreibt, sonst leer lassen, ohne [FEHLT]),"fragen":[genau 5 x {"f":string,"a":[richtige Antwort, falsche, falsche]}],"praxis":[3 beobachtbare Punkte für eine Praxisabnahme]}. Fragen nur zu Fakten aus ${q(quiz)}; falsche Antworten plausibel, aber eindeutig falsch.`;
+Antworte nur mit JSON: {"titel":string,"kategorie":"spiel" (ein konkretes Spiel der Show: Aufbau, Regeln, Ablauf) | "prozess" (organisatorischer Ablauf, z. B. Kasse, Bar, Schichtbeginn, Reinigung, Buchung) | "standard" (Game-Show-Standard: übergreifende Regeln für Moderation, Auftreten, Begrüßung, Siegerehrung, Umgang mit Gästen),"kurz":string,"setup":string,"ablauf":string,"punkte":string,"regeln":string,"tipps":string,"neu":string (nur füllen, wenn das Material ausdrücklich eine Änderung gegenüber vorher beschreibt, sonst leer lassen, ohne [FEHLT]),"fragen":[3 bis 5 x {"f":string,"a":[richtige Antwort, falsche, falsche]}],"praxis":[3 beobachtbare Punkte für eine Praxisabnahme]}. QUIZ: 3 bis 5 Fragen. Nur so viele, wie das Material wirklich hergibt: Reicht es nicht für 5 gute Fragen, nimm 4 oder 3. Erfinde nie eine Frage oder Antwort. Frage nah am Spiel: Regeln, Ablauf, Punkte, Aufbau, typische Fehler, also das, was man zum Erklären und Leiten des Spiels wissen muss. Keine Fragen zu Nebensächlichkeiten, Formulierungen oder Allgemeinwissen. Falsche Antworten plausibel, aber eindeutig falsch.`;
 };
 // Anleitung und Quiz aus Video-Transkript und/oder eigenem Text erstellen, je nach Einstellung im Kurs
 async function kursErstellen(id) {
@@ -292,8 +292,8 @@ async function kursErstellen(id) {
 const s2 = x => Array.isArray(x) ? x.join('\n') : String(x ?? '');
 function applyKI(id, j, extra = {}) {
   const t = Object.fromEntries([...ABSCHN.map(a => a[0]), 'neu'].map(k => [k, s2(j[k])]));
-  const fragen = (j.fragen || []).slice(0, 5).map(x => ({ f: s2(x.f), a: [0, 1, 2].map(i => s2(x.a?.[i])) }));
-  while (fragen.length < 5) fragen.push({ f: '', a: ['', '', ''] });
+  const fragen = (j.fragen || []).slice(0, 5).map(x => ({ f: s2(x.f), a: [0, 1, 2].map(i => s2(x.a?.[i])) })).filter(x => x.f.trim());
+  while (fragen.length < 3) fragen.push({ f: '', a: ['', '', ''] });
   { const c = q1('SELECT version,kat FROM courses WHERE id=?', id); if (!(c?.version > 1) && !getS('ersetzt_' + id, 0)) t.neu = ''; if (!c?.kat && KATS[j.kategorie]) run('UPDATE courses SET kat=? WHERE id=?', j.kategorie, id); }
   run('UPDATE courses SET titel=?,t=?,fragen=?,praxis=?,status=?,hinweis=? WHERE id=?', s2(j.titel), JSON.stringify(t), JSON.stringify(fragen), JSON.stringify((j.praxis || []).slice(0, 5).map(s2)), 'pruefen', extra.hinweis || null, id);
 }
@@ -756,7 +756,7 @@ app.post('/api/push/test', auth, async (req, res) => { await notify(req.me, null
 
 // ---------- Verwaltung (COO) ----------
 app.post('/api/kurse/neu', auth, red, (req, res) => {
-  const r = run("INSERT INTO courses(titel,tag,orte,t,fragen,praxis,status) VALUES(?,?,?,?,?,?,'entwurf')", String(req.body?.titel || '').slice(0, 120), today(), JSON.stringify(ORTE), JSON.stringify({ kurz: '', setup: '', ablauf: '', punkte: '', regeln: '', tipps: '', neu: '' }), JSON.stringify(Array.from({ length: 5 }, () => ({ f: '', a: ['', '', ''] }))), '[]');
+  const r = run("INSERT INTO courses(titel,tag,orte,t,fragen,praxis,status) VALUES(?,?,?,?,?,?,'entwurf')", String(req.body?.titel || '').slice(0, 120), today(), JSON.stringify(ORTE), JSON.stringify({ kurz: '', setup: '', ablauf: '', punkte: '', regeln: '', tipps: '', neu: '' }), JSON.stringify(Array.from({ length: 3 }, () => ({ f: '', a: ['', '', ''] }))), '[]');
   res.json({ id: Number(r.lastInsertRowid) });
 });
 app.post('/api/kurse/:id/kopie', auth, red, (req, res) => {
@@ -813,10 +813,10 @@ app.put('/api/kurse/:id', auth, red, (req, res) => {
     if (!nr) kursNummern();
   }
   run('UPDATE courses SET kat=? WHERE id=?', KATS[b.kat] ? b.kat : null, id); quelleSetzen(id, b);
-  run('UPDATE courses SET titel=?,art=?,phase=?,frist=?,pfrist=?,orte=?,t=?,fragen=?,praxis=? WHERE id=?', String(b.titel || '').slice(0, 120), b.art == 'training' ? 'training' : 'info', Math.max(0, +b.phase || 0), Math.max(1, +b.frist || 7), Math.max(1, +b.pfrist || 21), JSON.stringify(ORTOK), JSON.stringify(b.t || {}), JSON.stringify(b.fragen || []), JSON.stringify((b.praxis || []).filter(Boolean)), id);
+  run('UPDATE courses SET titel=?,art=?,phase=?,frist=?,pfrist=?,orte=?,t=?,fragen=?,praxis=? WHERE id=?', String(b.titel || '').slice(0, 120), b.art == 'training' ? 'training' : 'info', Math.max(0, +b.phase || 0), Math.max(1, +b.frist || 7), Math.max(1, +b.pfrist || 21), JSON.stringify(ORTOK), JSON.stringify(b.t || {}), JSON.stringify((b.fragen || []).slice(0, 5).filter((f, i, l) => i < 3 || (f.f || '').trim() || (f.a || []).some(x => String(x || '').trim()))), JSON.stringify((b.praxis || []).filter(Boolean)), id);
   if (!b.veroeffentlichen) return res.json({ ok: 1 });
   { const c0 = course(q1('SELECT * FROM courses WHERE id=?', id)), sauber = Object.fromEntries(Object.entries(c0.t || {}).map(([k, v]) => [k, String(v || '').split('\n').filter(z => !/^\s*[-•*]?\s*\[FEHLT\]/i.test(z)).join('\n').trim()])); run('UPDATE courses SET t=? WHERE id=?', JSON.stringify(sauber), id); }
-  const c = course(q1('SELECT * FROM courses WHERE id=?', id)), fehler = JSON.stringify([c.titel, c.fragen, c.praxis]).includes('[FEHLT]') ? 'Im Titel, in den Quizfragen oder Praxispunkten steht noch [FEHLT].' : !c.kat ? 'Bitte wählen: Spiel, Prozess oder Game-Show-Standard.' : !c.titel ? 'Der Titel fehlt.' : !ORTOK.length ? 'Wähle mindestens einen Standort.' : c.fragen.length != 5 || c.fragen.some(f => !f.f || f.a.some(x => !x)) ? 'Alle 5 Fragen brauchen drei Antworten.' : c.art == 'training' && !c.praxis.length ? 'Ein Training braucht Praxispunkte.' : ['hochgeladen', 'verarbeitung'].includes(c.status) ? 'Das Video wird noch verarbeitet.' : null;
+  const c = course(q1('SELECT * FROM courses WHERE id=?', id)), fehler = JSON.stringify([c.titel, c.fragen, c.praxis]).includes('[FEHLT]') ? 'Im Titel, in den Quizfragen oder Praxispunkten steht noch [FEHLT].' : !c.kat ? 'Bitte wählen: Spiel, Prozess oder Game-Show-Standard.' : !c.titel ? 'Der Titel fehlt.' : !ORTOK.length ? 'Wähle mindestens einen Standort.' : c.fragen.length < 3 || c.fragen.length > 5 ? 'Das Quiz braucht 3 bis 5 Fragen.' : c.fragen.some(f => !f.f || f.a.some(x => !x)) ? 'Jede Frage braucht drei Antworten.' : c.art == 'training' && !c.praxis.length ? 'Ein Training braucht Praxispunkte.' : ['hochgeladen', 'verarbeitung'].includes(c.status) ? 'Das Video wird noch verarbeitet.' : null;
   if (fehler) return res.status(400).json({ err: fehler });
   const ersetzt = b.ersetzt ? course(q1("SELECT * FROM courses WHERE id=? AND status='live'", +b.ersetzt)) : null;
   if (ersetzt && b.modus == 'still') {
