@@ -261,6 +261,8 @@ async function geminiStream1(text, model, onText) {
   }
   throw new Error('Gemini: keine passende Einstellung');
 }
+// Videos erkennen, auch wenn der Browser keinen Video-Typ mitschickt (MOV unter Windows, HEIC/HEVC vom iPhone)
+const istVideo = info => /^video\//.test(info.mimeType || '') || /\.(mov|qt|mp4|m4v|webm|heic|heif|hevc|3gp|avi|mkv)$/i.test(info.filename || '');
 // Feste Struktur der Anleitung (neue Kurse). Alte Kurse behalten ihre Abschnitte (worum, vorb, fehler, stoer).
 const ABSCHN = [['kurz', '📝 Kurzbeschreibung'], ['setup', '👥 Setup & Spieleranzahl'], ['ablauf', '🛠️ Der Spielablauf'], ['punkte', '🎯 Die Punkteverteilung'], ['regeln', '⚖️ Die wichtigsten Regeln'], ['tipps', '💡 Tipps, Tricks & typische Fehler']];
 const ABSCHN_ALT = { worum: 'Worum geht es', neu: 'Was ist neu', vorb: 'Vorbereitung', ablauf: 'Ablauf', fehler: 'Typische Fehler', stoer: 'Störungen' };
@@ -351,7 +353,7 @@ async function pump() {
     try { fs.unlinkSync(raw); } catch {}
     if (!(await kiAusVideo(id, mp3))) return;
     const coo = q1("SELECT * FROM people WHERE rolle='coo' AND status='aktiv'"); if (coo) notify(coo, null, 'Kurs bereit zur Prüfung', `Dein Video ist verarbeitet. Bitte prüfe Anleitung und Quiz und gib den Kurs frei.`, { mail: false, url: '/#kurs-' + id });
-  } catch (e) { log('Videofehler', id, e.message); setFS(id, null); run("UPDATE courses SET status='fehler',hinweis=? WHERE id=?", 'Das Video konnte nicht verarbeitet werden. Bitte als MP4 oder MOV erneut hochladen.', id); }
+  } catch (e) { log('Videofehler', id, e.message); setFS(id, null); run("UPDATE courses SET status='fehler',hinweis=? WHERE id=?", 'Das Video konnte nicht verarbeitet werden. Bitte als MP4, MOV oder HEVC-Video erneut hochladen. Ein HEIC-Foto ist kein Video.', id); }
   try { fs.unlinkSync(mp3); } catch {}
   busy = false; pump();
 }
@@ -782,7 +784,7 @@ app.post('/api/kurse/:id/video', auth, red, (req, res) => {
   const id = +req.params.id, c = q1('SELECT * FROM courses WHERE id=?', id); if (!c) return res.status(404).end();
   let bb; try { bb = Busboy({ headers: req.headers, limits: { fileSize: 2e9, files: 1 } }); } catch { return res.status(400).json({ err: 'Kein Video.' }); }
   let saved = null, zu = false;
-  bb.on('file', (n, file, info) => { if (!/^video\//.test(info.mimeType)) { file.resume(); return; } saved = `k${id}-${Date.now()}${path.extname(info.filename || '.mp4').slice(0, 6)}`; file.on('limit', () => zu = true); file.pipe(fs.createWriteStream(path.join(DATA, 'raw', saved))); });
+  bb.on('file', (n, file, info) => { if (!istVideo(info)) { file.resume(); return; } saved = `k${id}-${Date.now()}${path.extname(info.filename || '.mp4').slice(0, 6)}`; file.on('limit', () => zu = true); file.pipe(fs.createWriteStream(path.join(DATA, 'raw', saved))); });
   bb.on('close', () => {
     if (!saved || zu) return res.status(400).json({ err: zu ? 'Das Video ist größer als 2 GB.' : 'Bitte eine Videodatei auswählen.' });
     run("UPDATE courses SET video=?,status='hochgeladen',hinweis='Wartet auf Verarbeitung …',vtt=NULL,transkript=NULL WHERE id=?", saved, id); setFS(id, 'warten'); enqueue(id); res.json({ ok: 1 });
