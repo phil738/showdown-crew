@@ -1,6 +1,6 @@
 {
 // Passen Seitenvorlage und App-Logik nicht zusammen (alter Zwischenspeicher), höchstens einmal je Version neu laden. Die App startet in jedem Fall.
-const CREW_V = '73';
+const CREW_V = '74';
 try { if (document.querySelector('meta[name=crew-v]')?.content !== CREW_V && localStorage.getItem('crew-rl') !== CREW_V) { localStorage.setItem('crew-rl', CREW_V); setTimeout(() => location.reload(), 50); } } catch {}
 const $ = id => document.getElementById(id), app = $('app');
 const e = x => String(x ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -247,22 +247,23 @@ const SC = {
     const istVon = (f, d) => { const v = V.ist?.[f.id]?.[d]; return v !== undefined ? v : g.letzte[f.id]?.ist?.[d]; };
     const fehlt = (f, d) => { const soll = +(f.soll[d] || 0), i = istVon(f, d); return soll && i !== undefined && i !== '' ? Math.max(0, soll - +i) : null; };
     const orte = S.me.rolle == 'coo' ? `<select id="getro" style="width:auto;margin-bottom:10px">${S.orte.map(o => `<option${o == g.ort ? ' selected' : ''}>${e(o)}</option>`).join('')}</select>` : '';
-    const chips = `<div class="kchips">${F.map(f => `<button class="${f.id == wahl ? 'an' : ''}" data-a="getrK" data-x="${e(f.id)}">${e(f.name)}</button>`).join('')}${F.length > 1 ? `<button class="${alle ? 'an' : ''}" data-a="getrK" data-x="alle">Alle zusammen</button>` : ''}</div>`;
+    const chips = `<div class="kchips">${F.map(f => `<button class="${f.id == wahl ? 'an' : ''}" data-a="getrK" data-x="${e(f.id)}">${e(f.name)}</button>`).join('')}${F.length > 1 ? `<button class="${alle ? 'an' : ''}" data-a="getrK" data-x="alle">Alle zusammen</button>` : ''}<button data-a="getrKSchnell" aria-label="Kühlschrank hinzufügen">＋</button></div>`;
     if (V.getrEdit) return `<div class="nar"><button class="back" data-a="getrEditAus">‹ Zurück zum Zählen</button><h1>Kühlschränke einrichten</h1><p class="s">${e(g.ort)}. Sollbestand = wie viele Flaschen voll im Kühlschrank sein sollen. Leer lassen, wenn das Getränk dort nicht steht.</p>
       ${F.map((f, i) => `<div class="box"><div class="row" style="gap:8px"><input class="gk-name" data-i="${i}" value="${e(f.name)}" style="flex:1"><button class="btn alt" data-a="getrKWeg" data-x="${i}" aria-label="Kühlschrank entfernen"${F.length < 2 ? ' disabled' : ''}>✕</button></div>${g.drinks.map(d => `<div class="grow"><span>${e(d)}</span><input type="number" inputmode="numeric" min="0" class="gk-soll" data-i="${i}" data-d="${e(d)}" value="${f.soll[d] || ''}" placeholder="–"></div>`).join('')}</div>`).join('')}
       <button class="btn alt" data-a="getrKNeu">+ Kühlschrank hinzufügen</button>
       <h2>Getränke</h2><p class="s">Eins pro Zeile.</p><textarea id="gk-drinks" rows="8">${e(g.drinks.join('\n'))}</textarea>
       <button class="btn go w" data-a="getrSpeichern" style="margin-top:12px">Speichern</button></div>`;
+    const sendenB = `<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px"><button class="btn" data-a="getrSenden" data-x="dienst">An Kollegen im Dienst</button><button class="btn alt" data-a="getrSenden" data-x="alle">An alle am Standort</button><button class="btn alt" data-a="getrTeilen">Teilen</button></div><p class="s" style="margin:4px 0 0">Kollegen bekommen eine Push-Nachricht mit der Liste.</p>`;
     let inhalt;
     if (alle) {
       const sum = g.drinks.map(d => [d, F.reduce((a, f) => a + (fehlt(f, d) || 0), 0)]).filter(x => x[1] > 0), ohne = F.filter(f => !g.letzte[f.id] && !V.ist?.[f.id]);
-      inhalt = `${sum.length ? `<div class="box o"><b>Insgesamt auffüllen</b>${sum.map(([d, n]) => `<div class="grow"><span>${e(d)}</span><b class="gf">${n}×</b></div>`).join('')}</div><button class="btn alt" data-a="getrTeilen">Liste teilen</button>` : '<div class="box"><b>Nichts aufzufüllen</b><p class="s" style="margin:4px 0 0">Laut letzter Zählung sind alle Kühlschränke voll.</p></div>'}
+      inhalt = `${sum.length ? `<div class="box o"><b>Insgesamt auffüllen</b>${sum.map(([d, n]) => `<div class="grow"><span>${e(d)}</span><b class="gf">${n}×</b></div>`).join('')}</div>${sendenB}` : '<div class="box"><b>Nichts aufzufüllen</b><p class="s" style="margin:4px 0 0">Laut letzter Zählung sind alle Kühlschränke voll.</p></div>'}
         ${F.map(f => { const l = g.drinks.map(d => [d, fehlt(f, d)]).filter(x => x[1] > 0); return `<h2>${e(f.name)}</h2><p class="s" style="margin-top:-6px">${g.letzte[f.id] ? `Gezählt ${zeit(g.letzte[f.id].ts)} von ${e(g.letzte[f.id].name)}` : 'Noch nicht gezählt'}</p>${g.letzte[f.id] || V.ist?.[f.id] ? (l.map(([d, n]) => `<div class="grow"><span>${e(d)}</span><b class="gf">${n}×</b></div>`).join('') || '<p class="s">Voll.</p>') : ''}`; }).join('')}`;
     } else {
       const f = F.find(x => x.id == wahl) || F[0], drinks = g.drinks.filter(d => f.soll[d] || V.alleGetr), lz = g.letzte[f.id], ges = drinks.reduce((a, d) => a + (fehlt(f, d) || 0), 0);
       inhalt = `<p class="s" style="margin:-4px 0 10px">${lz ? `Letzte Zählung ${zeit(lz.ts)} von ${e(lz.name)}` : 'Noch nicht gezählt.'}</p>
         ${drinks.length ? `<div class="gkopf"><span>Getränk</span><span>Im Kühlschrank</span><span>Fehlt</span></div>${drinks.map(d => { const fe = fehlt(f, d), i = istVon(f, d); return `<div class="grow"><span>${e(d)}<small>Soll ${f.soll[d] || '–'}</small></span><span class="gstep"><button data-a="getrPlus" data-x="${e(d)}" data-y="-1" aria-label="${e(d)} weniger">−</button><input type="number" inputmode="numeric" min="0" class="gist" data-d="${e(d)}" value="${i ?? ''}" placeholder="?" aria-label="${e(d)} gezählt"><button data-a="getrPlus" data-x="${e(d)}" data-y="1" aria-label="${e(d)} mehr">+</button></span><b class="gf${fe ? '' : ' null'}">${fe == null ? '' : fe ? fe + '×' : '✓'}</b></div>`; }).join('')}` : '<p>Für diesen Kühlschrank ist noch kein Sollbestand eingetragen. Tippe auf „Kühlschränke einrichten“.</p>'}
-        ${ges ? `<div class="box o" style="margin-top:12px"><b>${ges} Getränke fehlen in „${e(f.name)}“</b></div>` : ''}
+        ${ges ? `<div class="box o" style="margin-top:12px"><b>${ges} Getränke fehlen in „${e(f.name)}“</b></div>${sendenB}` : ''}
         <button class="btn go w" data-a="getrZaehlung" style="margin-top:12px">Zählung speichern</button>`;
     }
     return `<div class="nar"><button class="back" data-a="go" data-x="tools">‹ Tools</button><h1>Getränke zählen</h1>${orte}${chips}${inhalt}<button class="back" data-a="getrEditAn" style="margin-top:18px">⚙️ Kühlschränke einrichten</button></div>`;
@@ -514,6 +515,14 @@ function abzeichenHtml(l) {
   const hat = A.filter(a => a[2]).length;
   return `<h2 style="margin-top:8px">Deine Abzeichen <small class="s" style="font-weight:400">${hat} von ${A.length}</small></h2><div class="abz">${A.map(([i, t, h, p]) => `<div class="ab${h ? ' hat' : ''}" title="${e(t)}"><span>${i}</span><b>${e(t)}</b>${!h && p ? `<small>${e(p)}</small>` : ''}</div>`).join('')}</div>`;
 }
+// Auffüll-Liste als Text: in „Alle zusammen“ addiert je Getränk, sonst für den gewählten Kühlschrank
+function getrText() {
+  const g = V.getr, kid = V.kid || g.fridges[0].id, ist = (f, d) => { const v = V.ist?.[f.id]?.[d]; return v !== undefined && v !== '' ? +v : g.letzte[f.id]?.ist?.[d]; };
+  const fehlt = (f, d) => { const s = +(f.soll[d] || 0), i = ist(f, d); return s && i != null ? Math.max(0, s - i) : 0; };
+  const F = kid == 'alle' ? g.fridges : g.fridges.filter(f => f.id == kid), titel = kid == 'alle' ? 'alle Kühlschränke' : F[0].name;
+  const z = g.drinks.map(d => [d, F.reduce((a, f) => a + fehlt(f, d), 0)]).filter(x => x[1]);
+  return `Getränke auffüllen (${titel}, ${g.ort}):\n` + (z.map(([d, n]) => `${n}× ${d}`).join('\n') || 'Nichts, alles voll.');
+}
 function getrLesen() {
   const g = V.getr; document.querySelectorAll('.gk-name').forEach(x => { g.fridges[+x.dataset.i].name = x.value; });
   document.querySelectorAll('.gk-soll').forEach(x => { const f = g.fridges[+x.dataset.i]; if (x.value === '') delete f.soll[x.dataset.d]; else f.soll[x.dataset.d] = +x.value; });
@@ -701,6 +710,8 @@ const A = {
   async testkonto() { const r = await api('/api/testkonto', {}).catch(fail); if (r) { V.demo = r; render(); } },
   async clPruefen() { toast('Wird geprüft …'); await api('/api/checkliste/pruefen', {}).catch(() => {}); await load(); render(); const offen = (S.checkl || []).filter(c => !c.erledigt).length; toast(offen ? 'Noch nicht ausgefüllt. Es kann ein bis zwei Minuten dauern, bis das Ausfüllen erkannt wird.' : 'Erledigt. Danke!'); },
   getrK(x) { V.kid = x; render(); },
+  async getrSenden(x) { const txt = getrText(); if (!/\d×/.test(txt)) return toast('Es fehlt nichts, die Liste ist leer.'); const r = await api('/api/getraenke/senden', { ort: V.getr.ort, wer: x, text: txt }).catch(fail); if (r) toast(r.demo ? `Testkonto: Würde an ${r.n} Kollegen gehen.` : `Gesendet an ${r.n} ${r.n == 1 ? 'Kollegen' : 'Kollegen'}.`); },
+  async getrKSchnell() { const g = V.getr, n = g.fridges.length + 1; const r = await api('/api/getraenke', { ort: g.ort, drinks: g.drinks, fridges: [...g.fridges, { id: 'k' + Date.now().toString(36), name: 'Kühlschrank ' + n, soll: {} }] }, 'PUT').catch(fail); if (!r) return; V.getr = r; V.kid = r.fridges.at(-1).id; V.getrEdit = true; render(); toast(`Kühlschrank ${n} angelegt. Trag jetzt den Sollbestand ein.`); },
   getrOrt() { V.getrOrt = $('getro').value; V.getr = null; V.kid = null; render(); },
   getrPlus(x, y) { const g = V.getr, f = g.fridges.find(k => k.id == (V.kid || g.fridges[0].id)); V.ist = V.ist || {}; V.ist[f.id] = V.ist[f.id] || {}; const alt = V.ist[f.id][x] ?? g.letzte[f.id]?.ist?.[x] ?? (y > 0 ? -1 : 0); V.ist[f.id][x] = Math.max(0, +alt + +y); render(); },
   async getrZaehlung() { const g = V.getr, kid = V.kid || g.fridges[0].id, f = g.fridges.find(k => k.id == kid), ist = { ...(g.letzte[kid]?.ist || {}), ...(V.ist?.[kid] || {}) };
@@ -710,7 +721,7 @@ const A = {
   getrKNeu() { getrLesen(); V.getr.fridges.push({ id: 'k' + Date.now().toString(36), name: 'Kühlschrank ' + (V.getr.fridges.length + 1), soll: {} }); render(); },
   getrKWeg(x) { getrLesen(); V.getr.fridges.splice(+x, 1); render(); },
   async getrSpeichern() { getrLesen(); const r = await api('/api/getraenke', { ort: V.getr.ort, drinks: V.getr.drinks, fridges: V.getr.fridges }, 'PUT').catch(fail); if (!r) return; V.getr = r; V.getrEdit = false; render(); toast('Gespeichert.'); },
-  async getrTeilen() { const g = V.getr, txt = 'Auffüllen (' + g.ort + '):\n' + g.drinks.map(d => [d, g.fridges.reduce((a, f) => { const i = g.letzte[f.id]?.ist?.[d], s = +(f.soll[d] || 0); return a + (s && i != null ? Math.max(0, s - i) : 0); }, 0)]).filter(x => x[1]).map(([d, n]) => `${n}× ${d}`).join('\n');
+  async getrTeilen() { const txt = getrText();
     if (navigator.share) { try { await navigator.share({ text: txt }); return; } catch {} } try { await navigator.clipboard.writeText(txt); toast('Liste kopiert.'); } catch { toast(txt); } },
   async wvWeg() { await api('/api/willkommen-video', {}, 'DELETE').catch(fail); await load(); render(); toast('Video entfernt.'); },
   vorabF() { V.vorabF = !V.vorabF; render(); },

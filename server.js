@@ -1465,7 +1465,7 @@ app.post('/api/checkliste/extern', express.json(), (req, res) => {
 // ---------- Tool „Getränke zählen“: Kühlschränke je Standort mit Sollbestand, Zählung ergibt, was fehlt ----------
 db.exec('CREATE TABLE IF NOT EXISTS zaehl(id INTEGER PRIMARY KEY AUTOINCREMENT,ort TEXT,kid TEXT,pid TEXT,ts INTEGER,ist TEXT)');
 const GETR_STD = ['Wasser still', 'Wasser sprudelnd', 'Cola', 'Cola Zero', 'Fanta', 'Sprite', 'Apfelschorle', 'Eistee', 'Bier', 'Alkoholfreies Bier', 'Radler'];
-const getrCfg = ort => { const c = getS('getr|' + ort, null); return c && Array.isArray(c.drinks) ? c : { drinks: GETR_STD, fridges: [{ id: 'k1', name: 'Kühlschrank 1', soll: {} }] }; };
+const getrCfg = ort => { const c = getS('getr|' + ort, null); return c && Array.isArray(c.drinks) ? c : { drinks: GETR_STD, fridges: [1, 2, 3, 4, 5].map(i => ({ id: 'k' + i, name: 'Kühlschrank ' + i, soll: {} })) }; };
 const getrOrt = (req, o) => req.me.rolle == 'coo' && ORTE.includes(o) ? o : req.me.ort;
 function getrState(ort) {
   const c = getrCfg(ort), letzte = {};
@@ -1479,6 +1479,18 @@ app.put('/api/getraenke', auth, (req, res) => {
   const fridges = (Array.isArray(b.fridges) ? b.fridges : []).slice(0, 20).map((f, i) => ({ id: String(f.id || 'k' + Date.now().toString(36) + i).slice(0, 20), name: String(f.name || 'Kühlschrank ' + (i + 1)).trim().slice(0, 40), soll: Object.fromEntries(Object.entries(f.soll || {}).filter(([k, v]) => drinks.includes(k) && +v > 0).map(([k, v]) => [k, Math.min(999, Math.round(+v))])) }));
   if (!drinks.length || !fridges.length) return res.status(400).json({ err: 'Mindestens ein Getränk und ein Kühlschrank.' });
   setS('getr|' + ort, { drinks, fridges, von: req.me.name, ts: Date.now() }); res.json(getrState(ort));
+});
+// Auffüll-Liste an Kollegen am Standort schicken (Push + Nachricht in der App)
+app.post('/api/getraenke/senden', auth, async (req, res) => {
+  if (req.me.vorab) return res.status(403).end(); const ort = getrOrt(req, req.body?.ort), text = String(req.body?.text || '').trim().slice(0, 1500), nurDienst = req.body?.wer != 'alle';
+  if (!text) return res.status(400).json({ err: 'Die Liste ist leer.' });
+  const g = heuteGrenzen(), imDienst = new Set(q('SELECT pid FROM schichten WHERE ort=? AND pid IS NOT NULL AND start<? AND ende>?', ort, g.bis, g.von).map(x => x.pid));
+  const l = q("SELECT * FROM people WHERE ort=? AND status='aktiv' AND vorab IS NULL AND COALESCE(demo,0)=0 AND rolle IN ('gm','tl','sl') AND id!=?", ort, req.me.id).filter(p => !nurDienst || imDienst.has(p.id));
+  if (!l.length) return res.status(400).json({ err: nurDienst ? 'Heute ist sonst niemand am Standort im Dienst.' : 'Am Standort ist sonst niemand.' });
+  if (req.me.demo) return res.json({ ok: 1, n: l.length, demo: 1 });
+  const titel = 'Getränke auffüllen', r = run('INSERT INTO nachrichten(von,von_name,titel,text,ziel,an,zeit) VALUES(?,?,?,?,?,?,?)', req.me.id, req.me.name, titel, text, JSON.stringify({ orte: [ort], tool: 'getraenke' }), JSON.stringify(l.map(p => p.id)), Date.now());
+  res.json({ ok: 1, n: l.length });
+  for (const p of l) await notify(p, 'getr|' + r.lastInsertRowid + '|' + p.id, titel + ' (von ' + req.me.name.split(' ')[0] + ')', esc(text).replace(/\n/g, '<br>'), { mail: false, url: '/#post' });
 });
 app.post('/api/getraenke/zaehlung', auth, (req, res) => {
   if (req.me.vorab) return res.status(403).end(); const ort = getrOrt(req, req.body?.ort), c = getrCfg(ort), kid = String(req.body?.kid || '');
