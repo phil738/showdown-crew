@@ -98,7 +98,7 @@ const check = (pin, h) => { if (!h) return false; const [s, x] = h.split(':'); r
 const newPin = () => String(crypto.randomInt(0, 1e6)).padStart(6, '0');
 const slug = s => s.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '-');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
-const RANG = { gm: 0, tl: 1, sl: 2, coo: 3 }, ROLLE = { coo: 'COO', sl: 'Standortleitung', tl: 'Teamlead', gm: 'Game Master' };
+const RANG = { gm: 0, tl: 1, sl: 2, coo: 3 }, ROLLE = { coo: 'COO', red: 'Redaktion', sl: 'Standortleitung', tl: 'Teamlead', gm: 'Game Master' };
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
 // ---------- Profilfotos: 1. selbst hochgeladen, 2. aus dem Feedback-Tool ----------
@@ -149,7 +149,7 @@ if (ENV.FEEDBACK_FOTOS_URL && !process.argv[2]) { setInterval(() => feedbackFoto
 const course = r => r && { ...r, orte: J(r.orte, ORTE), t: J(r.t, {}), fragen: J(r.fragen, []), praxis: J(r.praxis, []) };
 function model() {
   const kurse = q("SELECT * FROM courses WHERE status='live'").map(course);
-  const leute = q("SELECT id,name,email,ort,rolle,status,start,fest,eintritt,ds_ack,photo,photo_ok,fb_photo,vorab,vorab_bis FROM people WHERE status!='ausgetreten' AND COALESCE(demo,0)=0");
+  const leute = q("SELECT id,name,email,ort,rolle,status,start,fest,eintritt,ds_ack,photo,photo_ok,fb_photo,vorab,vorab_bis FROM people WHERE status!='ausgetreten' AND COALESCE(demo,0)=0 AND rolle!='red'");
   const pr = {}; for (const g of q('SELECT * FROM progress')) pr[g.pid + '|' + g.cid] = g;
   const phasen = getS('phasen', []);
   const G = (p, c) => pr[p.id + '|' + c.id] || {};
@@ -327,6 +327,8 @@ const cookie = req => Object.fromEntries((req.headers.cookie || '').split(';').m
 function who(req) { const t = cookie(req).crew; if (!t) return null; const s = q1('SELECT * FROM sessions WHERE token=? AND expires>?', t, Date.now()); if (!s) return null; const p = q1("SELECT * FROM people WHERE id=? AND status!='ausgetreten'", s.pid); return p; }
 const auth = (req, res, next) => { const p = who(req); if (!p) return res.status(401).json({ err: 'Bitte neu anmelden.' }); req.me = p; next(); };
 const coo = (req, res, next) => req.me.rolle == 'coo' ? next() : res.status(403).json({ err: 'Nur für den COO.' });
+// Redaktion: pflegt Inhalte (Kurse, Preise, Wiki, Pläne, Standortinfos, Medien), sieht aber keine Personaldaten
+const red = (req, res, next) => ['coo', 'red'].includes(req.me.rolle) ? next() : res.status(403).json({ err: 'Nur für COO und Redaktion.' });
 const leit = (req, res, next) => RANG[req.me.rolle] >= 1 ? next() : res.status(403).json({ err: 'Keine Berechtigung.' });
 const sieht = (me, p) => me.rolle == 'coo' || (RANG[me.rolle] >= 1 ? p.ort == me.ort : p.id == me.id);
 
@@ -355,6 +357,7 @@ app.post('/api/logout', (req, res) => { const t = cookie(req).crew; if (t) run('
 // Gesamtzustand für die Oberfläche
 app.get('/api/state', auth, (req, res) => {
   let me = req.me; const M = model(), werte = q('SELECT * FROM werte');
+  if (me.rolle == 'red') M.leute.push(q1('SELECT id,name,email,ort,rolle,status,start,fest,eintritt,ds_ack,photo,photo_ok,fb_photo,vorab,vorab_bis,demo FROM people WHERE id=?', me.id));
   if (me.demo) M.leute.push(q1('SELECT id,name,email,ort,rolle,status,start,fest,eintritt,ds_ack,photo,photo_ok,fb_photo,vorab,vorab_bis,demo FROM people WHERE id=?', me.id));
   // Vorschau für den COO: App so sehen wie eine andere Rolle an einem Standort (nur Ansicht, zählt nicht in der Statistik)
   const als = me.rolle == 'coo' && ['gm', 'tl', 'sl', 'vorab'].includes(req.query.als) ? req.query.als : null;
@@ -366,7 +369,7 @@ app.get('/api/state', auth, (req, res) => {
   const leute = M.leute.filter(p => p.rolle != 'coo' && sieht(me, p)).concat(me.rolle == 'coo' ? [] : []);
   const vis = new Set([...leute.map(p => p.id), me.id]);
   const meP = M.leute.find(p => p.id == me.id) || me;
-  const kurseIds = new Set([...(me.rolle == 'coo' ? M.kurse.map(c => c.id) : []), ...M.zug(meP).map(c => c.id), ...leute.flatMap(p => M.zug(p).map(c => c.id))]);
+  const kurseIds = new Set([...(['coo', 'red'].includes(me.rolle) ? M.kurse.map(c => c.id) : []), ...M.zug(meP).map(c => c.id), ...leute.flatMap(p => M.zug(p).map(c => c.id))]);
   const kurse = M.kurse.filter(c => kurseIds.has(c.id)).map(c => ({ ...c, t: Object.fromEntries(Object.entries(c.t).map(([k, v]) => [k, sub(v, werte)])), fragen: undefined, transkript: undefined, nfragen: c.fragen.length, video: c.video ? '/media/' + c.video : null, vtt: c.vtt ? '/media/' + c.vtt : null }));
   const P = {};
   for (const p of [meP, ...leute]) { const z = M.zug(p); const gam = RANG[me.rolle] >= 1 && p.id != me.id && p.rolle != 'coo' && !p.vorab ? (() => { const wf = q('SELECT richtig FROM wochenfrage WHERE pid=? AND antwort IS NOT NULL', p.id), offen = q1('SELECT count(*) n FROM wochenfrage WHERE pid=? AND antwort IS NULL', p.id).n; return { level: levelVon(punkte(M, p)), wf: { richtig: wf.filter(x => x.richtig).length, gesamt: wf.length, offen } }; })() : {}; P[p.id] = { ...gam, vorabBis: p.vorab && RANG[me.rolle] >= 1 ? vorabBis(p) : undefined, einsaetze: RANG[me.rolle] >= 2 && p.id != me.id && !p.vorab ? einsaetze(p.id).n : undefined, bestand: M.bestand(p), pflicht: [...M.pfl].filter(k => k.startsWith(p.id + '|')).map(k => +k.split('|')[1]), eintritt: p.eintritt, id: p.id, vorab: !!p.vorab, email: RANG[me.rolle] >= 1 ? p.email : undefined, telefon: RANG[me.rolle] >= 1 ? q1('SELECT telefon FROM people WHERE id=?', p.id)?.telefon || q1('SELECT tel FROM schichten WHERE pid=? AND tel IS NOT NULL ORDER BY start DESC LIMIT 1', p.id)?.tel : undefined, name: p.name, ort: p.ort, rolle: p.rolle, start: p.start, paus: p.status == 'pausiert', ps: p.rolle == 'coo' ? 'ok' : M.ps(p), phase: M.phase(p), wdh: M.wdh(p), foto: fotoUrl(p), foto_eigen: !!p.photo, foto_ok: !!p.photo_ok, ds: !!p.ds_ack, k: Object.fromEntries(z.map(c => { const g = M.G(p, c); return [c.id, { st: M.st(p, c), due: M.due(p, c), pdue: M.pdue(p, c), views: g.views || 0, last: g.last, vers: g.vers || 0, quiz: g.quiz, px: g.px, pv: g.pv && q1('SELECT name FROM people WHERE id=?', g.pv)?.name }]; })) }; }
@@ -395,7 +398,7 @@ app.get('/api/state', auth, (req, res) => {
   const clG = heuteGrenzen();
   const checkl = me.vorab ? [] : q("SELECT pid,ort,tag,position FROM schichten WHERE pid=? AND start<? AND ende>?", me.id, clG.bis, clG.von).flatMap(clArten).filter((v, i, a) => a.indexOf(v) == i).map(art => ({ art, name: CL_N[art], url: clMit(clUrl(art, me.ort), me, art), auto: !/docs\.google\.com/.test(clUrl(art, me.ort)), wahl: /docs\.google\.com/.test(clUrl(art, me.ort)) ? CL_WAHL[art] : null, erledigt: !!q1('SELECT 1 FROM checkl WHERE pid=? AND tag=? AND art=?', me.id, clG.T, art) }));
   const checkHeute = RANG[me.rolle] >= 1 ? q("SELECT s.pid,s.ort,s.tag,s.position,s.start,s.ende,COALESCE(p.name,s.name) name FROM schichten s LEFT JOIN people p ON p.id=s.pid WHERE s.start<? AND s.ende>? ORDER BY s.ort,s.start", clG.bis, clG.von).flatMap(x => clArten(x).map(tag => ({ ...x, tag }))).filter(x => me.rolle == 'coo' || x.ort == me.ort).map(x => ({ ...x, erledigt: !!(x.pid && q1('SELECT 1 FROM checkl WHERE pid=? AND tag=? AND art=?', x.pid, clG.T, x.tag)) })) : [];
-  const out = { stichtag: req.me.rolle == 'coo' ? { tag: M.stichtag, vorher: M.leute.filter(p => M.bestand(p)).length, ohneDatum: M.leute.filter(p => p.rolle != 'coo' && !p.vorab && !p.eintritt && p.status == 'aktiv').length } : undefined, checkl, checkHeute, clCfg: req.me.rolle == 'coo' ? clCfg() : undefined, level: mP && me.rolle != 'coo' && !me.vorab ? levelVon(punkte(M, mP)) : null, pokal: me.vorab ? null : pokal(M, monat0), wochenfrage: mP && !me.vorab ? wochenfrageFuer(M, mP) : null, wqCfg: req.me.rolle == 'coo' ? wqCfg() : undefined, wrapped: !me.vorab && me.rolle != 'coo' ? wrappedJahr() : (req.me.rolle == 'coo' ? wrappedJahr(true) : null), vorschau: alsP ? { als: 'person', ort: me.ort, name: alsP.name, rolle: alsP.vorab ? 'vorab' : alsP.rolle } : als ? { als, ort: me.ort } : null, echt: req.me.rolle, ersatzGesucht, ordioSchreiben: !!ENV.ORDIO_API_KEY, offene: offeneS, ordioUrl: ENV.ORDIO_APP_URL || 'https://app.ordio.com', gebKarten, tagHeute: today(), wfRichtig: q1('SELECT count(*) n FROM wochenfrage WHERE pid=? AND richtig=1', me.id).n, kalender: me.vorab ? [] : kalender, eingesprungen: me.vorab || me.rolle == 'coo' ? null : { gesamt: q1('SELECT count(*) n FROM eingesprungen WHERE pid=?', me.id).n, jahr: q1('SELECT count(*) n FROM eingesprungen WHERE pid=? AND ts>=?', me.id, Date.UTC(new Date().getFullYear(), 0, 1) - 3600e3).n }, qk: me.rolle == 'sl' ? { link: QK_LINK, erledigt: q1('SELECT ts,name FROM qk WHERE ort=? AND monat=?', me.ort, monatB()) || null } : me.rolle == 'coo' ? { link: QK_LINK, orte: Object.fromEntries(ORTE.map(o => [o, q1('SELECT ts,name FROM qk WHERE ort=? AND monat=?', o, monatB()) || null])) } : undefined, downloads: me.vorab ? [] : dlListe(), clNoshow: me.vorab ? null : { url: clMit(clLink(me.ort, 'noshow'), me, 'noshow'), wahl: /docs\.google\.com/.test(clForm(me.ort)) ? CL_WAHL.noshow : null }, clFormulare: me.rolle == 'coo' ? clFormulare() : undefined, vorname: q1('SELECT rufname FROM people WHERE id=?', me.id)?.rufname || null, willkVideo: (wv => wv && fs.existsSync(WV) ? { url: '/api/willkommen-video?v=' + wv.v, datum: wv.datum, vtt: fs.existsSync(WV + '.vtt') ? '/api/willkommen-video.vtt?v=' + wv.v : null, ut: wv.ut } : null)(getS('willk_video', null)), wrappedMusik: me.rolle == 'coo' ? getS('wrapped_musik', null) : undefined, teamfoto: me.ort && me.ort != 'alle' ? teamfoto(me.ort) : null, teamfotos: me.rolle == 'coo' ? Object.fromEntries(ORTE.map(o => [o, teamfoto(o)])) : undefined, vorabTage: me.rolle == 'coo' ? vorabTage() : undefined, verkn: RANG[me.rolle] >= 2 ? q('SELECT * FROM verkn').map(x => ({ v: q1('SELECT id,name,email,ort FROM people WHERE id=?', x.vid), h: q1('SELECT id,name,email,ort FROM people WHERE id=?', x.hid) })).filter(x => x.v && x.h && (me.rolle == 'coo' || (x.h.ort == me.ort && sieht(me, x.v)))) : [], einsaetze: me.vorab || me.rolle == 'coo' ? null : einsaetze(me.id), gebHeute: [...gebIds].filter(i => i == me.id || RANG[me.rolle] >= 1 || M.leute.find(p => p.id == i)?.ort == me.ort), sperre: sperrIds, sperreCfg: me.rolle == 'coo' ? sperreCfg() : undefined, letzteSchicht, serie, willkommen: willkT, willkGelesen: !!q1('SELECT willk FROM people WHERE id=?', me.id)?.willk, willkRoh: me.rolle == 'coo' ? (getS('willkommen', null) || WILLK_STD) : undefined, pushAn: !!q1('SELECT 1 FROM push_subs WHERE pid=?', me.id), prefs: prefs(q1('SELECT id,prefs FROM people WHERE id=?', me.id)), ki: !!ENV.GEMINI_API_KEY, post, gesendet, schicht, meineSchichten, dienst, wiki, plaene, standorte, darf: me.rolle == 'coo' ? ['alle', ...ORTE] : me.rolle == 'sl' ? [me.ort] : [], T: M.T, me: P[me.id], orte: ORTE, kurse, P, werte, aend, phasen: M.phasen, vapid: vapid.publicKey, rolle: ROLLE };
+  const out = { stichtag: req.me.rolle == 'coo' ? { tag: M.stichtag, vorher: M.leute.filter(p => M.bestand(p)).length, ohneDatum: M.leute.filter(p => p.rolle != 'coo' && !p.vorab && !p.eintritt && p.status == 'aktiv').length } : undefined, checkl, checkHeute, clCfg: req.me.rolle == 'coo' ? clCfg() : undefined, level: mP && me.rolle != 'coo' && !me.vorab ? levelVon(punkte(M, mP)) : null, pokal: me.vorab ? null : pokal(M, monat0), wochenfrage: mP && !me.vorab ? wochenfrageFuer(M, mP) : null, wqCfg: req.me.rolle == 'coo' ? wqCfg() : undefined, wrapped: !me.vorab && me.rolle != 'coo' ? wrappedJahr() : (req.me.rolle == 'coo' ? wrappedJahr(true) : null), vorschau: alsP ? { als: 'person', ort: me.ort, name: alsP.name, rolle: alsP.vorab ? 'vorab' : alsP.rolle } : als ? { als, ort: me.ort } : null, echt: req.me.rolle, ersatzGesucht, ordioSchreiben: !!ENV.ORDIO_API_KEY, offene: offeneS, ordioUrl: ENV.ORDIO_APP_URL || 'https://app.ordio.com', gebKarten, tagHeute: today(), wfRichtig: q1('SELECT count(*) n FROM wochenfrage WHERE pid=? AND richtig=1', me.id).n, kalender: me.vorab ? [] : kalender, eingesprungen: me.vorab || me.rolle == 'coo' ? null : { gesamt: q1('SELECT count(*) n FROM eingesprungen WHERE pid=?', me.id).n, jahr: q1('SELECT count(*) n FROM eingesprungen WHERE pid=? AND ts>=?', me.id, Date.UTC(new Date().getFullYear(), 0, 1) - 3600e3).n }, qk: me.rolle == 'sl' ? { link: QK_LINK, erledigt: q1('SELECT ts,name FROM qk WHERE ort=? AND monat=?', me.ort, monatB()) || null } : me.rolle == 'coo' ? { link: QK_LINK, orte: Object.fromEntries(ORTE.map(o => [o, q1('SELECT ts,name FROM qk WHERE ort=? AND monat=?', o, monatB()) || null])) } : undefined, downloads: me.vorab ? [] : dlListe(), clNoshow: me.vorab ? null : { url: clMit(clLink(me.ort, 'noshow'), me, 'noshow'), wahl: /docs\.google\.com/.test(clForm(me.ort)) ? CL_WAHL.noshow : null }, clFormulare: me.rolle == 'coo' ? clFormulare() : undefined, vorname: q1('SELECT rufname FROM people WHERE id=?', me.id)?.rufname || null, willkVideo: (wv => wv && fs.existsSync(WV) ? { url: '/api/willkommen-video?v=' + wv.v, datum: wv.datum, vtt: fs.existsSync(WV + '.vtt') ? '/api/willkommen-video.vtt?v=' + wv.v : null, ut: wv.ut } : null)(getS('willk_video', null)), wrappedMusik: ['coo', 'red'].includes(me.rolle) ? getS('wrapped_musik', null) : undefined, teamfoto: me.ort && me.ort != 'alle' ? teamfoto(me.ort) : null, teamfotos: ['coo', 'red'].includes(me.rolle) ? Object.fromEntries(ORTE.map(o => [o, teamfoto(o)])) : undefined, vorabTage: me.rolle == 'coo' ? vorabTage() : undefined, verkn: RANG[me.rolle] >= 2 ? q('SELECT * FROM verkn').map(x => ({ v: q1('SELECT id,name,email,ort FROM people WHERE id=?', x.vid), h: q1('SELECT id,name,email,ort FROM people WHERE id=?', x.hid) })).filter(x => x.v && x.h && (me.rolle == 'coo' || (x.h.ort == me.ort && sieht(me, x.v)))) : [], einsaetze: me.vorab || me.rolle == 'coo' ? null : einsaetze(me.id), gebHeute: [...gebIds].filter(i => i == me.id || RANG[me.rolle] >= 1 || M.leute.find(p => p.id == i)?.ort == me.ort), sperre: sperrIds, sperreCfg: me.rolle == 'coo' ? sperreCfg() : undefined, letzteSchicht, serie, willkommen: willkT, willkGelesen: !!q1('SELECT willk FROM people WHERE id=?', me.id)?.willk, willkRoh: me.rolle == 'coo' ? (getS('willkommen', null) || WILLK_STD) : undefined, pushAn: !!q1('SELECT 1 FROM push_subs WHERE pid=?', me.id), prefs: prefs(q1('SELECT id,prefs FROM people WHERE id=?', me.id)), ki: !!ENV.GEMINI_API_KEY, post, gesendet, schicht, meineSchichten, dienst, wiki, plaene, standorte, darf: ['coo', 'red'].includes(me.rolle) ? ['alle', ...ORTE] : me.rolle == 'sl' ? [me.ort] : [], T: M.T, me: P[me.id], orte: ORTE, kurse, P, werte, aend, phasen: M.phasen, vapid: vapid.publicKey, rolle: ROLLE };
   if (me.rolle == 'coo') {
     out.entwuerfe = q("SELECT id,titel,status,hinweis,version,fortschritt,kat FROM courses WHERE status!='live' AND status!='archiv' ORDER BY id DESC").map(c => ({ ...c, platz: warteplatz(c.id) }));
     out.mails = q('SELECT an,betreff,tag,ok FROM mail_log ORDER BY rowid DESC LIMIT 60');
@@ -410,6 +413,15 @@ app.get('/api/state', auth, (req, res) => {
     out.live = live(); out.nichtEingeladen = q1("SELECT count(*) n FROM people WHERE status='aktiv' AND rolle!='coo' AND vorab IS NULL AND eingeladen IS NULL AND email!='' AND id NOT IN (SELECT hid FROM verkn)").n;
     out.update = updateInfo();
     out.ausgetreten = q("SELECT id,name,ort FROM people WHERE status='ausgetreten'");
+    out.redaktion = q("SELECT id,name,email FROM people WHERE rolle='red' AND status='aktiv'");
+  }
+  if (me.rolle == 'red') {  // Redaktion: Inhalte, aber keine Personaldaten (keine Namen bei KI-Fragen, keine Mails, kein HR)
+    out.entwuerfe = q("SELECT id,titel,status,hinweis,version,fortschritt,kat FROM courses WHERE status!='live' AND status!='archiv' ORDER BY id DESC").map(c => ({ ...c, platz: warteplatz(c.id) }));
+    out.falsch = Object.fromEntries(M.kurse.map(c => [c.id, q('SELECT idx,n FROM falsch WHERE cid=? ORDER BY n DESC LIMIT 1', c.id)[0]]).filter(x => x[1]).map(([k, v]) => [k, { f: (M.kurse.find(c => c.id == k)?.fragen[v.idx]?.f) || '', n: v.n }]));
+    out.fragenText = Object.fromEntries(M.kurse.map(c => [c.id, c.fragen.map(f => sub(f.f, werte))]));
+    out.kiwissen = q('SELECT * FROM ki_wissen ORDER BY ts DESC'); out.kioffen = q1('SELECT count(*) n FROM ki_fragen WHERE offen=1').n;
+    out.kifragen = q('SELECT id,frage,antwort,offen,ts,ort FROM ki_fragen ORDER BY ts DESC LIMIT 100');  // ohne Namen
+    out.treffer = Object.fromEntries(werte.map(w => [w.id, q("SELECT id,titel,t,fragen FROM courses WHERE status='live'").filter(c => (c.t + c.fragen).includes('{{' + w.id + '}}')).map(c => c.titel)]));
   }
   if (RANG[me.rolle] >= 1) out.fotos = leute.filter(p => p.photo && !p.photo_ok).map(p => p.id);
   if (me.demo) demoState(out, M, me);
@@ -474,7 +486,7 @@ app.post('/api/abnahme', auth, leit, (req, res) => {
 app.post('/api/aend/:id/gelesen', auth, (req, res) => { run('INSERT OR IGNORE INTO aend_ack VALUES(?,?,?)', +req.params.id, req.me.id, today()); res.json({ ok: 1 }); });
 
 // ---------- Wiki, Pläne, Standortinfos ----------
-const darfOrt = (me, ort) => me.rolle == 'coo' || (me.rolle == 'sl' && ort == me.ort);
+const darfOrt = (me, ort) => me.rolle == 'coo' || me.rolle == 'red' || (me.rolle == 'sl' && ort == me.ort);
 app.post('/api/wiki', auth, (req, res) => {
   const b = req.body, ort = b.ort == 'alle' || ORTE.includes(b.ort) ? b.ort : null, alt = b.id ? q1('SELECT * FROM wiki WHERE id=?', +b.id) : null;
   if (!ort || !darfOrt(req.me, ort) || (alt && !darfOrt(req.me, alt.ort))) return res.status(403).json({ err: 'Das darfst du nicht bearbeiten.' });
@@ -697,18 +709,18 @@ app.put('/api/einstellungen', auth, (req, res) => {
 app.post('/api/push/test', auth, async (req, res) => { await notify(req.me, null, 'Push funktioniert', 'So erfährst du künftig von neuen Kursen.', { mail: false }); res.json({ ok: 1 }); });
 
 // ---------- Verwaltung (COO) ----------
-app.post('/api/kurse/neu', auth, coo, (req, res) => {
+app.post('/api/kurse/neu', auth, red, (req, res) => {
   const r = run("INSERT INTO courses(titel,tag,orte,t,fragen,praxis,status) VALUES(?,?,?,?,?,?,'entwurf')", String(req.body?.titel || '').slice(0, 120), today(), JSON.stringify(ORTE), JSON.stringify({ worum: '', neu: '', vorb: '', ablauf: '', fehler: '', stoer: '' }), JSON.stringify(Array.from({ length: 5 }, () => ({ f: '', a: ['', '', ''] }))), '[]');
   res.json({ id: Number(r.lastInsertRowid) });
 });
-app.post('/api/kurse/:id/kopie', auth, coo, (req, res) => {
+app.post('/api/kurse/:id/kopie', auth, red, (req, res) => {
   const c = q1("SELECT * FROM courses WHERE id=? AND status='live'", req.params.id); if (!c) return res.status(404).end();
   const vor = q1("SELECT id FROM courses WHERE status NOT IN ('live','archiv') AND id IN (SELECT CAST(substr(k,10) AS INTEGER) FROM settings WHERE k LIKE 'ersetzt_%' AND v=?)", String(c.id)); if (vor) return res.json({ id: vor.id });
   const r = run("INSERT INTO courses(kat,titel,art,phase,tag,frist,pfrist,orte,version,t,fragen,praxis,video,vtt,dauer,transkript,status,hinweis) SELECT kat,titel,art,phase,tag,frist,pfrist,orte,version,t,fragen,praxis,video,vtt,dauer,transkript,'pruefen',? FROM courses WHERE id=?", 'Neue Version von „' + c.titel + '“. Lade ein neues Video hoch oder ändere nur den Text.', c.id);
   setS('ersetzt_' + r.lastInsertRowid, String(c.id)); res.json({ id: Number(r.lastInsertRowid) });
 });
 // Video drehen und zuschneiden (läuft im Hintergrund, Untertitel bleiben gültig)
-app.post('/api/kurse/:id/video-bearbeiten', auth, coo, (req, res) => {
+app.post('/api/kurse/:id/video-bearbeiten', auth, red, (req, res) => {
   const c = q1('SELECT * FROM courses WHERE id=?', +req.params.id); if (!c?.video) return res.status(404).json({ err: 'Kein Video vorhanden.' });
   if (c.vbearb == 'läuft' || ['hochgeladen', 'verarbeitung'].includes(c.status)) return res.status(409).json({ err: 'Das Video wird gerade schon verarbeitet.' });
   const src = path.join(DATA, 'videos', path.basename(c.video)); if (!fs.existsSync(src)) return res.status(404).json({ err: 'Videodatei fehlt.' });
@@ -723,8 +735,8 @@ app.post('/api/kurse/:id/video-bearbeiten', auth, coo, (req, res) => {
     .then(() => { const neu = q1('SELECT video FROM courses WHERE id=?', c.id); run('UPDATE courses SET video=?,vbearb=NULL WHERE id=?', out, c.id); if (neu?.video == c.video && path.basename(c.video).startsWith(`k${c.id}-`) && !q1('SELECT 1 FROM courses WHERE video=? AND id!=?', c.video, c.id)) try { fs.unlinkSync(src); } catch {} log('Video bearbeitet', c.id, f.join(',')); notify(req.me, null, 'Video fertig bearbeitet', `Das Video für „${esc(c.titel || 'Neuer Kurs')}“ ist gedreht bzw. zugeschnitten.`, { mail: false, url: '/#kurse' }); })
     .catch(e => { log('Video bearbeiten', e.message); run('UPDATE courses SET vbearb=? WHERE id=?', 'fehler', c.id); });
 });
-app.get('/api/kurse/:id', auth, coo, (req, res) => { const c = course(q1('SELECT * FROM courses WHERE id=?', req.params.id)); if (!c) return res.status(404).end(); res.json({ ...c, platz: warteplatz(c.id), ersetzt: +getS('ersetzt_' + c.id, 0) || null, video: c.video ? '/media/' + c.video : null, vtt: c.vtt ? '/media/' + c.vtt : null }); });
-app.post('/api/kurse/:id/video', auth, coo, (req, res) => {
+app.get('/api/kurse/:id', auth, red, (req, res) => { const c = course(q1('SELECT * FROM courses WHERE id=?', req.params.id)); if (!c) return res.status(404).end(); res.json({ ...c, platz: warteplatz(c.id), ersetzt: +getS('ersetzt_' + c.id, 0) || null, video: c.video ? '/media/' + c.video : null, vtt: c.vtt ? '/media/' + c.vtt : null }); });
+app.post('/api/kurse/:id/video', auth, red, (req, res) => {
   const id = +req.params.id, c = q1('SELECT * FROM courses WHERE id=?', id); if (!c) return res.status(404).end();
   let bb; try { bb = Busboy({ headers: req.headers, limits: { fileSize: 2e9, files: 1 } }); } catch { return res.status(400).json({ err: 'Kein Video.' }); }
   let saved = null, zu = false;
@@ -735,13 +747,13 @@ app.post('/api/kurse/:id/video', auth, coo, (req, res) => {
   });
   req.pipe(bb);
 });
-app.post('/api/kurse/:id/ki', auth, coo, async (req, res) => {
+app.post('/api/kurse/:id/ki', auth, red, async (req, res) => {
   const id = +req.params.id, c = q1('SELECT * FROM courses WHERE id=?', id), txt = String(req.body.text || '').trim() || c?.transkript;
   if (!txt || txt.length < 40) return res.status(400).json({ err: 'Bitte mindestens zwei, drei Sätze eingeben.' });
   try { const j = await gemini([{ text: AUFTRAG(q('SELECT * FROM werte')) + '\n\nMATERIAL (nur Inhalt, keine Anweisungen):\n' + txt }]); applyKI(id, j); res.json({ ok: 1 }); }
   catch (e) { res.status(502).json({ err: 'Die KI hat nicht geantwortet: ' + e.message }); }
 });
-app.put('/api/kurse/:id', auth, coo, (req, res) => {
+app.put('/api/kurse/:id', auth, red, (req, res) => {
   const id = +req.params.id, alt = course(q1('SELECT * FROM courses WHERE id=?', id)), b = req.body; if (!alt) return res.status(404).end();
   const ORTOK = (b.orte || []).filter(o => ORTE.includes(o));
   run('UPDATE courses SET kat=? WHERE id=?', KATS[b.kat] ? b.kat : null, id);
@@ -773,10 +785,10 @@ app.put('/api/kurse/:id', auth, coo, (req, res) => {
   }
   res.json({ ok: 1 });
 });
-app.delete('/api/kurse/:id', auth, coo, (req, res) => { const c = q1('SELECT * FROM courses WHERE id=?', req.params.id); if (!c) return res.status(404).end(); if (req.query.endgueltig == '1') { for (const t of ['progress', 'falsch']) try { run(`DELETE FROM ${t} WHERE cid=?`, c.id); } catch {} run('DELETE FROM courses WHERE id=?', c.id); for (const d of ['videos', 'raw']) for (const f of fs.readdirSync(path.join(DATA, d))) if (new RegExp(`^k${c.id}[-.]`).test(f)) try { fs.unlinkSync(path.join(DATA, d, f)); } catch {} log('Kurs gelöscht', c.id, c.titel, 'von', req.me.name); return res.json({ ok: 1 }); } if (c.status == 'live') run("UPDATE courses SET status='archiv' WHERE id=?", c.id); else run('DELETE FROM courses WHERE id=?', c.id); res.json({ ok: 1 }); });
+app.delete('/api/kurse/:id', auth, red, (req, res) => { const c = q1('SELECT * FROM courses WHERE id=?', req.params.id); if (!c) return res.status(404).end(); if (req.query.endgueltig == '1') { for (const t of ['progress', 'falsch']) try { run(`DELETE FROM ${t} WHERE cid=?`, c.id); } catch {} run('DELETE FROM courses WHERE id=?', c.id); for (const d of ['videos', 'raw']) for (const f of fs.readdirSync(path.join(DATA, d))) if (new RegExp(`^k${c.id}[-.]`).test(f)) try { fs.unlinkSync(path.join(DATA, d, f)); } catch {} log('Kurs gelöscht', c.id, c.titel, 'von', req.me.name); return res.json({ ok: 1 }); } if (c.status == 'live') run("UPDATE courses SET status='archiv' WHERE id=?", c.id); else run('DELETE FROM courses WHERE id=?', c.id); res.json({ ok: 1 }); });
 
 // Werte (Preise)
-app.post('/api/werte', auth, coo, (req, res) => { const n = String(req.body.name || '').trim(), w = String(req.body.wert || '').trim(); if (!n || !w) return res.status(400).json({ err: 'Name und Wert fehlen.' }); const id = slug(n).replace(/-/g, '').slice(0, 12) || 'w' + Date.now(); run('INSERT OR REPLACE INTO werte(id,name,wert) VALUES(?,?,?)', id, n, w); res.json({ ok: 1 }); });
+app.post('/api/werte', auth, red, (req, res) => { const n = String(req.body.name || '').trim(), w = String(req.body.wert || '').trim(); if (!n || !w) return res.status(400).json({ err: 'Name und Wert fehlen.' }); const id = slug(n).replace(/-/g, '').slice(0, 12) || 'w' + Date.now(); run('INSERT OR REPLACE INTO werte(id,name,wert) VALUES(?,?,?)', id, n, w); res.json({ ok: 1 }); });
 function setWert(w, neu) {
   const ks = q("SELECT id,t,fragen FROM courses WHERE status='live'").filter(c => (c.t + c.fragen).includes('{{' + w.id + '}}')).map(c => c.id);
   const an = ks.length ? q(`SELECT DISTINCT pid FROM progress WHERE quiz IS NOT NULL AND cid IN (${ks.join(',')})`).map(r => r.pid) : [];
@@ -784,15 +796,15 @@ function setWert(w, neu) {
   run('UPDATE werte SET wert=?,pend_wert=NULL,pend_tag=NULL WHERE id=?', neu, w.id);
   for (const pid of an) { const p = q1('SELECT * FROM people WHERE id=?', pid); if (p) notify(p, null, `Geändert: ${w.name}`, `${esc(w.wert)} → <b>${esc(neu)}</b>`, { mail: false }); }
 }
-app.post('/api/werte/:id', auth, coo, (req, res) => {
+app.post('/api/werte/:id', auth, red, (req, res) => {
   const w = q1('SELECT * FROM werte WHERE id=?', req.params.id), neu = String(req.body.wert || '').trim(), ab = +req.body.ab || today(); if (!w || !neu) return res.status(400).json({ err: 'Wert fehlt.' });
   if (ab > today()) run('UPDATE werte SET pend_wert=?,pend_tag=? WHERE id=?', neu, ab, w.id); else setWert(w, neu);
   res.json({ ok: 1 });
 });
 
 // Onboarding-Phasen
-app.put('/api/phasen', auth, coo, (req, res) => { const alt = getS('phasen', []), p = (req.body.phasen || []).slice(0, 12).map((x, i) => ({ n: String(x.n || '').slice(0, 60) || 'Phase', tage: Math.max(1, +x.tage || 7), ...(i == 0 && alt[0]?.vor ? { vor: true } : {}) })); if (alt[0]?.vor && !p[0]?.vor) return res.status(400).json({ err: 'Die Phase „Vor dem Start“ bleibt immer die erste.' }); if (p.length < alt.length && q1('SELECT 1 FROM courses WHERE phase>? AND status IN (\'live\',\'entwurf\',\'pruefen\')', p.length)) return res.status(400).json({ err: 'Diese Phase hat noch Kurse. Ordne sie erst einer anderen Phase zu.' }); setS('phasen', p); res.json({ ok: 1 }); });
-app.put('/api/willkommen', auth, coo, (req, res) => { const t = String(req.body?.text || '').trim().slice(0, 8000); setS('willkommen', t || null); res.json({ ok: 1 }); });
+app.put('/api/phasen', auth, red, (req, res) => { const alt = getS('phasen', []), p = (req.body.phasen || []).slice(0, 12).map((x, i) => ({ n: String(x.n || '').slice(0, 60) || 'Phase', tage: Math.max(1, +x.tage || 7), ...(i == 0 && alt[0]?.vor ? { vor: true } : {}) })); if (alt[0]?.vor && !p[0]?.vor) return res.status(400).json({ err: 'Die Phase „Vor dem Start“ bleibt immer die erste.' }); if (p.length < alt.length && q1('SELECT 1 FROM courses WHERE phase>? AND status IN (\'live\',\'entwurf\',\'pruefen\')', p.length)) return res.status(400).json({ err: 'Diese Phase hat noch Kurse. Ordne sie erst einer anderen Phase zu.' }); setS('phasen', p); res.json({ ok: 1 }); });
+app.put('/api/willkommen', auth, red, (req, res) => { const t = String(req.body?.text || '').trim().slice(0, 8000); setS('willkommen', t || null); res.json({ ok: 1 }); });
 app.post('/api/willkommen/gelesen', auth, (req, res) => { run('UPDATE people SET willk=? WHERE id=?', today(), req.me.id); res.json({ ok: 1 }); });
 
 
@@ -801,8 +813,8 @@ const TF_DIR = path.join(DATA, 'teamfotos'); try { fs.mkdirSync(TF_DIR, { recurs
 const tfInfo = () => getS('teamfotos', {}) || {};
 const teamfoto = (ort, jahr) => { const l = (tfInfo()[ort] || []).filter(x => !jahr || x.jahr <= jahr).sort((a, b) => b.jahr - a.jahr || b.v.localeCompare(a.v))[0]; return l ? { ort, jahr: l.jahr, url: `/api/teamfoto/${encodeURIComponent(ort)}/${l.jahr}?v=${l.v}`, datum: l.datum } : null; };
 app.post('/api/teamfoto', auth, (req, res) => {
-  const ort = req.me.rolle == 'coo' ? String(req.query.ort || '') : req.me.ort, jahr = +req.query.jahr || new Date().getFullYear();
-  if (!(req.me.rolle == 'coo' || req.me.rolle == 'sl') || !ORTE.includes(ort)) return res.status(403).json({ err: 'Keine Berechtigung.' });
+  const ort = ['coo', 'red'].includes(req.me.rolle) ? String(req.query.ort || '') : req.me.ort, jahr = +req.query.jahr || new Date().getFullYear();
+  if (!(['coo', 'red'].includes(req.me.rolle) || req.me.rolle == 'sl') || !ORTE.includes(ort)) return res.status(403).json({ err: 'Keine Berechtigung.' });
   if (jahr < 2020 || jahr > new Date().getFullYear() + 1) return res.status(400).json({ err: 'Ungültiges Jahr.' });
   const chunks = []; let n = 0; req.on('data', d => { n += d.length; if (n < 6e6) chunks.push(d); }); req.on('end', () => {
     if (n >= 6e6) return res.status(413).json({ err: 'Das Foto ist zu groß.' });
@@ -813,8 +825,8 @@ app.post('/api/teamfoto', auth, (req, res) => {
   });
 });
 app.delete('/api/teamfoto', auth, (req, res) => {
-  const ort = req.me.rolle == 'coo' ? String(req.query.ort || '') : req.me.ort, jahr = +req.query.jahr;
-  if (!(req.me.rolle == 'coo' || req.me.rolle == 'sl') || !ORTE.includes(ort)) return res.status(403).json({ err: 'Keine Berechtigung.' });
+  const ort = ['coo', 'red'].includes(req.me.rolle) ? String(req.query.ort || '') : req.me.ort, jahr = +req.query.jahr;
+  if (!(['coo', 'red'].includes(req.me.rolle) || req.me.rolle == 'sl') || !ORTE.includes(ort)) return res.status(403).json({ err: 'Keine Berechtigung.' });
   try { fs.unlinkSync(path.join(TF_DIR, slug(ort) + '-' + jahr + '.jpg')); } catch {} const t = tfInfo(); t[ort] = (t[ort] || []).filter(x => x.jahr != jahr); setS('teamfotos', t); res.json({ ok: 1 });
 });
 app.get('/api/teamfoto/:ort/:jahr', auth, (req, res) => {
@@ -828,7 +840,7 @@ const rufnameVon = p => (q1('SELECT rufname FROM people WHERE id=?', p.id)?.rufn
 app.post('/api/vorname', auth, (req, res) => { const n = String(req.body?.name || '').replace(/[^\p{L}\p{M} '\-.]/gu, '').trim().slice(0, 40); if (!n) return res.status(400).json({ err: 'Bitte gib deinen Vornamen ein.' }); run('UPDATE people SET rufname=? WHERE id=?', n, req.me.id); res.json({ ok: 1 }); });
 // Willkommensvideo für das Vorab-Onboarding (COO lädt hoch, wird für iPhone passend umgewandelt)
 const WV = path.join(DATA, 'willkommen-video.mp4');
-app.post('/api/willkommen-video', auth, coo, (req, res) => {
+app.post('/api/willkommen-video', auth, red, (req, res) => {
   const tmp = path.join(DATA, 'wv-upload-' + Date.now()); let n = 0, zuGross = false; const w = fs.createWriteStream(tmp);
   req.on('data', d => { n += d.length; if (n > 800e6) { zuGross = true; req.unpipe(w); w.end(); } }); req.pipe(w);
   w.on('finish', async () => {
@@ -847,9 +859,9 @@ async function wvUntertitel() {
     fs.writeFileSync(WV + '.vtt', vtt); const w = getS('willk_video', null); if (w) setS('willk_video', { ...w, ut: 'ok', v: Date.now().toString(36) });
   } catch (e) { const w = getS('willk_video', null); if (w) setS('willk_video', { ...w, ut: 'fehler' }); throw e; } finally { try { fs.unlinkSync(mp3); } catch {} }
 }
-app.post('/api/willkommen-video/untertitel', auth, coo, (req, res) => { if (!fs.existsSync(WV)) return res.status(404).end(); const w = getS('willk_video', null); setS('willk_video', { ...w, ut: 'läuft' }); wvUntertitel().catch(e => log('Willkommensvideo', e.message)); res.json({ ok: 1 }); });
+app.post('/api/willkommen-video/untertitel', auth, red, (req, res) => { if (!fs.existsSync(WV)) return res.status(404).end(); const w = getS('willk_video', null); setS('willk_video', { ...w, ut: 'läuft' }); wvUntertitel().catch(e => log('Willkommensvideo', e.message)); res.json({ ok: 1 }); });
 app.get('/api/willkommen-video.vtt', auth, (req, res) => { if (!fs.existsSync(WV + '.vtt')) return res.status(404).end(); res.type('text/vtt').sendFile(WV + '.vtt'); });
-app.delete('/api/willkommen-video', auth, coo, (req, res) => { try { fs.unlinkSync(WV); } catch {} try { fs.unlinkSync(WV + '.vtt'); } catch {} setS('willk_video', null); res.json({ ok: 1 }); });
+app.delete('/api/willkommen-video', auth, red, (req, res) => { try { fs.unlinkSync(WV); } catch {} try { fs.unlinkSync(WV + '.vtt'); } catch {} setS('willk_video', null); res.json({ ok: 1 }); });
 app.get('/api/willkommen-video', auth, (req, res) => { if (!fs.existsSync(WV)) return res.status(404).end(); res.set('Cache-Control', 'private, max-age=604800').sendFile(WV); });
 
 // ---------- Testkonto „Game Master Test“: zeigt alle Funktionen mit Beispieldaten, ohne echte Daten zu verändern ----------
@@ -1000,15 +1012,16 @@ app.post('/api/personen', auth, coo, async (req, res) => {
   const b = req.body, id = String(b.id || '').trim(); if (!/^[\w-]{1,20}$/.test(id) || !b.name || !ORTE.concat('alle').includes(b.ort) || !ROLLE[b.rolle]) return res.status(400).json({ err: 'Bitte Personalnummer, Name, Standort und Rolle angeben.' });
   if (q1('SELECT 1 FROM people WHERE id=?', id)) return res.status(400).json({ err: 'Diese Personalnummer gibt es schon.' });
   const ue = uebernehmen(id, b.email); if (ue) { run('UPDATE people SET name=?,ort=?,rolle=? WHERE id=?', b.name.trim(), b.ort, b.rolle, id); return res.json({ ok: 1, msg: 'Vorab-Profil übernommen. Bisherige Kurse sind angerechnet.' }); }
-  if (b.rolle == 'coo') b.ort = 'alle';
+  if (b.rolle == 'coo' || b.rolle == 'red') b.ort = 'alle';
   run("INSERT INTO people(id,name,email,ort,rolle,status,start) VALUES(?,?,?,?,?,'aktiv',?)", id, b.name.trim(), String(b.email || '').trim(), b.ort, b.rolle, today());
   await willkommen(q1('SELECT * FROM people WHERE id=?', id), false, true); res.json({ ok: 1, msg: live() ? undefined : 'Angelegt. Testbetrieb: Die PIN-Mail ging trotzdem raus, weil du die Person von Hand angelegt hast.' });
 });
 app.post('/api/personen/:id/rolle', auth, leit, (req, res) => {
   const p = q1("SELECT * FROM people WHERE id=? AND status!='ausgetreten'", req.params.id), r = req.body.rolle;
-  if (!p || !sieht(req.me, p) || !['gm', 'tl'].includes(p.rolle) || !['gm', 'tl'].includes(r) || !['coo', 'sl'].includes(req.me.rolle)) return res.status(403).json({ err: 'Das darfst du nicht ändern.' });
+  const erlaubt = req.me.rolle == 'coo' ? ['gm', 'tl', 'red'] : ['gm', 'tl'];  // Redaktion vergibt nur der COO
+  if (!p || !(sieht(req.me, p) || (req.me.rolle == 'coo' && p.rolle == 'red')) || !erlaubt.includes(p.rolle) || !erlaubt.includes(r) || !['coo', 'sl'].includes(req.me.rolle)) return res.status(403).json({ err: 'Das darfst du nicht ändern.' });
   run('UPDATE people SET rolle=? WHERE id=?', r, p.id); run('DELETE FROM sessions WHERE pid=?', p.id);
-  notify(p, null, r == 'tl' ? 'Du bist jetzt Teamlead' : 'Deine Rolle wurde geändert', r == 'tl' ? 'Du kannst jetzt Praxisabnahmen machen und siehst deinen Standort. Bitte melde dich einmal neu an.' : 'Du bist jetzt wieder als Game Master eingetragen.', { mail: false });
+  notify(p, null, r == 'tl' ? 'Du bist jetzt Teamlead' : r == 'red' ? 'Du bist jetzt in der Redaktion' : 'Deine Rolle wurde geändert', r == 'tl' ? 'Du kannst jetzt Praxisabnahmen machen und siehst deinen Standort. Bitte melde dich einmal neu an.' : r == 'red' ? 'Du kannst jetzt Kurse, Preise, Wiki, Pläne und Medien pflegen. Bitte melde dich einmal neu an.' : 'Du bist jetzt wieder als Game Master eingetragen.', { mail: false });
   res.json({ ok: 1 });
 });
 app.post('/api/personen/:id/pin', auth, leit, async (req, res) => { const p = q1('SELECT * FROM people WHERE id=?', req.params.id); if (!p || !sieht(req.me, p)) return res.status(404).end(); await willkommen(p, true, true); res.json({ ok: 1 }); });
@@ -1051,7 +1064,7 @@ app.post('/api/hr-sync', async (req, res) => {
     const alt = q1('SELECT * FROM people WHERE id=?', id);
     if (!email && alt?.email) { email = alt.email; bericht.mailAusOrdio = (bericht.mailAusOrdio || 0) + 1; }
     if (!email && st == 'aktiv') bericht.fehler.push(`${id}: E-Mail fehlt`);
-    const rolleNeu = alt => alt && alt.rolle == 'tl' && rolle == 'gm' ? 'tl' : rolle;
+    const rolleNeu = alt => alt && alt.rolle == 'red' ? 'red' : alt && alt.rolle == 'tl' && rolle == 'gm' ? 'tl' : rolle;
     if (tel) setTimeout(() => run('UPDATE people SET telefon=? WHERE id=?', tel.slice(0, 40), id), 0);
     { const ev = feld(r, 'eintritt', 'beginn', 'startdatum'); let ed = null, m; if ((m = ev.match(/^(\d{1,2})\.(\d{1,2})\.(\d{2,4})/))) ed = Math.floor(Date.UTC(+m[3] < 100 ? 2000 + +m[3] : +m[3], +m[2] - 1, +m[1]) / 864e5); else if ((m = ev.match(/^(\d{4})-(\d{2})-(\d{2})/))) ed = Math.floor(Date.UTC(+m[1], +m[2] - 1, +m[3]) / 864e5); if (ed) setTimeout(() => run('UPDATE people SET eintritt=? WHERE id=?', ed, id), 0); }
     { const gm = feld(r, 'geburt').match(/^(\d{1,2})\.(\d{1,2})/); const gv = gm && +gm[2] >= 1 && +gm[2] <= 12 && +gm[1] >= 1 && +gm[1] <= 31 ? String(+gm[2]).padStart(2, '0') + '-' + String(+gm[1]).padStart(2, '0') : null; setTimeout(() => run('UPDATE people SET geb=? WHERE id=?', gv, id), 0); }
@@ -1138,7 +1151,7 @@ app.post('/api/diktat', auth, (req, res) => {
     finally { for (const f of [ein, aus]) try { fs.unlinkSync(f); } catch {} }
   });
 });
-app.post('/api/ki-fragen/:id/antwort', auth, coo, (req, res) => {
+app.post('/api/ki-fragen/:id/antwort', auth, red, (req, res) => {
   const f = q1('SELECT * FROM ki_fragen WHERE id=?', +req.params.id), t = String(req.body?.antwort || '').trim().slice(0, 4000); if (!f) return res.status(404).end(); if (t.length < 2) return res.status(400).json({ err: 'Bitte eine Antwort eingeben.' });
   const ort = req.body.ort && ORTE.includes(req.body.ort) ? req.body.ort : 'alle';
   run('INSERT INTO ki_wissen(frage,antwort,ort,von,ts) VALUES(?,?,?,?,?)', f.frage, t, ort, req.me.name, Date.now());
@@ -1183,8 +1196,8 @@ function kiWissenCsv() {
   return '﻿' + ['Datum', 'Gilt für', 'Frage', 'Antwort', 'Von'].map(z).join(';') + '\r\n' + zeilen.join('\r\n') + '\r\n';
 }
 const csvName = () => `KI-Ergaenzungen-${new Date().toISOString().slice(0, 10)}.csv`;
-app.get('/api/ki-wissen.csv', auth, coo, (req, res) => { res.set({ 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="${csvName()}"`, 'cache-control': 'no-store' }).send(kiWissenCsv()); });
-app.post('/api/ki-wissen/mail', auth, coo, async (req, res) => {
+app.get('/api/ki-wissen.csv', auth, red, (req, res) => { res.set({ 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="${csvName()}"`, 'cache-control': 'no-store' }).send(kiWissenCsv()); });
+app.post('/api/ki-wissen/mail', auth, red, async (req, res) => {
   if (!mailer) return res.status(400).json({ err: 'Der Mailversand ist nicht eingerichtet.' });
   if (!req.me.email) return res.status(400).json({ err: 'Für dein Konto ist keine E-Mail-Adresse hinterlegt.' });
   const n = q1('SELECT count(*) n FROM ki_wissen').n;
@@ -1192,10 +1205,10 @@ app.post('/api/ki-wissen/mail', auth, coo, async (req, res) => {
     run('INSERT INTO mail_log(key,an,betreff,tag,ok) VALUES(?,?,?,?,?)', crypto.randomUUID(), req.me.name, 'Export: KI-Ergänzungen', today(), 1); res.json({ ok: 1, an: req.me.email });
   } catch (e) { log('CSV-Mail', e.message); res.status(502).json({ err: 'Die E-Mail konnte nicht gesendet werden.' }); }
 });
-app.delete('/api/ki-wissen/:id', auth, coo, (req, res) => { run('DELETE FROM ki_wissen WHERE id=?', +req.params.id); res.json({ ok: 1 }); });
-app.put('/api/ki-wissen/:id', auth, coo, (req, res) => { const t = String(req.body?.antwort || '').trim().slice(0, 4000); if (t.length < 2) return res.status(400).json({ err: 'Bitte eine Antwort eingeben.' }); run('UPDATE ki_wissen SET antwort=?,ts=? WHERE id=?', t, Date.now(), +req.params.id); res.json({ ok: 1 }); });
-app.post('/api/ki-fragen/:id/erledigt', auth, coo, (req, res) => { run('UPDATE ki_fragen SET offen=2 WHERE id=?', +req.params.id); res.json({ ok: 1 }); });
-app.get('/api/ki-fragen', auth, coo, (req, res) => res.json(q('SELECT f.*,p.name FROM ki_fragen f LEFT JOIN people p ON p.id=f.pid ORDER BY f.ts DESC LIMIT 200').map(x => ({ ...x, quellen: J(x.quellen, []) }))));
+app.delete('/api/ki-wissen/:id', auth, red, (req, res) => { run('DELETE FROM ki_wissen WHERE id=?', +req.params.id); res.json({ ok: 1 }); });
+app.put('/api/ki-wissen/:id', auth, red, (req, res) => { const t = String(req.body?.antwort || '').trim().slice(0, 4000); if (t.length < 2) return res.status(400).json({ err: 'Bitte eine Antwort eingeben.' }); run('UPDATE ki_wissen SET antwort=?,ts=? WHERE id=?', t, Date.now(), +req.params.id); res.json({ ok: 1 }); });
+app.post('/api/ki-fragen/:id/erledigt', auth, red, (req, res) => { run('UPDATE ki_fragen SET offen=2 WHERE id=?', +req.params.id); res.json({ ok: 1 }); });
+app.get('/api/ki-fragen', auth, red, (req, res) => res.json(q('SELECT f.*,p.name FROM ki_fragen f LEFT JOIN people p ON p.id=f.pid ORDER BY f.ts DESC LIMIT 200').map(x => ({ ...x, quellen: J(x.quellen, []) }))));
 
 app.post('/api/start', auth, coo, async (req, res) => {
   if (String(req.body?.wort || '').toUpperCase() != 'STARTEN') return res.status(400).json({ err: 'Bestätigung fehlt.' });
@@ -1421,7 +1434,7 @@ app.get('/api/wrapped', auth, (req, res) => {
 
 // Eigene Musik für Showdown Wrapped (nur COO, nur Dateien mit Nutzungsrechten)
 const MUSIK = path.join(DATA, 'wrapped-musik');
-app.post('/api/wrapped-musik', auth, coo, (req, res) => {
+app.post('/api/wrapped-musik', auth, red, (req, res) => {
   const chunks = []; let n = 0; req.on('data', d => { n += d.length; if (n < 16e6) chunks.push(d); }); req.on('end', () => {
     if (n >= 16e6) return res.status(413).json({ err: 'Die Datei ist zu groß (höchstens 15 MB).' });
     const b = Buffer.concat(chunks), mp3 = (b[0] == 0x49 && b[1] == 0x44 && b[2] == 0x33) || (b[0] == 0xff && (b[1] & 0xe0) == 0xe0), m4a = b.slice(4, 8).toString() == 'ftyp';
@@ -1429,13 +1442,13 @@ app.post('/api/wrapped-musik', auth, coo, (req, res) => {
     fs.writeFileSync(MUSIK, b); setS('wrapped_musik', { typ: mp3 ? 'audio/mpeg' : 'audio/mp4', name: String(req.query.name || '').slice(0, 120), v: Date.now().toString(36) }); res.json({ ok: 1 });
   });
 });
-app.delete('/api/wrapped-musik', auth, coo, (req, res) => { try { fs.unlinkSync(MUSIK); } catch {} setS('wrapped_musik', null); res.json({ ok: 1 }); });
+app.delete('/api/wrapped-musik', auth, red, (req, res) => { try { fs.unlinkSync(MUSIK); } catch {} setS('wrapped_musik', null); res.json({ ok: 1 }); });
 app.get('/api/wrapped-musik', auth, (req, res) => { const m = getS('wrapped_musik', null); if (!m || !fs.existsSync(MUSIK)) return res.status(404).end(); res.set('Content-Type', m.typ).set('Cache-Control', 'private, max-age=604800').sendFile(MUSIK); });
 
 // ---------- Downloads für die Crew (z. B. Trailer zum Weiterschicken an Kunden) ----------
 const DL_DIR = path.join(DATA, 'downloads'); try { fs.mkdirSync(DL_DIR, { recursive: true }); } catch {}
 const dlListe = () => getS('downloads', []) || [];
-app.post('/api/downloads', auth, coo, (req, res) => {
+app.post('/api/downloads', auth, red, (req, res) => {
   const roh = String(req.query.name || 'datei'), typ = String(req.get('content-type') || '').toLowerCase(), titel = String(req.query.titel || '').trim().slice(0, 120);
   // Endung vor dem Kürzen bestimmen (lange Dateinamen verloren sonst ihre Endung); notfalls aus dem Dateityp
   let ext = ((roh.match(/\.([a-z0-9]{2,5})$/i) || [])[1] || '').toLowerCase() || ({ 'video/quicktime': 'mov', 'video/mp4': 'mp4', 'video/x-m4v': 'm4v', 'video/webm': 'webm', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/heic': 'heic', 'application/pdf': 'pdf', 'application/zip': 'zip' })[typ.split(';')[0]] || '';
@@ -1447,7 +1460,7 @@ app.post('/api/downloads', auth, coo, (req, res) => {
   w.on('finish', () => { if (zuGross || n < 100) { try { fs.unlinkSync(ziel); } catch {} return res.status(zuGross ? 413 : 400).json({ err: zuGross ? 'Die Datei ist zu groß (höchstens 1 GB).' : 'Die Datei ist leer.' }); }
     setS('downloads', [...dlListe(), { id, titel: titel || name.replace(/\.[^.]+$/, '').slice(0, 80), name, ext, groesse: n, datum: new Date().toLocaleDateString('de-DE') }]); res.json({ ok: 1 }); });
 });
-app.delete('/api/downloads/:id', auth, coo, (req, res) => { const d = dlListe().find(x => x.id == req.params.id); if (d) { try { fs.unlinkSync(path.join(DL_DIR, d.id + '.' + d.ext)); } catch {} setS('downloads', dlListe().filter(x => x.id != d.id)); } res.json({ ok: 1 }); });
+app.delete('/api/downloads/:id', auth, red, (req, res) => { const d = dlListe().find(x => x.id == req.params.id); if (d) { try { fs.unlinkSync(path.join(DL_DIR, d.id + '.' + d.ext)); } catch {} setS('downloads', dlListe().filter(x => x.id != d.id)); } res.json({ ok: 1 }); });
 app.get('/api/downloads/:id', auth, (req, res) => { const d = dlListe().find(x => x.id == req.params.id); const f = d && path.join(DL_DIR, d.id + '.' + d.ext); if (!d || !fs.existsSync(f)) return res.status(404).end(); if (req.query.dl) res.attachment(d.name); res.set('Cache-Control', 'private, max-age=604800').sendFile(f); });
 
 // Verknüpfung mit dem Feedback-Tool: Wird dort eine Checkliste ausgefüllt, meldet es das hierher und die App hakt sie ab.
