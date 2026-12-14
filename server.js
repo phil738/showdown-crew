@@ -606,6 +606,18 @@ async function ordioHeaderSuchen() {
   return null;
 }
 if (process.argv[2] == 'feedbackfotos') feedbackFotos().then(r => { console.log(JSON.stringify(r, null, 1)); process.exit(0); }, e => { console.log('FEHLER:', e.message); process.exit(1); });
+else if (process.argv[2] == 'ordioapi') setTimeout(async () => {
+  // Durchsucht die Ordio-API-Beschreibung nach Stichworten, z. B.: node server.js ordioapi time-clock request tag
+  const worte = process.argv.slice(3).map(w => w.toLowerCase()); const r = await fetch('https://api.ordio.com/api/doc.json'); const d = await r.json();
+  const ref = x => x && x.$ref ? x.$ref.split('/').pop() : null, gezeigt = new Set();
+  const schema = (n, tiefe = 0) => { if (!n || gezeigt.has(n) || tiefe > 1) return; gezeigt.add(n); const s = d.components?.schemas?.[n]; if (!s) return; console.log(`   Schema ${n}: ` + JSON.stringify(Object.fromEntries(Object.entries(s.properties || {}).map(([k, v]) => [k, v.type || ref(v) || (v.items && (ref(v.items) || v.items.type)) || '?']))).slice(0, 900)); for (const v of Object.values(s.properties || {})) schema(ref(v) || ref(v.items), tiefe + 1); };
+  for (const [p, ms] of Object.entries(d.paths || {})) for (const [m, o] of Object.entries(ms)) {
+    const txt = (p + ' ' + (o.summary || '') + ' ' + (o.description || '') + ' ' + (o.tags || []).join(' ')).toLowerCase(); if (worte.length && !worte.some(w => txt.includes(w))) continue;
+    console.log(`${m.toUpperCase()} ${p}  – ${(o.summary || '').slice(0, 120)}`); const par = (o.parameters || []).map(x => x.name + (x.required ? '*' : '')).join(', '); if (par) console.log('   Parameter: ' + par);
+    const b = o.requestBody?.content?.['application/json']?.schema; if (b) { console.log('   Body: ' + (ref(b) || JSON.stringify(b).slice(0, 200))); schema(ref(b)); }
+  }
+  process.exit(0);
+}, 0);
 else if (process.argv[2] == 'fbcheck') setTimeout(async () => { console.log(await feedbackChecklisten().catch(e => ({ ok: false, grund: e.message }))); process.exit(0); }, 0);
 else if (process.argv[2] == 'ordiomails') (async () => { console.log(await ordioMails()); process.exit(0); })();
 else if (process.argv[2] == 'ordiodiagnose') (async () => {
@@ -1636,4 +1648,4 @@ if (cmd == 'coo') {
   const pin = newPin(); run('UPDATE people SET pin_hash=? WHERE id=?', hash(pin), nr); console.log(`\nCOO-Zugang angelegt.\nPersonalnummer: ${nr}\nPIN: ${pin}\n`); process.exit(0);
 } else if (cmd == 'demo') {
   require('./demo')({ q, q1, run, today, hash, ORTE }); console.log('Beispieldaten angelegt (PIN aller Beispielpersonen: 123456).'); process.exit(0);
-} else if (!['mailtest', 'ordiotest', 'ordiodiagnose', 'ordiomails', 'fbcheck'].includes(cmd)) app.listen(PORT, '127.0.0.1', () => log(`Showdown Crew läuft auf Port ${PORT} (${BASE_URL}). Mail: ${mailer ? 'an' : 'aus'}, KI: ${ENV.GEMINI_API_KEY ? 'an' : 'aus'}`));
+} else if (!['mailtest', 'ordiotest', 'ordiodiagnose', 'ordiomails', 'fbcheck', 'ordioapi'].includes(cmd)) app.listen(PORT, '127.0.0.1', () => log(`Showdown Crew läuft auf Port ${PORT} (${BASE_URL}). Mail: ${mailer ? 'an' : 'aus'}, KI: ${ENV.GEMINI_API_KEY ? 'an' : 'aus'}`));
