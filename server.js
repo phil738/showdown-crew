@@ -379,9 +379,9 @@ app.get('/api/state', auth, (req, res) => {
   if (me.rolle == 'red') M.leute.push(q1('SELECT id,name,email,ort,rolle,status,start,fest,eintritt,ds_ack,photo,photo_ok,fb_photo,vorab,vorab_bis,demo FROM people WHERE id=?', me.id));
   if (me.demo) M.leute.push(q1('SELECT id,name,email,ort,rolle,status,start,fest,eintritt,ds_ack,photo,photo_ok,fb_photo,vorab,vorab_bis,demo FROM people WHERE id=?', me.id));
   // Vorschau für den COO: App so sehen wie eine andere Rolle an einem Standort (nur Ansicht, zählt nicht in der Statistik)
-  const als = me.rolle == 'coo' && ['gm', 'tl', 'sl', 'vorab'].includes(req.query.als) ? req.query.als : null;
+  const als = ['coo', 'red'].includes(me.rolle) && ['gm', 'tl', 'sl', 'vorab'].includes(req.query.als) ? req.query.als : null;
   // Vorschau als bestimmte Person: echte Kurse, Schichten und Kollegen dieser Person (nur Ansicht)
-  const alsP = me.rolle == 'coo' && req.query.als == 'person' ? M.leute.find(p => p.id == String(req.query.pid || '') && p.rolle != 'coo' && p.status == 'aktiv') : null;
+  const alsP = ['coo', 'red'].includes(me.rolle) && req.query.als == 'person' ? M.leute.find(p => p.id == String(req.query.pid || '') && p.rolle != 'coo' && p.status == 'aktiv') : null;
   if (alsP) me = { ...q1('SELECT * FROM people WHERE id=?', alsP.id), ...alsP, ds: 1 };
   if (als) { const ort = ORTE.includes(req.query.ort) ? req.query.ort : ORTE[0]; me = { ...me, rolle: als == 'vorab' ? 'gm' : als, ort, vorab: als == 'vorab' ? 1 : null };
     const zug0 = M.zug; M.zug = p => p.id != me.id ? zug0(p) : M.kurse.filter(c => als == 'vorab' ? c.phase && M.phasen[c.phase - 1]?.vor : (c.orte || []).includes(ort) || c.phase); }
@@ -934,7 +934,7 @@ app.post('/api/testkonto/modus', auth, (req, res) => {
   if (m == 'vorab') run('UPDATE people SET ds_ack=NULL,rufname=NULL WHERE id=?', req.me.id); else run("UPDATE people SET ds_ack=COALESCE(ds_ack,?),rufname=COALESCE(rufname,'Test') WHERE id=?", today(), req.me.id);
   run('DELETE FROM checkl WHERE pid=?', req.me.id); run('DELETE FROM progress WHERE pid=?', req.me.id); demoErsatz.clear(); res.json({ ok: 1 });
 });
-app.post('/api/testkonto', auth, coo, (req, res) => {
+app.post('/api/testkonto', auth, red, (req, res) => {
   const pin = newPin();
   if (!q1('SELECT 1 FROM people WHERE id=?', DEMO_ID)) run("INSERT INTO people(id,name,email,ort,rolle,status,start,demo) VALUES(?,?,?,?,?,?,?,1)", DEMO_ID, 'Game Master Test', '', 'München', 'gm', 'aktiv', today() - 400);
   run("UPDATE people SET name='Game Master Test',ort='München',rolle='gm',status='aktiv',demo=1,eintritt=?,start=?,ds_ack=COALESCE(ds_ack,?),willk=COALESCE(willk,?),rufname='Test',pin_hash=?,fails=0,locked_until=0,vorab=NULL,prefs=json_set(COALESCE(prefs,'{}'),'$.demoModus','erfahren') WHERE id=?", today() - 20, today() - 20, today(), today(), hash(pin), DEMO_ID);
@@ -990,7 +990,7 @@ function verknuepfen(vid, hid) {
 }
 const namensSchluessel = n => slug(String(n || '')).split(/[^a-z0-9]+/).filter(Boolean).sort().join(' ');
 // Für die Vorschau als bestimmte Person: alle aktiven Personen, die mit den meisten kommenden Schichten zuerst
-app.get('/api/vorschau-leute', auth, coo, (req, res) => { const n = Object.fromEntries(q('SELECT pid,count(*) n FROM schichten WHERE pid IS NOT NULL AND ende>? GROUP BY pid', Date.now()).map(x => [x.pid, x.n]));
+app.get('/api/vorschau-leute', auth, red, (req, res) => { const n = Object.fromEntries(q('SELECT pid,count(*) n FROM schichten WHERE pid IS NOT NULL AND ende>? GROUP BY pid', Date.now()).map(x => [x.pid, x.n]));
   res.json(q("SELECT id,name,ort FROM people WHERE status='aktiv' AND rolle!='coo'").map(p => ({ ...p, n: n[p.id] || 0 })).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name))); });
 app.post('/api/verknuepfen', auth, (req, res) => {
   if (RANG[req.me.rolle] < 2) return res.status(403).json({ err: 'Keine Berechtigung.' });
