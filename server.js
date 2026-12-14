@@ -994,7 +994,7 @@ app.post('/api/props', auth, async (req, res) => {
   if (me.rolle != 'coo' && heute.length >= PROPS_MAX_TAG) return res.status(400).json({ err: 'Für heute hast du genug Props verteilt.' });
   run('INSERT INTO props(von,an,ts,text) VALUES(?,?,?,?)', me.id, an, Date.now(), text || null);
   const ziel = q1('SELECT * FROM people WHERE id=?', an);
-  if (ziel) notify(ziel, null, `${vorn(me.name)} hat dich angebuzzert!`, text ? `„${esc(text)}“` : 'Props für dich. Weiter so!', { mail: false, url: '/' }).catch(() => {});
+  if (ziel) notify(ziel, null, `${vorn(me.name)} hat dich angebuzzert!`, text ? `„${esc(text)}“` : 'Props für dich. Weiter so!', { mail: false, url: '/', force: true }).catch(() => {});
   res.json({ ok: 1 });
 });
 app.post('/api/props/gesehen', auth, (req, res) => { run('UPDATE props SET gesehen=? WHERE an=? AND gesehen IS NULL', Date.now(), req.me.id); res.json({ ok: 1 }); });
@@ -1148,7 +1148,7 @@ app.post('/api/personen/:id/redaktion', auth, coo, (req, res) => {
   const p = q1("SELECT * FROM people WHERE id=? AND status='aktiv'", req.params.id); if (!p || p.rolle == 'coo') return res.status(400).json({ err: 'Nicht möglich.' });
   const an = !!req.body?.an; if (!an && p.rolle == 'red') return res.status(400).json({ err: 'Diese Person hat nur die Redaktion. Bitte über „Rolle“ ändern.' });
   run('UPDATE people SET redaktion=? WHERE id=?', an ? 1 : null, p.id);
-  if (an) notify(p, null, 'Du bist jetzt auch in der Redaktion', 'Unter „Redaktion öffnen“ kannst du Kurse, Preise, Wiki, Pläne und Medien pflegen. Deine Game-Master-Ansicht bleibt wie gewohnt.', { mail: false });
+  if (an) notify(p, null, 'Du bist jetzt auch in der Redaktion', 'Unter „Redaktion öffnen“ kannst du Kurse, Preise, Wiki, Pläne und Medien pflegen. Deine Game-Master-Ansicht bleibt wie gewohnt.', { mail: false, force: true });
   res.json({ ok: 1 });
 });
 // Nur-Redaktion zusätzlich zum Game Master an einem Standort machen (Redaktion bleibt als Zusatzrecht)
@@ -1156,7 +1156,7 @@ app.post('/api/personen/:id/auchgm', auth, coo, (req, res) => {
   const p = q1("SELECT * FROM people WHERE id=? AND status='aktiv' AND rolle='red'", req.params.id), ort = String(req.body?.ort || '');
   if (!p || !ORTE.includes(ort)) return res.status(400).json({ err: 'Bitte einen Standort wählen.' });
   run("UPDATE people SET rolle='gm',ort=?,redaktion=1 WHERE id=?", ort, p.id); run('DELETE FROM sessions WHERE pid=?', p.id);
-  notify(p, null, 'Du bist jetzt Game Master und Redaktion', 'Oben in der App wechselst du zwischen beiden Ansichten. Bitte melde dich einmal neu an.', { mail: false });
+  notify(p, null, 'Du bist jetzt Game Master und Redaktion', 'Oben in der App wechselst du zwischen beiden Ansichten. Bitte melde dich einmal neu an.', { mail: false, force: true });
   res.json({ ok: 1 });
 });
 app.post('/api/personen/:id/rolle', auth, leit, (req, res) => {
