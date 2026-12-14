@@ -243,7 +243,19 @@ async function gemini1(parts, model) {
   const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': ENV.GEMINI_API_KEY }, body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { responseMimeType: 'application/json', temperature: 0.3 } }) });
   const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error((j.error?.message || 'Gemini-Fehler') + ' [' + r.status + ']'); gemini.last = { ein: j.usageMetadata?.promptTokenCount || 0, aus: (j.usageMetadata?.candidatesTokenCount || 0) + (j.usageMetadata?.thoughtsTokenCount || 0), modell: j.modelVersion || model };
   const txt = j.candidates?.[0]?.content?.parts?.map(x => x.text).join('') || '';
-  return JSON.parse(txt.replace(/^```json|```$/g, ''));
+  return jsonLocker(txt);
+}
+// Gemini hängt manchmal Text oder ein zweites JSON an: das erste vollständige JSON-Objekt bzw. -Array herauslösen
+function jsonLocker(txt) {
+  const t = String(txt || '').replace(/```(?:json)?/gi, '').trim();
+  try { return JSON.parse(t); } catch {}
+  const st = t.search(/[{[]/); if (st < 0) throw new Error('Die KI hat kein JSON geliefert.');
+  let tiefe = 0, inStr = false, esc = false;
+  for (let i = st; i < t.length; i++) { const ch = t[i];
+    if (inStr) { if (esc) esc = false; else if (ch == '\\') esc = true; else if (ch == '"') inStr = false; continue; }
+    if (ch == '"') inStr = true; else if (ch == '{' || ch == '[') tiefe++; else if (ch == '}' || ch == ']') { if (--tiefe == 0) { const j = JSON.parse(t.slice(st, i + 1)); return Array.isArray(j) && j.length == 1 && j[0] && typeof j[0] == 'object' && !Array.isArray(j[0]) && t[st] == '[' && /"titel"|"untertitel"/.test(t.slice(st, i + 1)) ? j[0] : j; } }
+  }
+  throw new Error('Die Antwort der KI war unvollständig.');
 }
 // Streaming ohne langes Nachdenken: probiert die Denk-Einstellung, die das Modell versteht, und merkt sie sich
 let denkCfg = null;
