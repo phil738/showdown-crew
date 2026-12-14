@@ -1,6 +1,6 @@
 {
 // Passen Seitenvorlage und App-Logik nicht zusammen (alter Zwischenspeicher), höchstens einmal je Version neu laden. Die App startet in jedem Fall.
-const CREW_V = '83';
+const CREW_V = '84';
 try { if (document.querySelector('meta[name=crew-v]')?.content !== CREW_V && localStorage.getItem('crew-rl') !== CREW_V) { localStorage.setItem('crew-rl', CREW_V); setTimeout(() => location.reload(), 50); } } catch {}
 const $ = id => document.getElementById(id), app = $('app');
 const e = x => String(x ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -489,13 +489,13 @@ function vorabStart() {
   <details class="box vwillk"${S.willkGelesen ? '' : ' open'}><summary><b>Erste Schritte bei Your Showdown</b></summary><div class="willk">${md(String(S.willkommen || '').replace(/^#[^\n]*\n+/, ''))}</div></details>
   <h2>Dein Fortschritt</h2><div class="hero"><div class="ring"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="50" fill="none" stroke="#2e5560" stroke-width="12"/><circle cx="60" cy="60" r="50" fill="none" stroke="${offen.length ? 'var(--o)' : '#3ccf8e'}" stroke-width="12" stroke-linecap="round" stroke-dasharray="${U * n / 100} ${U}"/></svg><b>${n} %</b></div><div><h1>${offen.length ? `${fertig.length} von ${l.length} erledigt` : 'Alles erledigt!'}</h1><p>${offen.length ? `Nächste Frist: ${e(offen[0].titel)}, ${fd(frist(me, offen[0]))}` : 'Super, du bist bestens vorbereitet für deine erste Schicht.'}</p></div></div>
   <h2>Deine Aufgaben</h2>${offen.map(c => kI(c)).join('') || '<p>Keine offenen Aufgaben.</p>'}
-  <h2>Erledigt</h2>${fertig.map(c => kI(c)).join('') || '<p>Noch nichts.</p>'}</div>`;
+  <h2>Erledigt</h2>${fertig.map(c => kI(c)).join('') || '<p>Noch nichts.</p>'}${dlHtml()}</div>`;
 }
 function utAn() { document.querySelectorAll('video').forEach(v => { const an = () => { for (const t of v.textTracks || []) if (t.kind == 'subtitles' || t.kind == 'captions') t.mode = 'showing'; }; an(); v.querySelector('track')?.addEventListener('load', an); v.addEventListener('loadedmetadata', an, { once: true }); }); }
 const mb = n => n >= 1e9 ? (n / 1e9).toFixed(1).replace('.', ',') + ' GB' : Math.max(1, Math.round(n / 1e6)) + ' MB';
 function dlHtml() {
   const l = S.downloads || [], coo = isAdm(); if (!l.length && !coo) return '';
-  return `<h2>Downloads</h2><p class="s" style="margin-top:-4px">Zum Speichern oder Weiterschicken, zum Beispiel an Kunden.</p>${l.map(d => `<div class="dl">${/^(mp4|mov|m4v|webm)$/.test(d.ext) ? `<video src="/api/downloads/${d.id}" controls playsinline preload="metadata"></video>` : /^(jpg|jpeg|png)$/.test(d.ext) ? `<img src="/api/downloads/${d.id}" alt="">` : ''}<div class="row sp" style="gap:8px;align-items:center"><div><b>${nrB(d)}${e(d.titel)}</b><small class="s" style="display:block">${d.ext.toUpperCase()} · ${mb(d.groesse)}</small></div><div class="row" style="gap:6px"><button class="btn" data-a="dlTeilen" data-x="${d.id}">Teilen</button><a class="btn alt" href="/api/downloads/${d.id}?dl=1" download="${e(d.name)}">Laden</a>${coo ? `<button class="btn alt" data-a="dlWeg" data-x="${d.id}" aria-label="Löschen">✕</button>` : ''}</div></div></div>`).join('')}
+  return `<h2>Downloads</h2><p class="s" style="margin-top:-4px">${coo ? 'Sehen nur Personen im Vorab-Onboarding (auf ihrer Startseite und beim Standort).' : 'Zum Anschauen, Speichern oder Weiterschicken.'}</p>${l.map(d => `<div class="dl">${/^(mp4|mov|m4v|webm)$/.test(d.ext) ? `<video src="/api/downloads/${d.id}" controls playsinline preload="metadata"></video>` : /^(jpg|jpeg|png)$/.test(d.ext) ? `<img src="/api/downloads/${d.id}" alt="">` : ''}<div class="row sp" style="gap:8px;align-items:center"><div><b>${nrB(d)}${e(d.titel)}</b><small class="s" style="display:block">${d.ext.toUpperCase()} · ${mb(d.groesse)}</small></div><div class="row" style="gap:6px"><button class="btn" data-a="dlTeilen" data-x="${d.id}">Teilen</button><a class="btn alt" href="/api/downloads/${d.id}?dl=1" download="${e(d.name)}">Laden</a>${coo ? `<button class="btn alt" data-a="dlWeg" data-x="${d.id}" aria-label="Löschen">✕</button>` : ''}</div></div></div>`).join('')}
   ${coo ? `<div class="box"><b>Datei bereitstellen</b><label for="dlt">Titel</label><input id="dlt" placeholder="z. B. Trailer Your Showdown"><label class="btn alt" style="cursor:pointer;margin-top:8px;display:inline-block">Datei wählen und hochladen<input type="file" id="dlup" accept="video/*,image/*,.mov,.MOV,.mp4,.m4v,.heic,.HEIC,.pdf,.zip" hidden></label><div id="dlpr"></div></div>` : ''}`;
 }
 function qkHtml() {
