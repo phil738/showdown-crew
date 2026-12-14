@@ -396,7 +396,7 @@ function buzzSheet(vor) {
     if (ev.target.closest('.bzgo') && wahl) { const t = $('bzt').value.trim(), g = d.querySelector('.bzgo'); g.disabled = true;
       try { const r = await api('/api/props', { an: wahl, text: t }); d.querySelector('.bzk').classList.add('buzzed'); const n = (L.find(x => x.id == wahl)?.name || '').split(' ')[0];
         d.querySelector('.bzk').innerHTML = `<span class="pbz gross puls">${I(BUZZ)}</span><b style="font-size:20px">Gebuzzert!</b><p style="margin:6px 0 14px">${e(n)} bekommt deine Props${r.demo ? ' (im Testkonto nur simuliert)' : ''}.</p><button class="btn go w" data-zu>Fertig</button>`;
-        if (!r.demo) { S.props.heuteAn = [...(S.props.heuteAn || []), wahl]; S.props.gesendet++; } } catch (y) { g.disabled = false; fail(y); } }
+        if (!r.demo) { if (S.me.rolle != 'coo') S.props.heuteAn = [...(S.props.heuteAn || []), wahl]; S.props.gesendet++; } } catch (y) { g.disabled = false; fail(y); } }
   });
 }
 // Beim ersten Öffnen: App auf den Home-Bildschirm legen und Push einschalten (je Gerät; „Später“ = in 3 Tagen wieder)

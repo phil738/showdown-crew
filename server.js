@@ -974,15 +974,15 @@ function propsState(me) {
   const j0 = new Date(new Date().getFullYear(), 0, 1).getTime(), heute = tagNr(Date.now());
   const neu = q('SELECT p.id,p.text,p.ts,v.id vid,v.name,v.photo,v.fb_photo FROM props p JOIN people v ON v.id=p.von WHERE p.an=? AND p.gesehen IS NULL ORDER BY p.ts', me.id).map(x => ({ id: x.id, text: x.text, ts: x.ts, von: x.vid, name: x.name, foto: fotoUrl({ id: x.vid, photo: x.photo, fb_photo: x.fb_photo }) }));
   return { neu, erhalten: q1('SELECT count(*) n FROM props WHERE an=? AND ts>=?', me.id, j0).n, gesendet: q1('SELECT count(*) n FROM props WHERE von=? AND ts>=?', me.id, j0).n,
-    heuteAn: q('SELECT an,ts FROM props WHERE von=? AND ts>?', me.id, Date.now() - 864e5).filter(x => tagNr(x.ts) == heute).map(x => x.an) };
+    heuteAn: me.rolle == 'coo' ? [] : q('SELECT an,ts FROM props WHERE von=? AND ts>?', me.id, Date.now() - 864e5).filter(x => tagNr(x.ts) == heute).map(x => x.an) };  // COO: ohne Tageslimit
 }
 app.post('/api/props', auth, async (req, res) => {
   const me = req.me, an = String(req.body?.an || ''), text = String(req.body?.text || '').replace(/\s+/g, ' ').trim().slice(0, 140);
   const p = buzzKoll(me).find(x => x.id == an) || (me.demo ? { id: an } : null); if (!p) return res.status(400).json({ err: 'Diese Person kannst du nicht anbuzzern.' });
   if (me.demo) return res.json({ ok: 1, demo: 1 });  // Testkonto: nur simuliert, niemand bekommt etwas
   const heute = q('SELECT an,ts FROM props WHERE von=? AND ts>?', me.id, Date.now() - 864e5).filter(x => tagNr(x.ts) == tagNr(Date.now()));
-  if (heute.some(x => x.an == an)) return res.status(400).json({ err: 'Du hast heute schon gebuzzert. Morgen wieder!' });
-  if (heute.length >= PROPS_MAX_TAG) return res.status(400).json({ err: 'Für heute hast du genug Props verteilt.' });
+  if (me.rolle != 'coo' && heute.some(x => x.an == an)) return res.status(400).json({ err: 'Du hast heute schon gebuzzert. Morgen wieder!' });
+  if (me.rolle != 'coo' && heute.length >= PROPS_MAX_TAG) return res.status(400).json({ err: 'Für heute hast du genug Props verteilt.' });
   run('INSERT INTO props(von,an,ts,text) VALUES(?,?,?,?)', me.id, an, Date.now(), text || null);
   const ziel = q1('SELECT * FROM people WHERE id=?', an);
   if (ziel) notify(ziel, null, `${vorn(me.name)} hat dich angebuzzert!`, text ? `„${esc(text)}“` : 'Props für dich. Weiter so!', { mail: false, url: '/' }).catch(() => {});
