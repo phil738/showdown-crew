@@ -1142,6 +1142,14 @@ app.post('/api/personen/:id/redaktion', auth, coo, (req, res) => {
   if (an) notify(p, null, 'Du bist jetzt auch in der Redaktion', 'Unter „Redaktion öffnen“ kannst du Kurse, Preise, Wiki, Pläne und Medien pflegen. Deine Game-Master-Ansicht bleibt wie gewohnt.', { mail: false });
   res.json({ ok: 1 });
 });
+// Nur-Redaktion zusätzlich zum Game Master an einem Standort machen (Redaktion bleibt als Zusatzrecht)
+app.post('/api/personen/:id/auchgm', auth, coo, (req, res) => {
+  const p = q1("SELECT * FROM people WHERE id=? AND status='aktiv' AND rolle='red'", req.params.id), ort = String(req.body?.ort || '');
+  if (!p || !ORTE.includes(ort)) return res.status(400).json({ err: 'Bitte einen Standort wählen.' });
+  run("UPDATE people SET rolle='gm',ort=?,redaktion=1 WHERE id=?", ort, p.id); run('DELETE FROM sessions WHERE pid=?', p.id);
+  notify(p, null, 'Du bist jetzt Game Master und Redaktion', 'Oben in der App wechselst du zwischen beiden Ansichten. Bitte melde dich einmal neu an.', { mail: false });
+  res.json({ ok: 1 });
+});
 app.post('/api/personen/:id/rolle', auth, leit, (req, res) => {
   const p = q1("SELECT * FROM people WHERE id=? AND status!='ausgetreten'", req.params.id), r = req.body.rolle;
   const erlaubt = req.me.rolle == 'coo' ? ['gm', 'tl', 'red'] : ['gm', 'tl'];  // Redaktion vergibt nur der COO
