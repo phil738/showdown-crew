@@ -229,12 +229,14 @@ async function notify(p, key, betreff, text, { mail = true, push = true, url = '
 const MODEL = ENV.GEMINI_MODEL || 'gemini-flash-latest';
 // Gemini ist manchmal überlastet (503/429): mehrfach nachfassen, dann auf Ausweichmodelle wechseln
 const vorueber = e => /high demand|overload|unavailable|try again|exhausted|rate limit|quota|deadline|503|429|500|internal/i.test(String(e?.message || e));
-const AUSWEICH = (ENV.GEMINI_FALLBACK || 'gemini-flash-lite-latest,gemini-2.5-flash').split(',').map(x => x.trim()).filter(Boolean);
+const AUSWEICH = (ENV.GEMINI_FALLBACK || 'gemini-flash-lite-latest,gemini-3.5-flash-lite').split(',').map(x => x.trim()).filter(Boolean);
 const warte = ms => new Promise(r => setTimeout(r, ms));
 async function mitNachfassen(fn, model) {
   const plan = [[model, 0], [model, 3000], [model, 8000], ...AUSWEICH.filter(m => m != model).flatMap(m => [[m, 2000], [m, 10000]]), [model, 25000]];
-  let letzter;
-  for (const [m, w] of plan) { if (w) await warte(w); try { return await fn(m); } catch (e) { letzter = e; if (!vorueber(e)) throw e; log('Gemini überlastet, neuer Versuch', m, String(e.message).slice(0, 80)); } }
+  let letzter; const weg = new Set();  // Modelle, die Google abgeschaltet hat (404), werden übersprungen
+  for (const [m, w] of plan) { if (weg.has(m)) continue; if (w) await warte(w); try { return await fn(m); } catch (e) { letzter = e;
+    if (/no longer available|not found|is not supported|\[404\]/i.test(String(e?.message))) { weg.add(m); log('Gemini-Modell nicht verfügbar, nehme das nächste', m); continue; }
+    if (!vorueber(e)) throw e; log('Gemini überlastet, neuer Versuch', m, String(e.message).slice(0, 80)); } }
   throw letzter;
 }
 async function gemini(parts, model = MODEL) { return mitNachfassen(m => gemini1(parts, m), model); }
