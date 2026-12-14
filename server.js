@@ -38,6 +38,9 @@ try { db.exec('ALTER TABLE courses ADD COLUMN vbearb TEXT'); } catch {}
 try { db.exec('ALTER TABLE courses ADD COLUMN fortschritt TEXT'); } catch {}
 try { db.exec('ALTER TABLE courses ADD COLUMN kat TEXT'); } catch {}
 try { db.exec('ALTER TABLE courses ADD COLUMN nr TEXT'); } catch {}
+try { db.exec('ALTER TABLE people ADD COLUMN redaktion INTEGER'); } catch {}
+// Redaktion als Zusatzrecht: wer schon einen Standort hat (z. B. Game Master), behält seine Rolle und bekommt die Redaktion dazu
+db.exec("UPDATE people SET redaktion=1,rolle='gm' WHERE rolle='red' AND ort IS NOT NULL AND ort!='alle'");
 for (const c of ['quelle TEXT', 'quizq TEXT', 'quelltext TEXT', 'nr_manuell INTEGER']) try { db.exec('ALTER TABLE courses ADD COLUMN ' + c); } catch {}
 const KATS = { spiel: 'Spiel', prozess: 'Prozess', standard: 'Game-Show-Standard' };
 db.exec("UPDATE courses SET vbearb=NULL WHERE vbearb='läuft'");
@@ -377,7 +380,8 @@ function who(req) { const t = cookie(req).crew; if (!t) return null; const s = q
 const auth = (req, res, next) => { const p = who(req); if (!p) return res.status(401).json({ err: 'Bitte neu anmelden.' }); req.me = p; next(); };
 const coo = (req, res, next) => req.me.rolle == 'coo' ? next() : res.status(403).json({ err: 'Nur für den COO.' });
 // Redaktion: pflegt Inhalte (Kurse, Preise, Wiki, Pläne, Standortinfos, Medien), sieht aber keine Personaldaten
-const red = (req, res, next) => ['coo', 'red'].includes(req.me.rolle) ? next() : res.status(403).json({ err: 'Nur für COO und Redaktion.' });
+const istRed = me => ['coo', 'red'].includes(me?.rolle) || !!me?.redaktion;
+const red = (req, res, next) => istRed(req.me) ? next() : res.status(403).json({ err: 'Nur für COO und Redaktion.' });
 const leit = (req, res, next) => RANG[req.me.rolle] >= 1 ? next() : res.status(403).json({ err: 'Keine Berechtigung.' });
 const sieht = (me, p) => me.rolle == 'coo' || (RANG[me.rolle] >= 1 ? p.ort == me.ort : p.id == me.id);
 
@@ -407,7 +411,9 @@ app.post('/api/logout', (req, res) => { const t = cookie(req).crew; if (t) run('
 app.get('/api/state', auth, (req, res) => {
   kursNummern();
   let me = req.me; const M = model(), werte = q('SELECT * FROM werte');
-  if (me.rolle == 'red') M.leute.push(q1('SELECT id,name,email,ort,rolle,status,start,fest,eintritt,ds_ack,photo,photo_ok,fb_photo,vorab,vorab_bis,demo FROM people WHERE id=?', me.id));
+  // Game Master mit Redaktion: im Redaktions-Modus (?red=1) die App wie die Redaktion sehen
+  const redModus = !!req.me.redaktion && !['coo', 'red'].includes(req.me.rolle) && req.query.red == '1'; if (redModus) me = { ...me, rolle: 'red', ort: 'alle' };
+  if (req.me.rolle == 'red') M.leute.push(q1('SELECT id,name,email,ort,rolle,status,start,fest,eintritt,ds_ack,photo,photo_ok,fb_photo,vorab,vorab_bis,demo FROM people WHERE id=?', me.id));
   if (me.demo) M.leute.push(q1('SELECT id,name,email,ort,rolle,status,start,fest,eintritt,ds_ack,photo,photo_ok,fb_photo,vorab,vorab_bis,demo FROM people WHERE id=?', me.id));
   // Vorschau für den COO: App so sehen wie eine andere Rolle an einem Standort (nur Ansicht, zählt nicht in der Statistik)
   const als = ['coo', 'red'].includes(me.rolle) && ['gm', 'tl', 'sl', 'vorab'].includes(req.query.als) ? req.query.als : null;
@@ -464,7 +470,7 @@ app.get('/api/state', auth, (req, res) => {
     out.live = live(); out.nichtEingeladen = q1("SELECT count(*) n FROM people WHERE status='aktiv' AND rolle!='coo' AND vorab IS NULL AND eingeladen IS NULL AND email!='' AND id NOT IN (SELECT hid FROM verkn)").n;
     out.update = updateInfo();
     out.ausgetreten = q("SELECT id,name,ort FROM people WHERE status='ausgetreten'");
-    out.redaktion = q("SELECT id,name,email FROM people WHERE rolle='red' AND status='aktiv'");
+    out.redaktion = q("SELECT id,name,email,rolle,ort FROM people WHERE (rolle='red' OR redaktion=1) AND status='aktiv'");
   }
   if (me.rolle == 'red') {  // Redaktion: Inhalte, aber keine Personaldaten (keine Namen bei KI-Fragen, keine Mails, kein HR)
     out.entwuerfe = q("SELECT id,nr,titel,status,hinweis,version,fortschritt,kat FROM courses WHERE status!='live' AND status!='archiv' ORDER BY id DESC").map(c => ({ ...c, platz: warteplatz(c.id) }));
@@ -477,7 +483,7 @@ app.get('/api/state', auth, (req, res) => {
   if (RANG[me.rolle] >= 1) out.fotos = leute.filter(p => p.photo && !p.photo_ok).map(p => p.id);
   if (!me.vorab && ['gm', 'tl', 'sl', 'coo', 'red'].includes(me.rolle) && !alsP && !als) { out.props = propsState(me); out.buzzKoll = buzzKoll(me); }
   if (me.demo) demoState(out, M, me);
-  if (als) out.me = { ...out.me, k: Object.fromEntries(Object.entries(out.me.k || {}).map(([i, k]) => [i, { ...k, due: Math.max(k.due || 0, M.T + 7), pdue: Math.max(k.pdue || 0, M.T + 14) }])), ds: true, rolle: me.rolle, ort: me.ort, vorab: !!me.vorab, phase: als == 'vorab' ? 1 : 0 }; res.json(out);
+  if (als) out.me = { ...out.me, k: Object.fromEntries(Object.entries(out.me.k || {}).map(([i, k]) => [i, { ...k, due: Math.max(k.due || 0, M.T + 7), pdue: Math.max(k.pdue || 0, M.T + 14) }])), ds: true, rolle: me.rolle, ort: me.ort, vorab: !!me.vorab, phase: als == 'vorab' ? 1 : 0 }; if (redModus) { if (!als && !alsP) out.me = { ...out.me, rolle: 'red', ort: 'alle' }; out.echt = 'red'; } out.kannRed = !!req.me.redaktion && !['coo', 'red'].includes(req.me.rolle); out.redModus = redModus; res.json(out);
 });
 
 // Datenschutz, Fotos
@@ -538,7 +544,7 @@ app.post('/api/abnahme', auth, leit, (req, res) => {
 app.post('/api/aend/:id/gelesen', auth, (req, res) => { run('INSERT OR IGNORE INTO aend_ack VALUES(?,?,?)', +req.params.id, req.me.id, today()); res.json({ ok: 1 }); });
 
 // ---------- Wiki, Pläne, Standortinfos ----------
-const darfOrt = (me, ort) => me.rolle == 'coo' || me.rolle == 'red' || (me.rolle == 'sl' && ort == me.ort);
+const darfOrt = (me, ort) => istRed(me) || (me.rolle == 'sl' && ort == me.ort);
 app.post('/api/wiki', auth, (req, res) => {
   const b = req.body, ort = b.ort == 'alle' || ORTE.includes(b.ort) ? b.ort : null, alt = b.id ? q1('SELECT * FROM wiki WHERE id=?', +b.id) : null;
   if (!ort || !darfOrt(req.me, ort) || (alt && !darfOrt(req.me, alt.ort))) return res.status(403).json({ err: 'Das darfst du nicht bearbeiten.' });
@@ -881,8 +887,8 @@ const TF_DIR = path.join(DATA, 'teamfotos'); try { fs.mkdirSync(TF_DIR, { recurs
 const tfInfo = () => getS('teamfotos', {}) || {};
 const teamfoto = (ort, jahr) => { const l = (tfInfo()[ort] || []).filter(x => !jahr || x.jahr <= jahr).sort((a, b) => b.jahr - a.jahr || b.v.localeCompare(a.v))[0]; return l ? { ort, jahr: l.jahr, url: `/api/teamfoto/${encodeURIComponent(ort)}/${l.jahr}?v=${l.v}`, datum: l.datum } : null; };
 app.post('/api/teamfoto', auth, (req, res) => {
-  const ort = ['coo', 'red'].includes(req.me.rolle) ? String(req.query.ort || '') : req.me.ort, jahr = +req.query.jahr || new Date().getFullYear();
-  if (!(['coo', 'red'].includes(req.me.rolle) || req.me.rolle == 'sl') || !ORTE.includes(ort)) return res.status(403).json({ err: 'Keine Berechtigung.' });
+  const ort = istRed(req.me) && req.query.ort ? String(req.query.ort || '') : req.me.ort, jahr = +req.query.jahr || new Date().getFullYear();
+  if (!(istRed(req.me) || req.me.rolle == 'sl') || !ORTE.includes(ort)) return res.status(403).json({ err: 'Keine Berechtigung.' });
   if (jahr < 2020 || jahr > new Date().getFullYear() + 1) return res.status(400).json({ err: 'Ungültiges Jahr.' });
   const chunks = []; let n = 0; req.on('data', d => { n += d.length; if (n < 6e6) chunks.push(d); }); req.on('end', () => {
     if (n >= 6e6) return res.status(413).json({ err: 'Das Foto ist zu groß.' });
@@ -893,8 +899,8 @@ app.post('/api/teamfoto', auth, (req, res) => {
   });
 });
 app.delete('/api/teamfoto', auth, (req, res) => {
-  const ort = ['coo', 'red'].includes(req.me.rolle) ? String(req.query.ort || '') : req.me.ort, jahr = +req.query.jahr;
-  if (!(['coo', 'red'].includes(req.me.rolle) || req.me.rolle == 'sl') || !ORTE.includes(ort)) return res.status(403).json({ err: 'Keine Berechtigung.' });
+  const ort = istRed(req.me) && req.query.ort ? String(req.query.ort || '') : req.me.ort, jahr = +req.query.jahr;
+  if (!(istRed(req.me) || req.me.rolle == 'sl') || !ORTE.includes(ort)) return res.status(403).json({ err: 'Keine Berechtigung.' });
   try { fs.unlinkSync(path.join(TF_DIR, slug(ort) + '-' + jahr + '.jpg')); } catch {} const t = tfInfo(); t[ort] = (t[ort] || []).filter(x => x.jahr != jahr); setS('teamfotos', t); res.json({ ok: 1 });
 });
 app.get('/api/teamfoto/:ort/:jahr', auth, (req, res) => {
@@ -1116,6 +1122,14 @@ app.post('/api/personen', auth, coo, async (req, res) => {
   run("INSERT INTO people(id,name,email,ort,rolle,status,start) VALUES(?,?,?,?,?,'aktiv',?)", id, b.name.trim(), String(b.email || '').trim(), b.ort, b.rolle, today());
   await willkommen(q1('SELECT * FROM people WHERE id=?', id), false, true); res.json({ ok: 1, msg: live() ? undefined : 'Angelegt. Testbetrieb: Die PIN-Mail ging trotzdem raus, weil du die Person von Hand angelegt hast.' });
 });
+// Redaktion als Zusatzrecht an- oder ausschalten (nur COO)
+app.post('/api/personen/:id/redaktion', auth, coo, (req, res) => {
+  const p = q1("SELECT * FROM people WHERE id=? AND status='aktiv'", req.params.id); if (!p || p.rolle == 'coo') return res.status(400).json({ err: 'Nicht möglich.' });
+  const an = !!req.body?.an; if (!an && p.rolle == 'red') return res.status(400).json({ err: 'Diese Person hat nur die Redaktion. Bitte über „Rolle“ ändern.' });
+  run('UPDATE people SET redaktion=? WHERE id=?', an ? 1 : null, p.id);
+  if (an) notify(p, null, 'Du bist jetzt auch in der Redaktion', 'Unter „Redaktion öffnen“ kannst du Kurse, Preise, Wiki, Pläne und Medien pflegen. Deine Game-Master-Ansicht bleibt wie gewohnt.', { mail: false });
+  res.json({ ok: 1 });
+});
 app.post('/api/personen/:id/rolle', auth, leit, (req, res) => {
   const p = q1("SELECT * FROM people WHERE id=? AND status!='ausgetreten'", req.params.id), r = req.body.rolle;
   const erlaubt = req.me.rolle == 'coo' ? ['gm', 'tl', 'red'] : ['gm', 'tl'];  // Redaktion vergibt nur der COO
@@ -1164,7 +1178,9 @@ app.post('/api/hr-sync', async (req, res) => {
     const alt = q1('SELECT * FROM people WHERE id=?', id);
     if (!email && alt?.email) { email = alt.email; bericht.mailAusOrdio = (bericht.mailAusOrdio || 0) + 1; }
     if (!email && st == 'aktiv') bericht.fehler.push(`${id}: E-Mail fehlt`);
-    const rolleNeu = alt => alt && alt.rolle == 'red' ? 'red' : alt && alt.rolle == 'tl' && rolle == 'gm' ? 'tl' : rolle;
+    // Steht jemand mit Rolle „Redaktion“ im HR-Sheet, bekommt er seine Rolle von dort und behält die Redaktion als Zusatzrecht
+    if (alt?.rolle == 'red' && rolle != 'coo') { run('UPDATE people SET redaktion=1 WHERE id=?', id); alt.redaktion = 1; }
+    const rolleNeu = alt => alt && alt.rolle == 'tl' && rolle == 'gm' ? 'tl' : rolle;
     if (tel) setTimeout(() => run('UPDATE people SET telefon=? WHERE id=?', tel.slice(0, 40), id), 0);
     { const ev = feld(r, 'eintritt', 'beginn', 'startdatum'); let ed = null, m; if ((m = ev.match(/^(\d{1,2})\.(\d{1,2})\.(\d{2,4})/))) ed = Math.floor(Date.UTC(+m[3] < 100 ? 2000 + +m[3] : +m[3], +m[2] - 1, +m[1]) / 864e5); else if ((m = ev.match(/^(\d{4})-(\d{2})-(\d{2})/))) ed = Math.floor(Date.UTC(+m[1], +m[2] - 1, +m[3]) / 864e5); if (ed) setTimeout(() => run('UPDATE people SET eintritt=? WHERE id=?', ed, id), 0); }
     { const gm = feld(r, 'geburt').match(/^(\d{1,2})\.(\d{1,2})/); const gv = gm && +gm[2] >= 1 && +gm[2] <= 12 && +gm[1] >= 1 && +gm[1] <= 31 ? String(+gm[2]).padStart(2, '0') + '-' + String(+gm[1]).padStart(2, '0') : null; setTimeout(() => run('UPDATE people SET geb=? WHERE id=?', gv, id), 0); }
