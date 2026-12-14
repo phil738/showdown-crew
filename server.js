@@ -305,7 +305,14 @@ async function kursErstellen(id) {
   const j = await gemini([{ text: AUFTRAG(q('SELECT * FROM werte'), anl, quiz) + mat + matB }]);
   applyKI(id, j, { hinweis: hinw.join(' ') || null });
 }
-const s2 = x => Array.isArray(x) ? x.join('\n') : String(x ?? '');
+// Text aus der KI: Listen zu Zeilen; ein ausgeschriebenes „\n“ (Backslash + n) wird zum echten Zeilenumbruch
+const s2 = x => (Array.isArray(x) ? x.map(y => String(y ?? '')).join('\n') : String(x ?? '')).replace(/(\\r)?\\n/g, '\n').replace(/\\t/g, ' ');
+// Einmalig bei allen Kursen nachholen (z. B. Bogenschießen): „\n“ im Text durch echte Zeilenumbrüche ersetzen
+for (const c of q('SELECT id,titel,t,fragen,praxis FROM courses')) {
+  const fix = v => typeof v == 'string' ? v.replace(/(\\r)?\\n/g, '\n') : Array.isArray(v) ? v.map(fix) : v && typeof v == 'object' ? Object.fromEntries(Object.entries(v).map(([k, w]) => [k, fix(w)])) : v;
+  const t = J(c.t, {}), f = J(c.fragen, []), p = J(c.praxis, []), t2 = fix(t), f2 = fix(f), p2 = fix(p), ti = fix(c.titel || '');
+  if (JSON.stringify([t, f, p, c.titel || '']) != JSON.stringify([t2, f2, p2, ti])) run('UPDATE courses SET titel=?,t=?,fragen=?,praxis=? WHERE id=?', ti, JSON.stringify(t2), JSON.stringify(f2), JSON.stringify(p2), c.id);
+}
 function applyKI(id, j, extra = {}) {
   const t = Object.fromEntries([...ABSCHN.map(a => a[0]), 'neu'].map(k => [k, s2(j[k])]));
   const fragen = (j.fragen || []).slice(0, 5).map(x => ({ f: s2(x.f), a: [0, 1, 2].map(i => s2(x.a?.[i])) })).filter(x => x.f.trim());
