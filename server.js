@@ -475,7 +475,7 @@ app.get('/api/state', auth, (req, res) => {
     out.treffer = Object.fromEntries(werte.map(w => [w.id, q("SELECT id,nr,titel,t,fragen FROM courses WHERE status='live'").filter(c => (c.t + c.fragen).includes('{{' + w.id + '}}')).map(c => c.titel)]));
   }
   if (RANG[me.rolle] >= 1) out.fotos = leute.filter(p => p.photo && !p.photo_ok).map(p => p.id);
-  if (!me.vorab && ['gm', 'tl', 'sl'].includes(me.rolle) && !alsP && !als) { out.props = propsState(me); out.buzzKoll = buzzKoll(me); }
+  if (!me.vorab && ['gm', 'tl', 'sl', 'coo'].includes(me.rolle) && !alsP && !als) { out.props = propsState(me); out.buzzKoll = buzzKoll(me); }
   if (me.demo) demoState(out, M, me);
   if (als) out.me = { ...out.me, k: Object.fromEntries(Object.entries(out.me.k || {}).map(([i, k]) => [i, { ...k, due: Math.max(k.due || 0, M.T + 7), pdue: Math.max(k.pdue || 0, M.T + 14) }])), ds: true, rolle: me.rolle, ort: me.ort, vorab: !!me.vorab, phase: als == 'vorab' ? 1 : 0 }; res.json(out);
 });
@@ -949,7 +949,7 @@ const vorn = n => String(n || '').split(' ')[0];
 function buzzKoll(me) {
   const ids = new Set(q('SELECT DISTINCT b.pid FROM schichten a JOIN schichten b ON a.ort=b.ort AND a.start<b.ende AND b.start<a.ende WHERE a.pid=? AND b.pid IS NOT NULL AND b.pid!=? AND a.start>?', me.id, me.id, Date.now() - 60 * 864e5).map(x => x.pid));
   return q("SELECT id,name,ort,photo,fb_photo FROM people WHERE status='aktiv' AND id!=? AND rolle IN ('gm','tl','sl') AND vorab IS NULL AND COALESCE(demo,0)=0", me.id)
-    .filter(p => p.ort == me.ort || ids.has(p.id)).map(p => ({ id: p.id, name: p.name, ort: p.ort, foto: fotoUrl(p) })).sort((a, b) => a.name.localeCompare(b.name, 'de'));
+    .filter(p => me.rolle == 'coo' || p.ort == me.ort || ids.has(p.id))  // COO: alle Standorte.map(p => ({ id: p.id, name: p.name, ort: p.ort, foto: fotoUrl(p) })).sort((a, b) => a.name.localeCompare(b.name, 'de'));
 }
 function propsState(me) {
   const j0 = new Date(new Date().getFullYear(), 0, 1).getTime(), heute = tagNr(Date.now());
