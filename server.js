@@ -38,7 +38,7 @@ try { db.exec('ALTER TABLE courses ADD COLUMN vbearb TEXT'); } catch {}
 try { db.exec('ALTER TABLE courses ADD COLUMN fortschritt TEXT'); } catch {}
 try { db.exec('ALTER TABLE courses ADD COLUMN kat TEXT'); } catch {}
 try { db.exec('ALTER TABLE courses ADD COLUMN nr TEXT'); } catch {}
-for (const c of ['quelle TEXT', 'quizq TEXT', 'quelltext TEXT']) try { db.exec('ALTER TABLE courses ADD COLUMN ' + c); } catch {}
+for (const c of ['quelle TEXT', 'quizq TEXT', 'quelltext TEXT', 'nr_manuell INTEGER']) try { db.exec('ALTER TABLE courses ADD COLUMN ' + c); } catch {}
 const KATS = { spiel: 'Spiel', prozess: 'Prozess', standard: 'Game-Show-Standard' };
 db.exec("UPDATE courses SET vbearb=NULL WHERE vbearb='läuft'");
 db.exec('CREATE TABLE IF NOT EXISTS ki_fragen(id INTEGER PRIMARY KEY AUTOINCREMENT,pid TEXT,ort TEXT,frage TEXT,antwort TEXT,quellen TEXT,offen INTEGER,ts INTEGER)');
@@ -153,13 +153,13 @@ if (ENV.FEEDBACK_FOTOS_URL && !process.argv[2]) { setInterval(() => feedbackFoto
 // eine neue Version übernimmt die Nummer des Kurses, den sie ersetzt.
 const NR_PRE = { spiel: 'S', prozess: 'P', standard: 'G' };
 function kursNummern() {
-  const alle = q("SELECT id,kat,nr,status FROM courses WHERE NOT (status='entwurf' AND titel='') ORDER BY id"), next = {};  // leere Entwürfe bekommen noch keine Nummer
+  const alle = q("SELECT id,kat,nr,nr_manuell,status FROM courses WHERE NOT (status='entwurf' AND titel='') ORDER BY id"), next = {};  // leere Entwürfe bekommen noch keine Nummer
   for (const c of alle) { const m = /^([A-Z])-(\d+)$/.exec(c.nr || ''); if (m) next[m[1]] = Math.max(next[m[1]] || 0, +m[2]); }
   for (const c of alle) {
     const vorg = +getS('ersetzt_' + c.id, 0);
-    if (vorg) { const v = q1('SELECT nr FROM courses WHERE id=?', vorg); if (v?.nr && v.nr != c.nr) run('UPDATE courses SET nr=? WHERE id=?', v.nr, c.id); continue; }
+    if (vorg) { const v = q1('SELECT nr,nr_manuell FROM courses WHERE id=?', vorg); if (v?.nr && (v.nr != c.nr || v.nr_manuell != c.nr_manuell)) run('UPDATE courses SET nr=?,nr_manuell=? WHERE id=?', v.nr, v.nr_manuell, c.id); continue; }
     const pre = NR_PRE[c.kat] || 'K';
-    if (c.nr && (c.nr[0] == pre || c.status == 'archiv')) continue;
+    if (c.nr && (c.nr_manuell || c.nr[0] == pre || c.status == 'archiv')) continue;  // von Hand vergebene Nummern bleiben
     next[pre] = (next[pre] || 0) + 1; const nr = pre + '-' + String(next[pre]).padStart(3, '0');
     run('UPDATE courses SET nr=? WHERE id=?', nr, c.id);
     for (const k of q("SELECT k FROM settings WHERE k LIKE 'ersetzt_%' AND v=?", String(c.id))) run('UPDATE courses SET nr=? WHERE id=?', nr, +k.k.slice(9));
@@ -796,6 +796,15 @@ app.post('/api/kurse/:id/ki', auth, red, async (req, res) => {
 app.put('/api/kurse/:id', auth, red, (req, res) => {
   const id = +req.params.id, alt = course(q1('SELECT * FROM courses WHERE id=?', id)), b = req.body; if (!alt) return res.status(404).end();
   const ORTOK = (b.orte || []).filter(o => ORTE.includes(o));
+  if (b.nr !== undefined && String(b.nr || '').trim().toUpperCase() != (alt.nr || '')) {
+    // Kursnummer von Hand: eindeutig, leer = wieder automatisch
+    const nr = String(b.nr || '').trim().toUpperCase().replace(/\s+/g, '-').slice(0, 20), vorg = +getS('ersetzt_' + id, 0), ids = [id, vorg].filter(Boolean);
+    if (nr && !/^[A-Z0-9][A-Z0-9._-]*$/.test(nr)) return res.status(400).json({ err: 'Die Kursnummer darf nur Buchstaben, Ziffern, Punkt und Bindestrich enthalten.' });
+    const belegt = nr && q("SELECT id,titel,status FROM courses WHERE nr=? AND status!='archiv'", nr).find(x => !ids.includes(x.id) && !ids.includes(+getS('ersetzt_' + x.id, 0)));
+    if (belegt) return res.status(400).json({ err: `Die Nummer ${nr} hat schon „${belegt.titel || 'ein Entwurf'}“.` });
+    for (const i of ids) run('UPDATE courses SET nr=?,nr_manuell=? WHERE id=?', nr || null, nr ? 1 : null, i);
+    if (!nr) kursNummern();
+  }
   run('UPDATE courses SET kat=? WHERE id=?', KATS[b.kat] ? b.kat : null, id); quelleSetzen(id, b);
   run('UPDATE courses SET titel=?,art=?,phase=?,frist=?,pfrist=?,orte=?,t=?,fragen=?,praxis=? WHERE id=?', String(b.titel || '').slice(0, 120), b.art == 'training' ? 'training' : 'info', Math.max(0, +b.phase || 0), Math.max(1, +b.frist || 7), Math.max(1, +b.pfrist || 21), JSON.stringify(ORTOK), JSON.stringify(b.t || {}), JSON.stringify(b.fragen || []), JSON.stringify((b.praxis || []).filter(Boolean)), id);
   if (!b.veroeffentlichen) return res.json({ ok: 1 });
