@@ -1,6 +1,6 @@
 {
 // Passen Seitenvorlage und App-Logik nicht zusammen (alter Zwischenspeicher), höchstens einmal je Version neu laden. Die App startet in jedem Fall.
-const CREW_V = '84';
+const CREW_V = '85';
 try { if (document.querySelector('meta[name=crew-v]')?.content !== CREW_V && localStorage.getItem('crew-rl') !== CREW_V) { localStorage.setItem('crew-rl', CREW_V); setTimeout(() => location.reload(), 50); } } catch {}
 const $ = id => document.getElementById(id), app = $('app');
 const e = x => String(x ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -10,7 +10,10 @@ const darfR = () => rolle() == 'gm' ? [] : S.darf;
 const KAT = { spiel: 'Spiel', prozess: 'Prozess', standard: 'Game-Show-Standard' };
 const voll = x => li(x).length > 0;
 // Feste Struktur der Anleitung; alte Kurse (worum, vorb, fehler, stoer) werden weiter wie bisher angezeigt
-const ABSCHN = [['kurz', '📝 Kurzbeschreibung', 'p'], ['setup', '👥 Setup & Spieleranzahl', 'ul'], ['ablauf', '🛠️ Der Spielablauf', 'ol'], ['punkte', '🎯 Die Punkteverteilung', 'ul'], ['regeln', '⚖️ Die wichtigsten Regeln', 'ul'], ['tipps', '💡 Tipps, Tricks & typische Fehler', 'ul']];
+const ABSCHN = [['kurz', 'Kurzbeschreibung', 'p'], ['setup', 'Setup & Spieleranzahl', 'ul'], ['ablauf', 'Der Spielablauf', 'ol'], ['punkte', 'Die Punkteverteilung', 'ul'], ['regeln', 'Die wichtigsten Regeln', 'ul'], ['tipps', 'Tipps, Tricks & typische Fehler', 'ul']];
+// Icons im Stil der unteren Leiste (Linien, 24er Raster)
+const AICON = { kurz: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/>', setup: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><path d="M16 4.6a3.2 3.2 0 0 1 0 6.3M18 14.8c1.8.8 3 2.6 3 5.2"/>', ablauf: '<circle cx="5" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><path d="M5 8v8"/><path d="M10 6h10M10 12h10M10 18h10"/>', punkte: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/>', regeln: '<path d="M12 3v18M7 21h10"/><path d="M4 7h16"/><path d="M6 7l-3 7a3 3 0 0 0 6 0zM18 7l-3 7a3 3 0 0 0 6 0z"/>', tipps: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>' };
+const ahd = (k, n) => `<h3 class="ah">${I(AICON[k] || '')}<span>${n}</span></h3>`;
 const altStruktur = t => !ABSCHN.some(([k]) => k != 'ablauf' && k in (t || {})) && ['worum', 'vorb', 'fehler', 'stoer'].some(k => (t || {})[k]);
 const li = x => String(x ?? '').split('\n').map(s => s.trim().replace(/^[-•*]\s+/, '')).filter(s => s && !/^\[FEHLT\]/i.test(s));
 let S = null, V = { s: '' }, F = {}, ED = null, poll = null, ANS = null;
@@ -187,7 +190,7 @@ const SC = {
   kurs() {
     const c = K(V.id); if (!c) return '<p>Diesen Kurs gibt es nicht mehr.</p>'; const t = c.t, k = rolle() != 'coo' ? kk(S.me, c) : null, ul = x => `<ul>${li(x).map(y => `<li>${e(y)}</li>`).join('')}</ul>`, ae = S.aend.filter(a => a.kurse.includes(c.id));
     return `<div class="nar"><button class="back" data-a="${isAdm() ? 'kd' : 'go'}" data-x="${isAdm() ? c.id : 'mein'}">‹ Zurück</button><h1>${nrB(c)}${e(c.titel)}</h1>${k?.st ? `<p>${tag(k.st)}</p>` : ''}${c.video ? `<div class="pl" style="aspect-ratio:auto;max-height:none;background:#000"><video id="vid" controls playsinline preload="metadata" src="${e(c.video)}" style="width:100%;max-height:70vh">${c.vtt ? `<track default kind="subtitles" srclang="de" label="Deutsch" src="${e(c.vtt)}">` : ''}</video></div>` : '<p class="s">Zu diesem Kurs gibt es kein Video.</p>'}${ae[0] ? `<div class="box o"><b>Geändert am ${fd(ae[0].tag)}:</b> ${e(ae[0].name)} ${ae[0].alt ? e(ae[0].alt) + ' → ' + e(ae[0].neu) : ''}</div>` : ''}${k?.st && k.st != 'ok' && c.video ? '<p class="s" style="margin-top:8px">Erst das Video, dann die Anleitung lesen, dann unten das Quiz.</p>' : ''}
-    <h2 id="anl">Anleitung</h2>${c.version > 1 && voll(t.neu) ? `<h3>Was ist neu?</h3><p>${e(t.neu)}</p>` : ''}${altStruktur(t) ? `${voll(t.worum) ? `<h3>Worum geht es?</h3><p>${e(t.worum)}</p>` : ''}${voll(t.vorb) ? `<h3>Vorbereitung</h3>${ul(t.vorb)}` : ''}${voll(t.ablauf) ? `<h3>Ablauf</h3><ol>${li(t.ablauf).map(y => `<li>${e(y)}</li>`).join('')}</ol>` : ''}${voll(t.fehler) ? `<h3>Typische Fehler</h3>${ul(t.fehler)}` : ''}${voll(t.stoer) ? `<h3>Was tun bei Störungen?</h3>${ul(t.stoer)}` : ''}` : ABSCHN.map(([k, n, f]) => voll(t[k]) ? `<h3>${n}</h3>${f == 'p' ? li(t[k]).map(y => `<p>${e(y)}</p>`).join('') : f == 'ol' ? `<ol>${li(t[k]).map(y => `<li>${e(y)}</li>`).join('')}</ol>` : ul(t[k])}` : '').join('')}${k?.st ? `<h2>Quiz</h2><div id="qb">${qb(c)}</div>` : ''}</div>`;
+    <h2 id="anl">Anleitung</h2>${c.version > 1 && voll(t.neu) ? `<h3>Was ist neu?</h3><p>${e(t.neu)}</p>` : ''}${altStruktur(t) ? `${voll(t.worum) ? `<h3>Worum geht es?</h3><p>${e(t.worum)}</p>` : ''}${voll(t.vorb) ? `<h3>Vorbereitung</h3>${ul(t.vorb)}` : ''}${voll(t.ablauf) ? `<h3>Ablauf</h3><ol>${li(t.ablauf).map(y => `<li>${e(y)}</li>`).join('')}</ol>` : ''}${voll(t.fehler) ? `<h3>Typische Fehler</h3>${ul(t.fehler)}` : ''}${voll(t.stoer) ? `<h3>Was tun bei Störungen?</h3>${ul(t.stoer)}` : ''}` : ABSCHN.map(([k, n, f]) => voll(t[k]) ? `${ahd(k, n)}${f == 'p' ? li(t[k]).map(y => `<p>${e(y)}</p>`).join('') : f == 'ol' ? `<ol>${li(t[k]).map(y => `<li>${e(y)}</li>`).join('')}</ol>` : ul(t[k])}` : '').join('')}${k?.st ? `<h2>Quiz</h2><div id="qb">${qb(c)}</div>` : ''}</div>`;
   },
   quiz() {
     const Q = V.q; if (!Q) return '<p>Lädt …</p>';
