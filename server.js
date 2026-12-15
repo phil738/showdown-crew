@@ -229,7 +229,7 @@ async function notify(p, key, betreff, text, { mail = true, push = true, url = '
 // ---------- Gemini ----------
 const MODEL = ENV.GEMINI_MODEL || 'gemini-flash-latest';
 // Gemini ist manchmal überlastet (503/429): mehrfach nachfassen, dann auf Ausweichmodelle wechseln
-const vorueber = e => /high demand|overload|unavailable|try again|exhausted|rate limit|quota|deadline|503|429|500|internal/i.test(String(e?.message || e));
+const vorueber = e => /high demand|overload|unavailable|try again|exhausted|rate limit|quota|deadline|503|429|500|internal|fetch failed|verbindung|zeitüberschreitung|ECONNRESET|ETIMEDOUT|EAI_AGAIN|socket|network/i.test(String(e?.message || e));
 const AUSWEICH = (ENV.GEMINI_FALLBACK || 'gemini-flash-lite-latest,gemini-3.5-flash-lite').split(',').map(x => x.trim()).filter(Boolean);
 const warte = ms => new Promise(r => setTimeout(r, ms));
 async function mitNachfassen(fn, model) {
@@ -241,10 +241,20 @@ async function mitNachfassen(fn, model) {
   throw letzter;
 }
 async function gemini(parts, model = MODEL) { return mitNachfassen(m => gemini1(parts, m), model); }
+function postLang(url, headers, body, ms = 15 * 60e3) {
+  return new Promise((ok, fail) => {
+    const u = new URL(url), req = require('https').request({ hostname: u.hostname, path: u.pathname + u.search, method: 'POST', headers: { ...headers, 'content-length': Buffer.byteLength(body) } }, res => {
+      const teile = []; res.on('data', c => teile.push(c)); res.on('end', () => ok({ ok: res.statusCode < 300, status: res.statusCode, text: Buffer.concat(teile).toString('utf8') })); res.on('error', e => fail(new Error('Verbindung zur KI abgebrochen: ' + e.message)));
+    });
+    req.setTimeout(ms, () => req.destroy(new Error('Zeitüberschreitung bei der KI')));
+    req.on('error', e => fail(new Error('Verbindung zur KI fehlgeschlagen: ' + (e.code || e.message)))); req.end(body);
+  });
+}
 async function gemini1(parts, model) {
   if (!ENV.GEMINI_API_KEY) throw new Error('Kein GEMINI_API_KEY eingetragen.');
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': ENV.GEMINI_API_KEY }, body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { responseMimeType: 'application/json', temperature: 0.3 } }) });
-  const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error((j.error?.message || 'Gemini-Fehler') + ' [' + r.status + ']'); gemini.last = { ein: j.usageMetadata?.promptTokenCount || 0, aus: (j.usageMetadata?.candidatesTokenCount || 0) + (j.usageMetadata?.thoughtsTokenCount || 0), modell: j.modelVersion || model };
+  // Eigener HTTPS-Aufruf statt fetch: fetch bricht nach 5 Minuten ohne Antwort mit „fetch failed“ ab (lange Videos)
+  const r = await postLang(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { 'content-type': 'application/json', 'x-goog-api-key': ENV.GEMINI_API_KEY }, JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { responseMimeType: 'application/json', temperature: 0.3 } }));
+  const j = (() => { try { return JSON.parse(r.text); } catch { return {}; } })(); if (!r.ok) throw new Error((j.error?.message || 'Gemini-Fehler') + ' [' + r.status + ']'); gemini.last = { ein: j.usageMetadata?.promptTokenCount || 0, aus: (j.usageMetadata?.candidatesTokenCount || 0) + (j.usageMetadata?.thoughtsTokenCount || 0), modell: j.modelVersion || model };
   const txt = j.candidates?.[0]?.content?.parts?.map(x => x.text).join('') || '';
   return jsonLocker(txt);
 }
