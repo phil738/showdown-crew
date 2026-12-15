@@ -154,7 +154,7 @@ if (ENV.FEEDBACK_FOTOS_URL && !process.argv[2]) { setInterval(() => feedbackFoto
 
 // ---------- Kursdaten aufbereiten ----------
 
-// Individualnummer je Kurs: S = Spiel, P = Prozess, G = Game-Show-Standard, K = ohne Kategorie. Nummern werden nie neu vergeben;
+// Individualnummer je Kurs: S = Spiel (auch ohne Kategorie), P = Prozess, G = Game-Show-Standard. Nummern werden nie neu vergeben;
 // eine neue Version übernimmt die Nummer des Kurses, den sie ersetzt.
 const NR_PRE = { spiel: 'S', prozess: 'P', standard: 'G' };
 function kursNummern() {
@@ -163,7 +163,7 @@ function kursNummern() {
   for (const c of alle) {
     const vorg = +getS('ersetzt_' + c.id, 0);
     if (vorg) { const v = q1('SELECT nr,nr_manuell FROM courses WHERE id=?', vorg); if (v?.nr && (v.nr != c.nr || v.nr_manuell != c.nr_manuell)) run('UPDATE courses SET nr=?,nr_manuell=? WHERE id=?', v.nr, v.nr_manuell, c.id); continue; }
-    const pre = NR_PRE[c.kat] || 'K';
+    const pre = NR_PRE[c.kat] || 'S';  // ohne Kategorie zählt als Spiel
     if (c.nr && (c.nr_manuell || c.nr[0] == pre || c.status == 'archiv')) continue;  // von Hand vergebene Nummern bleiben
     next[pre] = (next[pre] || 0) + 1; const nr = pre + '-' + String(next[pre]).padStart(3, '0');
     run('UPDATE courses SET nr=? WHERE id=?', nr, c.id);
@@ -338,6 +338,18 @@ function applyKI(id, j, extra = {}) {
   { const c = q1('SELECT version,kat FROM courses WHERE id=?', id); if (!(c?.version > 1) && !getS('ersetzt_' + id, 0)) t.neu = ''; if (!c?.kat && KATS[j.kategorie]) run('UPDATE courses SET kat=? WHERE id=?', j.kategorie, id); }
   run('UPDATE courses SET titel=?,t=?,fragen=?,praxis=?,status=?,hinweis=? WHERE id=?', s2(j.titel), JSON.stringify(t), JSON.stringify(fragen), JSON.stringify((j.praxis || []).slice(0, 5).map(s2)), 'pruefen', extra.hinweis || null, id);
 }
+// Untertitel: Zeiten aus der KI (Sekunden oder „MM:SS.s“) lesen, Überlappungen glätten und einen festen Versatz
+// automatisch ausgleichen (erstes Sprechen laut Tonspur vs. erster Untertitel)
+const zeitSek = v => typeof v == 'number' ? v : String(v || '').trim().split(':').map(Number).reduce((a, b) => a * 60 + (b || 0), 0);
+const sprachStart = mp3 => new Promise(res => { const p = spawn('ffmpeg', ['-hide_banner', '-i', mp3, '-af', 'silencedetect=noise=-35dB:d=0.25', '-f', 'null', '-']); let e = ''; p.stderr.on('data', d => e += d); p.on('close', () => { const st = [...e.matchAll(/silence_start: ([\d.]+)/g)].map(m => +m[1]), en = [...e.matchAll(/silence_end: ([\d.]+)/g)].map(m => +m[1]); res(st.length && st[0] < 0.2 && en.length ? en[0] : 0); }); p.on('error', () => res(0)); });
+async function vttAus(untertitel, mp3) {
+  const L = (untertitel || []).map(x => ({ start: zeitSek(x.start), ende: zeitSek(x.ende), text: s2(x.text).trim() })).filter(x => x.text).sort((a, b) => a.start - b.start);
+  const st = mp3 ? await sprachStart(mp3) : 0, d = L.length && st > 0 ? st - L[0].start : 0, v = Math.abs(d) > 0.25 && Math.abs(d) < 8 ? d : 0;
+  if (v) log('Untertitel-Versatz ausgeglichen', v.toFixed(2), 's');
+  L.forEach((x, i) => { x.start = Math.max(0, x.start + v); x.ende = Math.max(x.ende + v, x.start + 1); const n = L[i + 1]; if (n && x.ende > n.start + v) x.ende = Math.max(x.start + 0.5, n.start + v); });
+  return { vtt: 'WEBVTT\n\n' + L.map((x, i) => `${i + 1}\n${vttTime(x.start)} --> ${vttTime(x.ende)}\n${x.text}\n`).join('\n'), text: L.map(x => x.text).join(' ') };
+}
+const vttSchieben = (vtt, sek) => vtt.replace(/(\d{2}):(\d{2}):(\d{2}\.\d{3})/g, (m, h, mi, se) => vttTime(Math.max(0, +h * 3600 + +mi * 60 + +se + sek)));
 const vttTime = s => { s = Math.max(0, +s || 0); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = (s % 60).toFixed(3).padStart(6, '0'); return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${x}`; };
 
 
@@ -350,9 +362,9 @@ async function kiAusVideo(id, mp3) {
     if (!c.transkript || !c.vtt) {
       setFS(id, 'untertitel'); run("UPDATE courses SET hinweis='Untertitel werden erstellt …' WHERE id=?", id);
       const u = await gemini([{ inline_data: { mime_type: 'audio/mp3', data: fs.readFileSync(mp3).toString('base64') } }, { text: 'Schreibe die deutsche Tonspur ab. Antworte nur mit JSON: {"untertitel":[{"start":Sekunden,"ende":Sekunden,"text":string}] – wörtliche Untertitel des Gesprochenen in kurzen Abschnitten (höchstens 2 Zeilen, je ca. 3 Sekunden)}. Kein weiteres Feld.' }]);
-      const vtt = 'WEBVTT\n\n' + (u.untertitel || []).map((x, i) => `${i + 1}\n${vttTime(x.start)} --> ${vttTime(Math.max(+x.ende || 0, (+x.start || 0) + 1))}\n${s2(x.text).trim()}\n`).join('\n');
+      const { vtt, text } = await vttAus(u.untertitel, mp3);
       fs.writeFileSync(path.join(DATA, 'videos', `k${id}.vtt`), vtt);
-      run('UPDATE courses SET vtt=?,transkript=? WHERE id=?', `k${id}.vtt`, s2(u.transkript) || (u.untertitel || []).map(x => s2(x.text)).join(' '), id);
+      run('UPDATE courses SET vtt=?,transkript=? WHERE id=?', `k${id}.vtt`, s2(u.transkript) || text, id);
     }
     setFS(id, 'anleitung'); run("UPDATE courses SET hinweis='Anleitung, Quiz und Praxispunkte werden erstellt …' WHERE id=?", id);
     // Beim Hochladen wird gefragt: nur Video oder zusätzlich Text? Auf die Antwort bis zu 5 Minuten warten, sonst nur Video
@@ -360,7 +372,7 @@ async function kiAusVideo(id, mp3) {
     if (q1('SELECT quelle FROM courses WHERE id=?', id)?.quelle == 'offen') {
       run("UPDATE courses SET status='pruefen',hinweis='Wartet auf deine Wahl: nur Video oder zusätzlich Text …' WHERE id=?", id); setFS(id, null);
       setTimeout(() => { if (wartetWahl(id)) { run("UPDATE courses SET quelle='video' WHERE id=? AND quelle='offen'", id); kiNachholen(id); } }, 5 * 60e3);
-      try { fs.unlinkSync(mp3); } catch {} return true;
+      try { fs.unlinkSync(mp3); } catch {} return 'wartet';
     }
     await kursErstellen(id); setFS(id, null);
     try { fs.unlinkSync(mp3); } catch {} delete kiVersuche[id]; return true;
@@ -397,11 +409,10 @@ async function pump() {
     const dauer = await dauerVon(path.join(DATA, 'videos', out));
     run("UPDATE courses SET video=?,dauer=?,hinweis='Untertitel, Anleitung und Quiz werden erstellt …' WHERE id=?", out, dauer, id);
     try { fs.unlinkSync(raw); } catch {}
-    if (!(await kiAusVideo(id, mp3))) return;
+    if ((await kiAusVideo(id, mp3)) !== true) return;  // wartet auf Wahl, Fehler oder neuer Versuch später (Warteschlange läuft über finally weiter)
     const coo = q1("SELECT * FROM people WHERE rolle='coo' AND status='aktiv'"); if (coo) notify(coo, null, 'Kurs bereit zur Prüfung', `Dein Video ist verarbeitet. Bitte prüfe Anleitung und Quiz und gib den Kurs frei.`, { mail: false, url: '/#kurs-' + id });
-  } catch (e) { log('Videofehler', id, e.message); setFS(id, null); run("UPDATE courses SET status='fehler',hinweis=? WHERE id=?", 'Das Video konnte nicht verarbeitet werden. Bitte als MP4, MOV oder HEVC-Video erneut hochladen. Ein HEIC-Foto ist kein Video.', id); }
-  try { fs.unlinkSync(mp3); } catch {}
-  busy = false; pump();
+  } catch (e) { log('Videofehler', id, e.message); setFS(id, null); run("UPDATE courses SET status='fehler',hinweis=? WHERE id=?", 'Das Video konnte nicht verarbeitet werden. Bitte als MP4, MOV oder HEVC-Video erneut hochladen. Ein HEIC-Foto ist kein Video.', id); try { fs.unlinkSync(mp3); } catch {} }
+  finally { busy = false; pump(); }  // Fehler oder früher Ausstieg dürfen die Warteschlange nie blockieren
 }
 for (const r of q("SELECT id,video FROM courses WHERE status='verarbeitung' AND video LIKE 'k%-v%'")) { const mp3 = path.join(DATA, 'raw', `k${r.id}.mp3`); if (fs.existsSync(mp3)) setTimeout(() => kiAusVideo(r.id, mp3).then(ok => ok && log('KI nachgeholt', r.id)), 60e3); }
 for (const r of q("SELECT id FROM courses WHERE status IN ('hochgeladen','verarbeitung')")) if (fs.existsSync(path.join(DATA, 'raw', r.video || '-'))) enqueue(r.id);
@@ -558,7 +569,7 @@ app.post('/api/kurs/:id/gesehen', auth, (req, res) => { const id = +req.params.i
 const quizMaps = new Map();
 app.get('/api/kurs/:id/quiz', auth, (req, res) => {
   const c = course(q1("SELECT * FROM courses WHERE id=? AND status='live'", req.params.id)); if (!c || !darfSehen(req.me, c.id)) return res.status(404).end();
-  const g = q1('SELECT * FROM progress WHERE pid=? AND cid=?', req.me.id, c.id); if (!g?.views) return res.status(400).json({ err: 'Bitte zuerst das Video ansehen.' });
+  const g = q1('SELECT * FROM progress WHERE pid=? AND cid=?', req.me.id, c.id); if (c.video && !g?.views) return res.status(400).json({ err: 'Bitte zuerst das Video ansehen.' });  // Kurse ohne Video („Video folgt“): Quiz direkt nach der Anleitung
   const werte = q('SELECT * FROM werte'), map = c.fragen.map(() => [0, 1, 2].sort(() => Math.random() - .5).map(i => ({ i, k: crypto.randomBytes(4).toString('hex') })));
   quizMaps.set(req.me.id + '|' + c.id, map);
   res.json({ titel: c.titel, fragen: c.fragen.map((f, i) => ({ f: sub(f.f, werte), a: map[i].map(m => ({ k: m.k, t: sub(f.a[m.i], werte) })) })) });
@@ -830,6 +841,14 @@ app.post('/api/kurse/:id/video-bearbeiten', auth, red, (req, res) => {
     .then(() => { const neu = q1('SELECT video FROM courses WHERE id=?', c.id); run('UPDATE courses SET video=?,vbearb=NULL WHERE id=?', out, c.id); if (neu?.video == c.video && path.basename(c.video).startsWith(`k${c.id}-`) && !q1('SELECT 1 FROM courses WHERE video=? AND id!=?', c.video, c.id)) try { fs.unlinkSync(src); } catch {} log('Video bearbeitet', c.id, f.join(',')); notify(req.me, null, 'Video fertig bearbeitet', `Das Video für „${esc(c.titel || 'Neuer Kurs')}“ ist gedreht bzw. zugeschnitten.`, { mail: false, url: '/#kurse' }); })
     .catch(e => { log('Video bearbeiten', e.message); run('UPDATE courses SET vbearb=? WHERE id=?', 'fehler', c.id); });
 });
+// Untertitel von Hand verschieben (zu früh/zu spät), neue Datei, damit kein alter Stand im Cache bleibt
+app.post('/api/kurse/:id/untertitel-versatz', auth, red, (req, res) => {
+  const c = q1('SELECT id,vtt FROM courses WHERE id=?', req.params.id), sek = Math.max(-10, Math.min(10, +req.body?.s || 0)); if (!c?.vtt || !sek) return res.status(400).json({ err: 'Keine Untertitel vorhanden.' });
+  const alt = path.join(DATA, 'videos', path.basename(c.vtt)); if (!fs.existsSync(alt)) return res.status(404).json({ err: 'Untertitel-Datei fehlt.' });
+  const neu = `k${c.id}-u${Date.now().toString(36)}.vtt`; fs.writeFileSync(path.join(DATA, 'videos', neu), vttSchieben(fs.readFileSync(alt, 'utf8'), sek));
+  run('UPDATE courses SET vtt=? WHERE id=?', neu, c.id); if (path.basename(c.vtt) != neu) try { fs.unlinkSync(alt); } catch {}
+  res.json({ ok: 1, vtt: '/media/' + neu });
+});
 app.get('/api/kurse/:id', auth, red, (req, res) => { const c = course(q1('SELECT * FROM courses WHERE id=?', req.params.id)); if (!c) return res.status(404).end(); res.json({ ...c, platz: warteplatz(c.id), ersetzt: +getS('ersetzt_' + c.id, 0) || null, video: c.video ? '/media/' + c.video : null, vtt: c.vtt ? '/media/' + c.vtt : null }); });
 app.post('/api/kurse/:id/video', auth, red, (req, res) => {
   const id = +req.params.id, c = q1('SELECT * FROM courses WHERE id=?', id); if (!c) return res.status(404).end();
@@ -966,7 +985,7 @@ async function wvUntertitel() {
   try {
     await ff(['-i', WV, '-vn', '-ac', '1', '-ar', '16000', '-b:a', '48k', mp3]);
     const u = await gemini([{ inline_data: { mime_type: 'audio/mp3', data: fs.readFileSync(mp3).toString('base64') } }, { text: 'Schreibe die deutsche Tonspur ab. Antworte nur mit JSON: {"untertitel":[{"start":Sekunden,"ende":Sekunden,"text":string}] – wörtliche Untertitel des Gesprochenen in kurzen Abschnitten (höchstens 2 Zeilen, je ca. 3 Sekunden)}.' }]);
-    const vtt = 'WEBVTT\n\n' + (u.untertitel || []).map((x, i) => `${i + 1}\n${vttTime(x.start)} --> ${vttTime(Math.max(+x.ende || 0, (+x.start || 0) + 1))}\n${String(x.text || '').trim()}\n`).join('\n');
+    const { vtt } = await vttAus(u.untertitel, mp3);
     fs.writeFileSync(WV + '.vtt', vtt); const w = getS('willk_video', null); if (w) setS('willk_video', { ...w, ut: 'ok', v: Date.now().toString(36) });
   } catch (e) { const w = getS('willk_video', null); if (w) setS('willk_video', { ...w, ut: 'fehler' }); throw e; } finally { try { fs.unlinkSync(mp3); } catch {} }
 }
