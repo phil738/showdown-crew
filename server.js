@@ -253,9 +253,10 @@ function postLang(url, headers, body, ms = 15 * 60e3) {
 async function gemini1(parts, model) {
   if (!ENV.GEMINI_API_KEY) throw new Error('Kein GEMINI_API_KEY eingetragen.');
   // Eigener HTTPS-Aufruf statt fetch: fetch bricht nach 5 Minuten ohne Antwort mit „fetch failed“ ab (lange Videos)
-  const r = await postLang(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { 'content-type': 'application/json', 'x-goog-api-key': ENV.GEMINI_API_KEY }, JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { responseMimeType: 'application/json', temperature: 0.3 } }));
+  const r = await postLang(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { 'content-type': 'application/json', 'x-goog-api-key': ENV.GEMINI_API_KEY }, JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { responseMimeType: 'application/json', temperature: 0.3, maxOutputTokens: 65536 } }));
   const j = (() => { try { return JSON.parse(r.text); } catch { return {}; } })(); if (!r.ok) throw new Error((j.error?.message || 'Gemini-Fehler') + ' [' + r.status + ']'); gemini.last = { ein: j.usageMetadata?.promptTokenCount || 0, aus: (j.usageMetadata?.candidatesTokenCount || 0) + (j.usageMetadata?.thoughtsTokenCount || 0), modell: j.modelVersion || model };
-  const txt = j.candidates?.[0]?.content?.parts?.map(x => x.text).join('') || '';
+  const txt = j.candidates?.[0]?.content?.parts?.filter(x => !x.thought).map(x => x.text).join('') || '';
+  if (j.candidates?.[0]?.finishReason == 'MAX_TOKENS') log('Gemini-Antwort abgeschnitten (MAX_TOKENS)', model, txt.length);
   return jsonLocker(txt);
 }
 // Gemini hängt manchmal Text oder ein zweites JSON an: das erste vollständige JSON-Objekt bzw. -Array herauslösen
@@ -268,7 +269,11 @@ function jsonLocker(txt) {
     if (inStr) { if (esc) esc = false; else if (ch == '\\') esc = true; else if (ch == '"') inStr = false; continue; }
     if (ch == '"') inStr = true; else if (ch == '{' || ch == '[') tiefe++; else if (ch == '}' || ch == ']') { if (--tiefe == 0) { const j = JSON.parse(t.slice(st, i + 1)); return Array.isArray(j) && j.length == 1 && j[0] && typeof j[0] == 'object' && !Array.isArray(j[0]) && t[st] == '[' && /"titel"|"untertitel"/.test(t.slice(st, i + 1)) ? j[0] : j; } }
   }
-  throw new Error('Die Antwort der KI war unvollständig.');
+  if (/"untertitel"/.test(t)) {  // abgeschnittene Untertitel: alle vollständigen Einträge retten
+    const u = [...t.matchAll(/\{\s*"start"\s*:\s*([\d.]+)\s*,\s*"ende"\s*:\s*([\d.]+)\s*,\s*"text"\s*:\s*"((?:[^"\\]|\\.)*)"\s*\}/g)].map(m => ({ start: +m[1], ende: +m[2], text: JSON.parse('"' + m[3] + '"') }));
+    if (u.length) { log('Untertitel abgeschnitten, gerettet:', u.length); return { untertitel: u }; }
+  }
+  throw new Error('Die Antwort der KI war unvollständig (zu lang). Bitte noch einmal versuchen.');
 }
 // Streaming ohne langes Nachdenken: probiert die Denk-Einstellung, die das Modell versteht, und merkt sie sich
 let denkCfg = null;
@@ -344,7 +349,7 @@ async function kiAusVideo(id, mp3) {
     const c = q1('SELECT transkript,vtt,dauer FROM courses WHERE id=?', id);
     if (!c.transkript || !c.vtt) {
       setFS(id, 'untertitel'); run("UPDATE courses SET hinweis='Untertitel werden erstellt …' WHERE id=?", id);
-      const u = await gemini([{ inline_data: { mime_type: 'audio/mp3', data: fs.readFileSync(mp3).toString('base64') } }, { text: 'Schreibe die deutsche Tonspur ab. Antworte nur mit JSON: {"untertitel":[{"start":Sekunden,"ende":Sekunden,"text":string}] – wörtliche Untertitel des Gesprochenen in kurzen Abschnitten (höchstens 2 Zeilen, je ca. 3 Sekunden), "transkript": das vollständige Gesprochene als Fließtext}.' }]);
+      const u = await gemini([{ inline_data: { mime_type: 'audio/mp3', data: fs.readFileSync(mp3).toString('base64') } }, { text: 'Schreibe die deutsche Tonspur ab. Antworte nur mit JSON: {"untertitel":[{"start":Sekunden,"ende":Sekunden,"text":string}] – wörtliche Untertitel des Gesprochenen in kurzen Abschnitten (höchstens 2 Zeilen, je ca. 3 Sekunden)}. Kein weiteres Feld.' }]);
       const vtt = 'WEBVTT\n\n' + (u.untertitel || []).map((x, i) => `${i + 1}\n${vttTime(x.start)} --> ${vttTime(Math.max(+x.ende || 0, (+x.start || 0) + 1))}\n${s2(x.text).trim()}\n`).join('\n');
       fs.writeFileSync(path.join(DATA, 'videos', `k${id}.vtt`), vtt);
       run('UPDATE courses SET vtt=?,transkript=? WHERE id=?', `k${id}.vtt`, s2(u.transkript) || (u.untertitel || []).map(x => s2(x.text)).join(' '), id);
