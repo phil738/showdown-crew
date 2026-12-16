@@ -1,6 +1,6 @@
 {
 // Passen Seitenvorlage und App-Logik nicht zusammen (alter Zwischenspeicher), höchstens einmal je Version neu laden. Die App startet in jedem Fall.
-const CREW_V = '97';
+const CREW_V = '99';
 try { if (document.querySelector('meta[name=crew-v]')?.content !== CREW_V && localStorage.getItem('crew-rl') !== CREW_V) { localStorage.setItem('crew-rl', CREW_V); setTimeout(() => location.reload(), 50); } } catch {}
 const $ = id => document.getElementById(id), app = $('app');
 const e = x => String(x ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -25,6 +25,7 @@ const rolle = () => S.me.rolle;
 const nrB = c => c?.nr && isAdm() ? `<span class="knr">${e(c.nr)}</span>` : '';  // Individualnummer des Kurses
 const kannAns = () => ['coo', 'red'].includes(S?.echt);  // darf „Ansicht wechseln“
 const zurProfil = () => S.me.rolle == 'coo' ? '<button class="back" data-a="tab" data-x="profil">‹ Profil</button>' : '';
+const wkName = n => n == 'Spiel' ? 'Spiele' : n == 'Prozess' ? 'Prozesse' : n == 'Game-Show-Standard' ? 'Game-Show-Standards' : n;
 const isAdm = () => ['coo', 'red'].includes(S.me.rolle);  // COO und Redaktion pflegen Inhalte
 const ROLLE_N = { sl: 'Standortleitung', tl: 'Teamlead', gm: 'Game Master', vorab: 'Vorab-Onboarding' }, ROLLE_ALLE = { ...ROLLE_N, coo: 'COO', red: 'Redaktion' };
 async function api(url, body, method) {
@@ -79,7 +80,8 @@ const darfO = o => (darfR() || []).includes(o);
 const iOS = /iphone|ipad|ipod/i.test(navigator.userAgent), standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 const installHilfe = `<details class="box" style="color:var(--t)"><summary style="cursor:pointer;font-weight:800;min-height:44px">So installierst du die App</summary><p><b>iPhone:</b> Diese Seite in Safari öffnen, unten auf „Teilen“ tippen, dann „Zum Home-Bildschirm“.</p><p><b>Android:</b> In Chrome oben rechts auf die drei Punkte tippen, dann „App installieren“.</p><p>Danach öffnest du Showdown Crew über das Symbol und bekommst Push-Nachrichten.</p></details>`;
 
-function render() { setTimeout(() => kiRender(false), 0); setTimeout(utAn, 50); setTimeout(gebPopup, 500); setTimeout(propsPopup, 900); setTimeout(startHilfe, 1500);
+function render() { requestAnimationFrame(() => { const h = document.querySelector('header'); if (h) document.documentElement.style.setProperty('--hh', h.offsetHeight + 'px'); });  // Höhe der Kopfleiste für klebende Leisten (Wiki-Sprungleiste)
+ setTimeout(() => kiRender(false), 0); setTimeout(utAn, 50); setTimeout(gebPopup, 500); setTimeout(propsPopup, 900); setTimeout(startHilfe, 1500);
   if (!S) { app.innerHTML = location.pathname.startsWith('/einladung/') ? einladung() : login(); return; }
   if (S.me.ds && S.me.vorab && !S.vorname && !S.vorschau) { app.innerHTML = `<main><div class="nar"><img src="/logo-hell.png" alt="Showdown" style="width:160px;background:var(--p);padding:12px;border-radius:12px"><h1 style="margin-top:20px">Schön, dass du da bist!</h1><p>Wie dürfen wir dich nennen?</p><form id="vnf"><label for="vn">Dein Vorname</label><input id="vn" autocomplete="given-name" autocapitalize="words" value="${S.demo ? '' : e(S.me.name.split(' ')[0])}" required maxlength="40"><button class="btn go w" style="margin-top:14px">Weiter</button></form></div></main>`; setTimeout(() => $('vn')?.select(), 50); return; }
   if (!S.me.ds && S.me.rolle != 'coo' && !S.vorschau) { app.innerHTML = `<main><div class="nar"><img src="/logo-hell.png" alt="Showdown" style="width:160px;background:var(--p);padding:12px;border-radius:12px"><h1 style="margin-top:20px">Deine Daten bei Showdown Crew</h1>${dsT}<button class="btn go w" data-a="ds">Gelesen</button></div></main>`; return; }
@@ -227,10 +229,14 @@ const SC = {
     const kats = [...new Set(S.wiki.map(w => w.kat))].sort((x, y) => x.localeCompare(y, 'de')), K_ = 'Kursinhalte', wahl = F.wk;
     const kachel = (k, n) => `<button class="wk${wahl == k ? ' an' : ''}" data-a="wkat" data-x="${e(k)}"><b>${e(k)}</b><small>${n} ${n == 1 ? 'Eintrag' : 'Einträge'}</small></button>`;
     const kursZeile = c => `<button class="item" data-a="kurs" data-x="${c.id}"><div><b>${nrB(c)}${e(c.titel)}</b><small>${c.phase ? 'Onboarding, ' + e(S.phasen[c.phase - 1]?.n || '') : 'Neuerung vom ' + fd(c.tag)}${c.version > 1 ? ', Version ' + c.version : ''}</small></div></button>`;
-    const kursTeil = () => { const gr = [...Object.entries(KAT), ['', 'Weitere']].map(([k, n]) => [n, kurse.filter(c => (c.kat || '') == k).sort((x, y) => (x.phase || 99) - (y.phase || 99) || x.titel.localeCompare(y.titel, 'de'))]).filter(([, l]) => l.length); return `<h2>Kursinhalte</h2><p class="s">Alle Anleitungen aus deinen Kursen zum Nachlesen.</p>${gr.map(([n, l]) => `<h3>${n == 'Spiel' ? 'Spiele' : n == 'Prozess' ? 'Prozesse' : n == 'Game-Show-Standard' ? 'Game-Show-Standards' : n}</h3>${l.map(kursZeile).join('')}`).join('')}${kurse.length ? '' : '<p>Keine Kurse gefunden.</p>'}`; };
-    const artTeil = k => { const l = arts.filter(w => w.kat == k); return l.length ? `<h2>${e(k)}</h2>${l.map(w => `<button class="item" data-a="wikia" data-x="${w.id}"><div><b>${e(w.titel)}</b><small>${w.ort == 'alle' ? 'Alle Standorte' : e(w.ort)}, Stand ${fd(w.upd)}</small></div></button>`).join('')}` : ''; };
+    const kursTeil = () => { const gr = [...Object.entries(KAT), ['', 'Weitere']].map(([k, n]) => [n, kurse.filter(c => (KAT[c.kat] ? c.kat : 'spiel') == k).sort((x, y) => (x.phase || 99) - (y.phase || 99) || x.titel.localeCompare(y.titel, 'de'))]).filter(([, l]) => l.length); return `<h2>Kursinhalte</h2><p class="s">Alle Anleitungen aus deinen Kursen zum Nachlesen.</p>${gr.map(([n, l]) => `<h3 id="ws-k-${e(n)}" class="wsz">${wkName(n)}</h3>${l.map(kursZeile).join('')}`).join('')}${kurse.length ? '' : '<p>Keine Kurse gefunden.</p>'}`; };
+    const artTeil = k => { const l = arts.filter(w => w.kat == k); return l.length ? `<h2 id="ws-a-${e(k)}" class="wsz">${e(k)}</h2>${l.map(w => `<button class="item" data-a="wikia" data-x="${w.id}"><div><b>${e(w.titel)}</b><small>${w.ort == 'alle' ? 'Alle Standorte' : e(w.ort)}, Stand ${fd(w.upd)}</small></div></button>`).join('')}` : ''; };
+    // Sprungleiste: Knöpfe zu den Überschriften (Spiele, Prozesse, … und Wiki-Kategorien)
+    const kGr = [...Object.entries(KAT), ['', 'Weitere']].map(([k, n]) => [n, kurse.filter(c => (KAT[c.kat] ? c.kat : 'spiel') == k).length]).filter(([, n]) => n);
+    const sprung = [...(wahl && wahl != K_ ? [] : kGr.map(([n]) => ['ws-k-' + n, wkName(n)])), ...(wahl ? [] : kats.filter(k => arts.some(w => w.kat == k)).map(k => ['ws-a-' + k, k]))];
+    const leiste = sprung.length > 1 ? `<div class="wsl" role="navigation" aria-label="Springen zu">${sprung.map(([id, n]) => `<button data-a="wsprung" data-x="${e(id)}">${e(n)}</button>`).join('')}</div>` : '';
     const inhalt = wahl == K_ ? kursTeil() : wahl ? artTeil(wahl) || '<p>Nichts gefunden.</p>' : kats.map(artTeil).join('') + kursTeil();
-    return `<div class="nar"><div class="row sp"><h1>Wiki</h1>${darfR().length ? '<button class="btn go" data-a="wneu">Neuer Artikel</button>' : ''}</div><p>Alles zum Nachschlagen: Grundwissen, Gästefragen und die Inhalte aller Kurse.</p><input id="wq" placeholder="Im Wiki suchen" aria-label="Im Wiki suchen" value="${e(F.w)}" style="margin:6px 0 12px"><div id="wl"><div class="wks">${kachel('', S.wiki.length + kursL.length).replace('<b></b>', '<b>Alles</b>')}${kats.map(k => kachel(k, S.wiki.filter(w => w.kat == k).length)).join('')}${kachel(K_, kursL.length)}</div>${inhalt}</div></div>`;
+    return `<div class="nar"><div class="row sp"><h1>Wiki</h1>${darfR().length ? '<button class="btn go" data-a="wneu">Neuer Artikel</button>' : ''}</div><p>Alles zum Nachschlagen: Grundwissen, Gästefragen und die Inhalte aller Kurse.</p><input id="wq" placeholder="Im Wiki suchen" aria-label="Im Wiki suchen" value="${e(F.w)}" style="margin:6px 0 12px"><div id="wl"><div class="wks">${kachel('', S.wiki.length + kursL.length).replace('<b></b>', '<b>Alles</b>')}${kats.map(k => kachel(k, S.wiki.filter(w => w.kat == k).length)).join('')}${kachel(K_, kursL.length)}</div>${leiste}${inhalt}</div></div>`;
   },
   wikia() { const w = S.wiki.find(x => x.id == V.id); if (!w) return '<p>Diesen Artikel gibt es nicht mehr.</p>'; return `<div class="nar"><button class="back" data-a="go" data-x="wiki">‹ Wiki</button><p class="s" style="margin:6px 0 0">${e(w.kat)} · ${w.ort == 'alle' ? 'Alle Standorte' : e(w.ort)}</p><h1>${e(w.titel)}</h1><div class="doc">${md(w.text)}</div><p class="s" style="margin-top:24px">Stand ${fd(w.upd)}${w.von ? ', ' + e(w.von) : ''}</p>${darfO(w.ort) ? `<button class="btn alt" data-a="wedit" data-x="${w.id}">Bearbeiten</button>` : ''}</div>`; },
   wikie() {
@@ -393,12 +399,11 @@ function cooProfil() {
   const f = S.me.foto_eigen ? S.me.foto : null, fb = !f && S.me.foto, pa = !!S.praesAn;
   return `<div class="nar"><div class="phead">${f || fb ? `<img class="av" src="${e(f || fb)}" alt="">` : `<div class="av">${e(ini(S.me.name))}</div>`}<h1>${e(S.me.name)}</h1><p>COO</p></div>
     <h2>Verwaltung</h2>
-    <button class="item" data-a="praes" role="switch" aria-checked="${pa}"><div><b>Präsentationsmodus</b><small>Zeigt allen außer der Redaktion Beispiel-Prozesse und realistische Fortschritte, z. B. für Vorführungen. Echte Kurse und Daten bleiben unverändert.</small></div><span class="sw${pa ? ' an' : ''}" aria-hidden="true"><i></i></span></button>
     <button class="item" data-a="go" data-x="kifragen"><div><b>KI-Fragen</b><small>Offene Fragen an die Crew-KI beantworten</small></div>${S.kioffen ? `<span class="zahl">${S.kioffen}</span>` : ''}</button>
     <button class="item" data-a="go" data-x="mails"><div><b>Versandprotokoll</b><small>Was zuletzt per Mail und Push verschickt wurde</small></div></button>
     <button class="item" data-a="go" data-x="sicherung"><div><b>Sicherung</b><small>Daten sichern und wiederherstellen</small></div></button>
     <h2>Einstellungen</h2><button class="item" data-a="go" data-x="einst"><div><b>Erinnerungen und Benachrichtigungen</b><small>Push, Ruhezeit</small></div></button>
-    <h2>Konto</h2><button class="item rot" data-a="out"><div><b>Abmelden</b></div></button>${S.update ? `<p class="s" style="text-align:center;margin-top:14px">Version ${e(S.update.version)}</p>` : ''}</div>`;
+    <h2>Konto</h2><button class="item rot" data-a="out"><div><b>Abmelden</b></div></button><button class="item" data-a="praes" role="switch" aria-checked="${pa}" style="margin-top:24px"><div><b>Präsentationsmodus</b></div><span class="sw${pa ? ' an' : ''}" aria-hidden="true"><i></i></span></button>${S.update ? `<p class="s" style="text-align:center;margin-top:14px">Version ${e(S.update.version)}</p>` : ''}</div>`;
 }
 function propsHtml() { const p = S.props; if (!p || S.vorschau) return ''; return `<button class="item propsb" data-a="buzzAuf"><span class="pbz">${I(BUZZ)}</span><div><b>Props geben</b><small>Buzzer jemanden an, der heute stark war${p.erhalten ? ` · Du hast ${p.erhalten}× Props bekommen` : ''}</small></div></button>`; }
 const PEMO = ['🧡', '🔥', '💪', '🙌', '🎉', '👏', '⭐', '🏆', '🚀', '😎', '🤩', '🥳'];
@@ -777,6 +782,7 @@ async function pushOn() {
 }
 function upload(file) { uplNeu(ED.id, file); render(); }
 const A = {
+  wsprung(x) { const h = document.getElementById(x); if (!h) return; const top = h.getBoundingClientRect().top + scrollY - (document.querySelector('header')?.offsetHeight || 0) - (document.querySelector('.wsl')?.offsetHeight || 0) - 12; scrollTo({ top, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); },
   buzzAuf() { buzzSheet(); },
   async praes() { const an = !S.praesAn; await api('/api/praesentation', { an }); await load(); render(); toast(an ? 'Präsentationsmodus ist an.' : 'Präsentationsmodus ist aus.'); },
   async redModus(x) { if ((x == '1') == !!S.redModus) return; try { if (x == '1') localStorage.setItem('redModus', '1'); else localStorage.removeItem('redModus'); } catch {} ANS = null; try { localStorage.removeItem('ansicht'); } catch {} await load(); go(x == '1' ? 'kurse' : 'home'); scrollTo(0, 0); },
