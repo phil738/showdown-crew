@@ -171,10 +171,34 @@ function kursNummern() {
   }
 }
 const course = r => r && { ...r, orte: J(r.orte, ORTE), t: J(r.t, {}), fragen: J(r.fragen, []), praxis: J(r.praxis, []) };
-function model() {
+// ---------- Präsentationsmodus (nur COO schaltet ihn; Redaktion sieht immer die echten Daten) ----------
+// Blendet Beispiel-Prozesse und realistische Fortschritte ein. Es wird nichts in die Datenbank geschrieben.
+const DEMO_PROZ = require('./demo-prozesse');
+const zufall = s => parseInt(crypto.createHash('md5').update(String(s)).digest('hex').slice(0, 8), 16) / 0xffffffff;
+function demoEinmischen(kurse, leute, pr) {
+  const T = today(), maxP = Math.max(0, ...q("SELECT nr FROM courses WHERE nr LIKE 'P-%'").map(x => +String(x.nr).slice(2) || 0));
+  DEMO_PROZ.forEach(([titel, kurz, setup, ablauf, regeln, tipps], i) => kurse.push({ id: -(i + 1), demo: 1, nr: 'P-' + String(maxP + i + 1).padStart(3, '0'), titel, kat: 'prozess', art: 'info', phase: 0, tag: T - 420 + i * 9, frist: 7, pfrist: 21, orte: ORTE, version: 1, status: 'live',
+    t: { kurz, setup: setup.join('\n'), ablauf: ablauf.join('\n'), punkte: '', regeln: regeln.join('\n'), tipps: tipps.join('\n'), neu: '' }, fragen: [], praxis: [], video: null, vtt: null }));
+  const neueste = kurse.filter(c => !c.demo).sort((a, b) => (b.tag || 0) - (a.tag || 0)).slice(0, 3);
+  for (const p of leute) {
+    if (p.vorab || p.rolle == 'coo' || p.status != 'aktiv') continue;
+    // etwa jede achte Person hat noch 1 bis 3 der neuesten echten Kurse offen
+    const offen = zufall(p.id + 'offen') < 0.12 ? new Set(neueste.slice(0, 1 + Math.floor(zufall(p.id + 'n') * 3)).map(c => c.id)) : new Set();
+    const pruefer = leute.find(x => x.ort == p.ort && ['tl', 'sl'].includes(x.rolle) && x.id != p.id)?.id || null;
+    for (const c of kurse) {
+      const k = p.id + '|' + c.id, alt = pr[k]; if (alt?.quiz && (c.art != 'training' || alt.px)) continue; if (!c.demo && offen.has(c.id)) continue;
+      // Quiz und Praxis in Tagen (wie echte Einträge), immer innerhalb der Frist, damit niemand als „zu spät“ erscheint
+      const ab = Math.max(c.tag || 0, p.start || 0, T - 700), quiz = Math.min(T - 1, ab + 1 + Math.floor(zufall(k) * 4)), px = c.art == 'training' ? Math.min(T, quiz + 1 + Math.floor(zufall(k + 'p') * 4)) : null;
+      pr[k] = { pid: p.id, cid: c.id, views: 1 + Math.floor(zufall(k + 'v') * 2), last: quiz * 864e5 + (10 + Math.floor(zufall(k + 'h') * 10)) * 3600e3, vers: zufall(k + 'x') < 0.2 ? 2 : 1, quiz, px, pv: c.art == 'training' ? pruefer : null, neuab: null };
+    }
+  }
+}
+const praesentation = req => !!getS('praesentation', false) && req.me.rolle != 'red' && !(req.me.redaktion && req.query.red == '1');
+function model(o = {}) {
   const kurse = q("SELECT * FROM courses WHERE status='live'").map(course);
   const leute = q("SELECT id,name,email,ort,rolle,status,start,fest,eintritt,ds_ack,photo,photo_ok,fb_photo,vorab,vorab_bis FROM people WHERE status!='ausgetreten' AND COALESCE(demo,0)=0 AND rolle!='red'");
   const pr = {}; for (const g of q('SELECT * FROM progress')) pr[g.pid + '|' + g.cid] = g;
+  if (o.demo) demoEinmischen(kurse, leute, pr);
   const phasen = getS('phasen', []);
   const G = (p, c) => pr[p.id + '|' + c.id] || {};
   const onb = kurse.filter(c => c.phase);
@@ -458,7 +482,7 @@ app.post('/api/logout', (req, res) => { const t = cookie(req).crew; if (t) run('
 // Gesamtzustand für die Oberfläche
 app.get('/api/state', auth, (req, res) => {
   kursNummern();
-  let me = req.me; const M = model(), werte = q('SELECT * FROM werte');
+  let me = req.me; const M = model({ demo: praesentation(req) }), werte = q('SELECT * FROM werte');
   // Game Master mit Redaktion: im Redaktions-Modus (?red=1) die App wie die Redaktion sehen
   const redModus = !!req.me.redaktion && !['coo', 'red'].includes(req.me.rolle) && req.query.red == '1'; if (redModus) me = { ...me, rolle: 'red', ort: 'alle' };
   if (req.me.rolle == 'red') M.leute.push(q1('SELECT id,name,email,ort,rolle,status,start,fest,eintritt,ds_ack,photo,photo_ok,fb_photo,vorab,vorab_bis,demo FROM people WHERE id=?', me.id));
@@ -531,7 +555,7 @@ app.get('/api/state', auth, (req, res) => {
   if (RANG[me.rolle] >= 1) out.fotos = leute.filter(p => p.photo && !p.photo_ok).map(p => p.id);
   if (!me.vorab && ['gm', 'tl', 'sl', 'coo', 'red'].includes(me.rolle) && !alsP && !als) { out.props = propsState(me); out.buzzKoll = buzzKoll(me); }
   if (me.demo) demoState(out, M, me);
-  if (als) out.me = { ...out.me, k: Object.fromEntries(Object.entries(out.me.k || {}).map(([i, k]) => [i, { ...k, due: Math.max(k.due || 0, M.T + 7), pdue: Math.max(k.pdue || 0, M.T + 14) }])), ds: true, rolle: me.rolle, ort: me.ort, vorab: !!me.vorab, phase: als == 'vorab' ? 1 : 0 }; if (redModus) { if (!als && !alsP) out.me = { ...out.me, rolle: 'red', ort: 'alle' }; out.echt = 'red'; } out.kannRed = !!req.me.redaktion && !['coo', 'red'].includes(req.me.rolle); out.redModus = redModus; res.json(out);
+  if (als) out.me = { ...out.me, k: Object.fromEntries(Object.entries(out.me.k || {}).map(([i, k]) => [i, { ...k, due: Math.max(k.due || 0, M.T + 7), pdue: Math.max(k.pdue || 0, M.T + 14) }])), ds: true, rolle: me.rolle, ort: me.ort, vorab: !!me.vorab, phase: als == 'vorab' ? 1 : 0 }; if (req.me.rolle == 'coo') out.praesAn = !!getS('praesentation', false); out.pm = praesentation(req) ? 1 : 0; if (redModus) { if (!als && !alsP) out.me = { ...out.me, rolle: 'red', ort: 'alle' }; out.echt = 'red'; } out.kannRed = !!req.me.redaktion && !['coo', 'red'].includes(req.me.rolle); out.redModus = redModus; res.json(out);
 });
 
 // Datenschutz, Fotos
@@ -1180,6 +1204,7 @@ app.post('/api/personen', auth, coo, async (req, res) => {
   await willkommen(q1('SELECT * FROM people WHERE id=?', id), false, true); res.json({ ok: 1, msg: live() ? undefined : 'Angelegt. Testbetrieb: Die PIN-Mail ging trotzdem raus, weil du die Person von Hand angelegt hast.' });
 });
 // Redaktion als Zusatzrecht an- oder ausschalten (nur COO)
+app.post('/api/praesentation', auth, coo, (req, res) => { setS('praesentation', !!req.body?.an); res.json({ ok: 1 }); });
 app.post('/api/personen/:id/redaktion', auth, coo, (req, res) => {
   const p = q1("SELECT * FROM people WHERE id=? AND status='aktiv'", req.params.id); if (!p || p.rolle == 'coo') return res.status(400).json({ err: 'Nicht möglich.' });
   const an = !!req.body?.an; if (!an && p.rolle == 'red') return res.status(400).json({ err: 'Diese Person hat nur die Redaktion. Bitte über „Rolle“ ändern.' });
