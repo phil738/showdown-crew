@@ -1056,15 +1056,13 @@ app.post('/api/ticker/gelesen', auth, (req, res) => { run('UPDATE ticker_an SET 
 app.get('/api/ticker/neu', auth, (req, res) => res.json({ n: q1('SELECT count(*) n FROM ticker_an WHERE pid=? AND gelesen IS NULL', req.me.id).n + (praesentation(req) ? tickerDemo(req.me).filter(x => !x.gelesen).length : 0) }));
 // Präsentationsmodus: Beispielmeldungen mit Quelle (Telefon-KI, Standortleitung mit Namen, COO); nichts wird gespeichert
 function tickerDemo(me) {
-  const sl = o => q1("SELECT name FROM people WHERE rolle='sl' AND status='aktiv' AND ort=? ORDER BY name LIMIT 1", o)?.name, coo = q1("SELECT name FROM people WHERE rolle='coo' AND status='aktiv'")?.name;
-  const t0 = Math.floor(Date.now() / 60e3) * 60e3, M = 60e3, gl = +getS('tkdemo|' + me.id, 0), o2 = ORTE[1] || 'Berlin', o3 = ORTE[2] || 'Düsseldorf', o4 = ORTE[3] || 'Hamburg';
+  const sl = o => q1("SELECT name FROM people WHERE rolle='sl' AND status='aktiv' AND ort=? ORDER BY name LIMIT 1", o)?.name;
+  const t0 = Math.floor(Date.now() / 60e3) * 60e3, M = 60e3, gl = +getS('tkdemo|' + me.id, 0);
+  const o = me.ort && me.ort != 'alle' ? me.ort : ORTE[0];
   return [
-    [18 * M, 'Gruppe Schneider kommt später', 'Die Gruppe Schneider (18:30 Uhr, 14 Personen) steht im Stau und kommt ca. 20 Minuten später. Bitte Warm-up vorbereiten.', 'Telefon-KI', null, me.ort || ORTE[0]],
-    [74 * M, 'Kühlschrank 3 kühlt nicht', 'Kühlschrank 3 ist defekt, Techniker kommt morgen. Getränke bitte in Kühlschrank 1 und 2 umräumen.', 'Standortleitung ' + o2, sl(o2), o2],
-    [3 * 60 * M, 'Geburtstag in der 17-Uhr-Show', 'In der Gruppe Wagner hat Lena Geburtstag (10 Jahre). Bitte bei der Siegerehrung erwähnen.', 'Telefon-KI', null, o3],
-    [22 * 60 * M, 'Zwei Personen mehr', 'Firma Nordlicht kommt morgen mit 16 statt 14 Personen. Bitte zwei Medaillen mehr bereitlegen.', 'Telefon-KI', null, o4],
-    [26 * 60 * M, 'Neue Getränkepreise ab Montag', 'Ab Montag gelten die neuen Getränkepreise. Die Übersicht findest du unter „Preise & Änderungen“.', 'COO', coo, null],
-    [50 * 60 * M, 'Lagercode geändert', 'Der Code für das Lager wurde geändert. Den neuen Code findest du unter „Standort“.', 'Standortleitung ' + (me.ort || ORTE[0]), sl(me.ort || ORTE[0]), me.ort || ORTE[0]]
+    [12 * M, 'Gruppe Becker hat abgesagt', 'Die Gruppe Becker (19:00 Uhr) hat telefonisch abgesagt. Zuständiger Game Master: bitte die Checkliste „Gruppe nicht erschienen“ ausfüllen.', 'Telefon-KI', null, o],
+    [55 * M, 'Gruppe Schneider kommt später', 'Die Gruppe Schneider (18:30 Uhr) steht im Stau und kommt ca. 20 Minuten später.', 'Telefon-KI', null, o],
+    [3 * 60 * M, 'Neuer Glühwein kommt um 16 Uhr', 'Heute um 16 Uhr wird neuer Glühwein geliefert. Bitte annehmen und im Lager einräumen.', 'Standortleitung ' + o, sl(o), o]
   ].map(([vor, titel, text, quelle, von, ort], i) => ({ id: -(i + 1), ts: t0 - vor, titel, text, quelle, von: von || null, ort, gelesen: t0 - vor <= gl || i > 1 ? 1 : null }));
 }
 function tickerState(me, demo) {
