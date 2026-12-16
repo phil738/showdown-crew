@@ -107,6 +107,8 @@ const RANG = { gm: 0, tl: 1, sl: 2, coo: 3 }, ROLLE = { coo: 'COO', red: 'Redakt
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
 // ---------- Profilfotos: 1. selbst hochgeladen, 2. aus dem Feedback-Tool ----------
+db.exec('CREATE TABLE IF NOT EXISTS ticker(id INTEGER PRIMARY KEY AUTOINCREMENT,ts INTEGER,titel TEXT,text TEXT,quelle TEXT,ziel TEXT,ort TEXT,von TEXT,n INTEGER)');
+db.exec('CREATE TABLE IF NOT EXISTS ticker_an(tid INTEGER,pid TEXT,gelesen INTEGER,PRIMARY KEY(tid,pid))');
 db.exec('CREATE TABLE IF NOT EXISTS props(id INTEGER PRIMARY KEY AUTOINCREMENT,von TEXT,an TEXT,ts INTEGER,text TEXT,gesehen INTEGER)');
 try { db.exec('ALTER TABLE props ADD COLUMN emoji TEXT'); } catch {}
 db.exec('CREATE TABLE IF NOT EXISTS einsatz_hist(pid TEXT PRIMARY KEY,n INTEGER,min INTEGER,erster INTEGER,letzter INTEGER,jahre TEXT,orte TEXT)');
@@ -555,7 +557,7 @@ app.get('/api/state', auth, (req, res) => {
   if (RANG[me.rolle] >= 1) out.fotos = leute.filter(p => p.photo && !p.photo_ok).map(p => p.id);
   if (!me.vorab && ['gm', 'tl', 'sl', 'coo', 'red'].includes(me.rolle) && !alsP && !als) { out.props = propsState(me); out.buzzKoll = buzzKoll(me); }
   if (me.demo) demoState(out, M, me);
-  if (als) out.me = { ...out.me, k: Object.fromEntries(Object.entries(out.me.k || {}).map(([i, k]) => [i, { ...k, due: Math.max(k.due || 0, M.T + 7), pdue: Math.max(k.pdue || 0, M.T + 14) }])), ds: true, rolle: me.rolle, ort: me.ort, vorab: !!me.vorab, phase: als == 'vorab' ? 1 : 0 }; if (req.me.rolle == 'coo') out.praesAn = !!getS('praesentation', false); out.pm = praesentation(req) ? 1 : 0; if (redModus) { if (!als && !alsP) out.me = { ...out.me, rolle: 'red', ort: 'alle' }; out.echt = 'red'; } out.kannRed = !!req.me.redaktion && !['coo', 'red'].includes(req.me.rolle); out.redModus = redModus; res.json(out);
+  if (als) out.me = { ...out.me, k: Object.fromEntries(Object.entries(out.me.k || {}).map(([i, k]) => [i, { ...k, due: Math.max(k.due || 0, M.T + 7), pdue: Math.max(k.pdue || 0, M.T + 14) }])), ds: true, rolle: me.rolle, ort: me.ort, vorab: !!me.vorab, phase: als == 'vorab' ? 1 : 0 }; if (!me.vorab && !als && !alsP && !redModus && req.me.rolle != 'red') out.ticker = tickerState(req.me, praesentation(req)); if (req.me.rolle == 'coo') out.praesAn = !!getS('praesentation', false); out.pm = praesentation(req) ? 1 : 0; if (redModus) { if (!als && !alsP) out.me = { ...out.me, rolle: 'red', ort: 'alle' }; out.echt = 'red'; } out.kannRed = !!req.me.redaktion && !['coo', 'red'].includes(req.me.rolle); out.redModus = redModus; res.json(out);
 });
 
 // Datenschutz, Fotos
@@ -1028,6 +1030,49 @@ function demoSchichten() {
   for (const t of [-2, -4, -7, -9, -11, -14, -16, -20, -23, -25, -30, -33, -37, -40, -45, -52]) l.push(at(t, 18, 4, 'Game Master'));
   return l.map(x => ({ ...x, ersatz: demoErsatz.has(x.id) ? 1 : 0, tauschbar: x.start > Date.now() ? 1 : 0 })).sort((a, b) => a.start - b.start);
 }
+// ---------- News-Ticker: kurze Meldungen (z. B. von der Telefon-KI) an ausgewählte Crew, mit Push ----------
+// Ziel: 'jetzt' = gerade im Dienst (±30 Min.), 'heute' = heute im Dienst, 'alle' = alle aktiven; optional nur ein Standort
+const ortVonText = t => ORTE.find(o => String(t || '').toLowerCase().includes(o.toLowerCase())) || (/kreuzberg|berlin/i.test(t || '') ? 'Berlin' : null);
+function tickerSenden({ titel, text, ziel, ort, quelle, von }) {
+  text = String(text || '').trim().slice(0, 1000); titel = String(titel || '').trim().slice(0, 120); if (!text) throw new Error('Bitte einen Text mitschicken.');
+  ziel = ['jetzt', 'heute', 'alle'].includes(ziel) ? ziel : 'heute'; ort = ort ? (ORTE.includes(ort) ? ort : ortVonText(ort)) : null;
+  const jetzt = Date.now(), t0 = new Date(); t0.setHours(0, 0, 0, 0);
+  let ids;
+  if (ziel == 'alle') ids = q("SELECT id FROM people WHERE status='aktiv' AND vorab IS NULL AND COALESCE(demo,0)=0 AND rolle IN ('gm','tl','sl','coo')" + (ort ? ' AND (ort=? OR rolle=\'coo\')' : ''), ...(ort ? [ort] : [])).map(x => x.id);
+  else { const [a, b] = ziel == 'jetzt' ? [jetzt + 30 * 60e3, jetzt - 30 * 60e3] : [t0.getTime() + 864e5, t0.getTime()];
+    ids = [...new Set(q('SELECT pid FROM schichten WHERE pid IS NOT NULL AND start<? AND ende>?' + (ort ? ' AND ort=?' : ''), a, b, ...(ort ? [ort] : [])).map(x => x.pid))]; }
+  const r = run('INSERT INTO ticker(ts,titel,text,quelle,ziel,ort,von,n) VALUES(?,?,?,?,?,?,?,?)', jetzt, titel || null, text, quelle || null, ziel, ort, von || null, ids.length), tid = Number(r.lastInsertRowid);
+  for (const pid of ids) { run('INSERT OR IGNORE INTO ticker_an(tid,pid) VALUES(?,?)', tid, pid); const p = q1('SELECT * FROM people WHERE id=?', pid); if (p) notify(p, 'ticker|' + tid, titel || 'Neue Meldung', esc(text), { mail: false, url: '/#ticker', force: true }).catch(() => {}); }
+  return { id: tid, empfaenger: ids.length };
+}
+// Für die Telefon-KI und andere Dienste: Schlüssel TICKER_KEY in /etc/crew.env (Header x-key oder ?key=)
+app.post('/api/ticker', (req, res, next) => { const k = req.get('x-key') || req.query.key; if (!ENV.TICKER_KEY || k !== ENV.TICKER_KEY) return next(); try { res.json({ ok: 1, ...tickerSenden({ ...req.body, quelle: req.body?.quelle || 'Telefon-KI' }) }); } catch (e) { res.status(400).json({ err: e.message }); } });
+// Aus der App (COO und Standortleitung)
+app.post('/api/ticker', auth, (req, res) => {
+  const me = req.me; if (!['coo', 'sl'].includes(me.rolle)) return res.status(403).json({ err: 'Nur COO und Standortleitung.' });
+  try { res.json({ ok: 1, ...tickerSenden({ ...req.body, ort: me.rolle == 'sl' ? me.ort : req.body?.ort, quelle: me.rolle == 'sl' ? 'Standortleitung ' + me.ort : 'COO', von: me.name }) }); } catch (e) { res.status(400).json({ err: e.message }); }
+});
+app.post('/api/ticker/gelesen', auth, (req, res) => { run('UPDATE ticker_an SET gelesen=? WHERE pid=? AND gelesen IS NULL', Date.now(), req.me.id); setS('tkdemo|' + req.me.id, Date.now()); res.json({ ok: 1 }); });
+app.get('/api/ticker/neu', auth, (req, res) => res.json({ n: q1('SELECT count(*) n FROM ticker_an WHERE pid=? AND gelesen IS NULL', req.me.id).n + (praesentation(req) ? tickerDemo(req.me).filter(x => !x.gelesen).length : 0) }));
+// Präsentationsmodus: Beispielmeldungen mit Quelle (Telefon-KI, Standortleitung mit Namen, COO); nichts wird gespeichert
+function tickerDemo(me) {
+  const sl = o => q1("SELECT name FROM people WHERE rolle='sl' AND status='aktiv' AND ort=? ORDER BY name LIMIT 1", o)?.name, coo = q1("SELECT name FROM people WHERE rolle='coo' AND status='aktiv'")?.name;
+  const t0 = Math.floor(Date.now() / 60e3) * 60e3, M = 60e3, gl = +getS('tkdemo|' + me.id, 0), o2 = ORTE[1] || 'Berlin', o3 = ORTE[2] || 'Düsseldorf', o4 = ORTE[3] || 'Hamburg';
+  return [
+    [18 * M, 'Gruppe Schneider kommt später', 'Die Gruppe Schneider (18:30 Uhr, 14 Personen) steht im Stau und kommt ca. 20 Minuten später. Bitte Warm-up vorbereiten.', 'Telefon-KI', null, me.ort || ORTE[0]],
+    [74 * M, 'Kühlschrank 3 kühlt nicht', 'Kühlschrank 3 ist defekt, Techniker kommt morgen. Getränke bitte in Kühlschrank 1 und 2 umräumen.', 'Standortleitung ' + o2, sl(o2), o2],
+    [3 * 60 * M, 'Geburtstag in der 17-Uhr-Show', 'In der Gruppe Wagner hat Lena Geburtstag (10 Jahre). Bitte bei der Siegerehrung erwähnen.', 'Telefon-KI', null, o3],
+    [22 * 60 * M, 'Zwei Personen mehr', 'Firma Nordlicht kommt morgen mit 16 statt 14 Personen. Bitte zwei Medaillen mehr bereitlegen.', 'Telefon-KI', null, o4],
+    [26 * 60 * M, 'Neue Getränkepreise ab Montag', 'Ab Montag gelten die neuen Getränkepreise. Die Übersicht findest du unter „Preise & Änderungen“.', 'COO', coo, null],
+    [50 * 60 * M, 'Lagercode geändert', 'Der Code für das Lager wurde geändert. Den neuen Code findest du unter „Standort“.', 'Standortleitung ' + (me.ort || ORTE[0]), sl(me.ort || ORTE[0]), me.ort || ORTE[0]]
+  ].map(([vor, titel, text, quelle, von, ort], i) => ({ id: -(i + 1), ts: t0 - vor, titel, text, quelle, von: von || null, ort, gelesen: t0 - vor <= gl || i > 1 ? 1 : null }));
+}
+function tickerState(me, demo) {
+  let liste = q('SELECT t.id,t.ts,t.titel,t.text,t.quelle,t.von,t.ort,a.gelesen FROM ticker_an a JOIN ticker t ON t.id=a.tid WHERE a.pid=? ORDER BY t.ts DESC LIMIT 60', me.id);
+  if (demo) liste = [...liste, ...tickerDemo(me)].sort((a, b) => b.ts - a.ts);
+  return { neu: liste.filter(x => !x.gelesen).length, liste, gesendet: ['coo', 'sl'].includes(me.rolle) ? q('SELECT id,ts,titel,text,quelle,ziel,ort,von,n FROM ticker' + (me.rolle == 'sl' ? ' WHERE ort=?' : '') + ' ORDER BY ts DESC LIMIT 30', ...(me.rolle == 'sl' ? [me.ort] : [])) : null };
+}
+
 // ---------- Props: Kolleginnen und Kollegen anbuzzern (Wertschätzung) ----------
 const PROPS_MAX_TAG = 10;
 const PROPS_EMOJI = ['🧡', '🔥', '💪', '🙌', '🎉', '👏', '⭐', '🏆', '🚀', '😎', '🤩', '🥳'];
