@@ -1,13 +1,13 @@
 {
 // Passen Seitenvorlage und App-Logik nicht zusammen (alter Zwischenspeicher), höchstens einmal je Version neu laden. Die App startet in jedem Fall.
-const CREW_V = '103';
+const CREW_V = '104';
 try { if (document.querySelector('meta[name=crew-v]')?.content !== CREW_V && localStorage.getItem('crew-rl') !== CREW_V) { localStorage.setItem('crew-rl', CREW_V); setTimeout(() => location.reload(), 50); } } catch {}
 const $ = id => document.getElementById(id), app = $('app');
 const e = x => String(x ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const fd = n => n ? new Date(n * 864e5).toLocaleDateString('de-DE', { timeZone: 'UTC', day: 'numeric', month: 'numeric', year: 'numeric' }) : '';
 const isoD = n => new Date(n * 864e5).toISOString().slice(0, 10), pi = s => Math.round(Date.parse(s + 'T00:00Z') / 864e5);
 const darfR = () => rolle() == 'gm' ? [] : S.darf;
-const KAT = { spiel: 'Spiel', prozess: 'Prozess', standard: 'Game-Show-Standard' };
+const KAT = { spiel: 'Spiel', prozess: 'Prozess', standard: 'Game-Show-Standard' }, KATW = { ...KAT, leitung: 'Standortleitung' };
 const voll = x => li(x).length > 0;
 // In der Kursansicht Abschnitte ausblenden, die nur „fehlt / entfällt / nicht nötig“ enthalten (z. B. Material bei T-Wall)
 const LEERZ = /^(\[FEHLT\].*|entfällt.*|nicht (nötig|benötigt|erforderlich).*|kein(e|en)? \S+( \S+)? (nötig|benötigt|erforderlich|vorhanden).*|bei diesem kurs gibt es keine.*|[-–—]|n\/a)$/i;
@@ -98,7 +98,7 @@ function einladung() { return `<div class="login"><div><img src="/logo-hell.png"
 function login() {
   return `<div class="login"><div><img src="/logo-hell.png" alt="Showdown"><h1 style="color:#fff;text-align:center;font-size:26px">Crew</h1><form id="lf"><label for="nr">Personalnummer oder E-Mail</label><input id="nr" autocomplete="username" autocapitalize="none" required><label for="pin">PIN</label><input id="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="current-password" required><p id="le" style="color:#ffc9b0;margin:8px 0"></p><button class="btn go" style="width:100%">Anmelden</button></form><button class="back" style="color:var(--b);margin-top:10px" data-a="pinweg">PIN vergessen?</button>${standalone ? '' : installHilfe}</div></div>`;
 }
-const kI = (c, p = S.me) => { const k = kk(p, c); return `<button class="item" data-a="kurs" data-x="${c.id}"><div><b>${nrB(c)}${e(c.titel)}</b><small>${KAT[c.kat] ? KAT[c.kat] + ', ' : ''}${c.video ? (c.art == 'training' ? 'Video, Quiz, Praxis' : 'Video, Quiz') : (c.art == 'training' ? 'Anleitung, Quiz, Praxis' : 'Anleitung, Quiz')}${(k.st == 'late' || k.st == 'open') && p.rolle != 'coo' ? ', bis ' + fd(k.due) : ''}${c.version > 1 ? ', Version ' + c.version : ''}</small>${c.video || c.demo ? '' : '<span class="vfb">Video folgt</span>'}</div>${tag(k.st)}</button>`; };
+const kI = (c, p = S.me) => { const k = kk(p, c); return `<button class="item" data-a="kurs" data-x="${c.id}"><div><b>${nrB(c)}${e(c.titel)}</b><small>${KATW[c.kat] ? KATW[c.kat] + ', ' : ''}${c.video ? (c.art == 'training' ? 'Video, Quiz, Praxis' : 'Video, Quiz') : (c.art == 'training' ? 'Anleitung, Quiz, Praxis' : 'Anleitung, Quiz')}${(k.st == 'late' || k.st == 'open') && p.rolle != 'coo' ? ', bis ' + fd(k.due) : ''}${c.version > 1 ? ', Version ' + c.version : ''}</small>${c.video || c.demo ? '' : '<span class="vfb">Video folgt</span>'}</div>${tag(k.st)}</button>`; };
 const kopfB = l => { const n = l.filter(p => p.ps == 'late').length; return n ? `${n} ${n == 1 ? 'Person ist' : 'Personen sind'} überfällig` : 'Niemand ist überfällig'; };
 const offen = p => Object.values(p.k).filter(k => k.st != 'ok').length;
 const pZ = l => `<div class="scroll"><table><thead><tr><th>Person</th><th class="hm">Standort</th><th class="hm">Rolle</th><th>Status</th><th class="n">Offen</th></tr></thead><tbody>${l.map(p => `<tr data-a="person" data-x="${e(p.id)}" tabindex="0"><td><b>${e(p.name)}</b>${p.phase ? `<br><small>Onboarding Phase ${p.phase}</small>` : ''}${p.wdh ? '<br><small class="late">Wiederholt zu spät</small>' : ''}</td><td class="hm">${e(p.ort)}</td><td class="hm">${p.vorab ? 'Vorab-Onboarding' : S.rolle[p.rolle]}</td><td>${tag(p.ps)}</td><td class="n">${offen(p)}</td></tr>`).join('')}</tbody></table></div>${l.length ? '' : '<p>Niemand gefunden.</p>'}`;
@@ -231,10 +231,10 @@ const SC = {
     const kats = [...new Set(S.wiki.map(w => w.kat))].sort((x, y) => x.localeCompare(y, 'de')), K_ = 'Kursinhalte', wahl = F.wk;
     const kachel = (k, n) => `<button class="wk${wahl == k ? ' an' : ''}" data-a="wkat" data-x="${e(k)}"><b>${e(k)}</b><small>${n} ${n == 1 ? 'Eintrag' : 'Einträge'}</small></button>`;
     const kursZeile = c => `<button class="item" data-a="kurs" data-x="${c.id}"><div><b>${nrB(c)}${e(c.titel)}</b><small>${c.phase ? 'Onboarding, ' + e(S.phasen[c.phase - 1]?.n || '') : 'Neuerung vom ' + fd(c.tag)}${c.version > 1 ? ', Version ' + c.version : ''}</small></div></button>`;
-    const kursTeil = () => { const gr = [...Object.entries(KAT), ['', 'Weitere']].map(([k, n]) => [n, kurse.filter(c => (KAT[c.kat] ? c.kat : 'spiel') == k).sort((x, y) => (x.phase || 99) - (y.phase || 99) || x.titel.localeCompare(y.titel, 'de'))]).filter(([, l]) => l.length); return `<h2>Kursinhalte</h2><p class="s">Alle Anleitungen aus deinen Kursen zum Nachlesen.</p>${gr.map(([n, l]) => `<h3 id="ws-k-${e(n)}" class="wsz">${wkName(n)}</h3>${l.map(kursZeile).join('')}`).join('')}${kurse.length ? '' : '<p>Keine Kurse gefunden.</p>'}`; };
+    const kursTeil = () => { const gr = [...Object.entries(KATW), ['', 'Weitere']].map(([k, n]) => [n, kurse.filter(c => (KATW[c.kat] ? c.kat : 'spiel') == k).sort((x, y) => (x.phase || 99) - (y.phase || 99) || x.titel.localeCompare(y.titel, 'de'))]).filter(([, l]) => l.length); return `<h2>Kursinhalte</h2><p class="s">Alle Anleitungen aus deinen Kursen zum Nachlesen.</p>${gr.map(([n, l]) => `<h3 id="ws-k-${e(n)}" class="wsz">${wkName(n)}</h3>${l.map(kursZeile).join('')}`).join('')}${kurse.length ? '' : '<p>Keine Kurse gefunden.</p>'}`; };
     const artTeil = k => { const l = arts.filter(w => w.kat == k); return l.length ? `<h2 id="ws-a-${e(k)}" class="wsz">${e(k)}</h2>${l.map(w => `<button class="item" data-a="wikia" data-x="${w.id}"><div><b>${e(w.titel)}</b><small>${w.ort == 'alle' ? 'Alle Standorte' : e(w.ort)}, Stand ${fd(w.upd)}</small></div></button>`).join('')}` : ''; };
     // Sprungleiste: Knöpfe zu den Überschriften (Spiele, Prozesse, … und Wiki-Kategorien)
-    const kGr = [...Object.entries(KAT), ['', 'Weitere']].map(([k, n]) => [n, kurse.filter(c => (KAT[c.kat] ? c.kat : 'spiel') == k).length]).filter(([, n]) => n);
+    const kGr = [...Object.entries(KATW), ['', 'Weitere']].map(([k, n]) => [n, kurse.filter(c => (KATW[c.kat] ? c.kat : 'spiel') == k).length]).filter(([, n]) => n);
     const sprung = [...(wahl && wahl != K_ ? [] : kGr.map(([n]) => ['ws-k-' + n, wkName(n)])), ...(wahl ? [] : kats.filter(k => arts.some(w => w.kat == k)).map(k => ['ws-a-' + k, k]))];
     const leiste = sprung.length > 1 ? `<div class="wsl" role="navigation" aria-label="Springen zu">${sprung.map(([id, n]) => `<button data-a="wsprung" data-x="${e(id)}">${e(n)}</button>`).join('')}</div>` : '';
     const inhalt = wahl == K_ ? kursTeil() : wahl ? artTeil(wahl) || '<p>Nichts gefunden.</p>' : kats.map(artTeil).join('') + kursTeil();

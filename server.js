@@ -175,23 +175,31 @@ function kursNummern() {
 const course = r => r && { ...r, orte: J(r.orte, ORTE), t: J(r.t, {}), fragen: J(r.fragen, []), praxis: J(r.praxis, []) };
 // ---------- Präsentationsmodus (nur COO schaltet ihn; Redaktion sieht immer die echten Daten) ----------
 // Blendet Beispiel-Prozesse und realistische Fortschritte ein. Es wird nichts in die Datenbank geschrieben.
-const DEMO_PROZ = require('./demo-prozesse');
+const DEMO_PROZ = require('./demo-prozesse'), DEMO_SL = require('./demo-sl-onboarding');
 const zufall = s => parseInt(crypto.createHash('md5').update(String(s)).digest('hex').slice(0, 8), 16) / 0xffffffff;
 function demoEinmischen(kurse, leute, pr) {
   const T = today(), maxP = Math.max(0, ...q("SELECT nr FROM courses WHERE nr LIKE 'P-%'").map(x => +String(x.nr).slice(2) || 0));
   DEMO_PROZ.forEach(([titel, kurz, setup, ablauf, regeln, tipps], i) => kurse.push({ id: -(i + 1), demo: 1, nr: 'P-' + String(maxP + i + 1).padStart(3, '0'), titel, kat: 'prozess', art: 'info', phase: 0, tag: T - 420 + i * 9, frist: 7, pfrist: 21, orte: ORTE, version: 1, status: 'live',
     t: { kurz, setup: setup.join('\n'), ablauf: ablauf.join('\n'), punkte: '', regeln: regeln.join('\n'), tipps: tipps.join('\n'), neu: '' }, fragen: [], praxis: [], video: null, vtt: null }));
+  // Onboarding für Standortleitungen (nur für Standortleitung und COO sichtbar)
+  DEMO_SL.forEach(([titel, kurz, setup, ablauf, regeln, tipps, art], i) => kurse.push({ id: -(1001 + i), demo: 1, nurRolle: 'sl', nr: 'L-' + String(i + 1).padStart(3, '0'), titel, kat: 'leitung', art: art || 'info', phase: 0, tag: T - 300 + i, frist: 14, pfrist: 21, orte: ORTE, version: 1, status: 'live',
+    t: { kurz, setup: setup.join('\n'), ablauf: ablauf.join('\n'), punkte: '', regeln: regeln.join('\n'), tipps: tipps.join('\n'), neu: '' }, fragen: [], praxis: art ? ['Ablauf sicher und selbstständig umgesetzt', 'Team klar angeleitet', 'Sicherheit jederzeit im Blick'] : [], video: null, vtt: null }));
   const neueste = kurse.filter(c => !c.demo).sort((a, b) => (b.tag || 0) - (a.tag || 0)).slice(0, 3);
+  // Lena (Standortleitung Hamburg) steht bei etwa 95 %: die letzten Leitungsthemen sind noch offen
+  const lena = leute.find(p => p.rolle == 'sl' && p.ort == 'Hamburg' && /^lena/i.test(p.name || '')) || leute.find(p => p.rolle == 'sl' && p.ort == 'Hamburg');
+  const slK = kurse.filter(c => c.nurRolle == 'sl'), lenaOffen = new Set(slK.slice(-Math.max(1, Math.round(kurse.filter(c => !c.nurRolle || c.nurRolle == 'sl').length * 0.05))).map(c => c.id));
+  const coo = leute.find(p => p.rolle == 'coo')?.id || null;
   for (const p of leute) {
     if (p.vorab || p.rolle == 'coo' || p.status != 'aktiv') continue;
     // etwa jede achte Person hat noch 1 bis 3 der neuesten echten Kurse offen
-    const offen = zufall(p.id + 'offen') < 0.12 ? new Set(neueste.slice(0, 1 + Math.floor(zufall(p.id + 'n') * 3)).map(c => c.id)) : new Set();
+    const offen = p.rolle == 'sl' ? (p === lena ? lenaOffen : new Set()) : zufall(p.id + 'offen') < 0.12 ? new Set(neueste.slice(0, 1 + Math.floor(zufall(p.id + 'n') * 3)).map(c => c.id)) : new Set();
     const pruefer = leute.find(x => x.ort == p.ort && ['tl', 'sl'].includes(x.rolle) && x.id != p.id)?.id || null;
     for (const c of kurse) {
-      const k = p.id + '|' + c.id, alt = pr[k]; if (alt?.quiz && (c.art != 'training' || alt.px)) continue; if (!c.demo && offen.has(c.id)) continue;
+      if (c.nurRolle && c.nurRolle != p.rolle) continue;
+      const k = p.id + '|' + c.id, alt = pr[k]; if (alt?.quiz && (c.art != 'training' || alt.px)) continue; if ((!c.demo || c.nurRolle) && offen.has(c.id)) continue;
       // Quiz und Praxis in Tagen (wie echte Einträge), immer innerhalb der Frist, damit niemand als „zu spät“ erscheint
       const ab = Math.max(c.tag || 0, p.start || 0, T - 700), quiz = Math.min(T - 1, ab + 1 + Math.floor(zufall(k) * 4)), px = c.art == 'training' ? Math.min(T, quiz + 1 + Math.floor(zufall(k + 'p') * 4)) : null;
-      pr[k] = { pid: p.id, cid: c.id, views: 1 + Math.floor(zufall(k + 'v') * 2), last: quiz * 864e5 + (10 + Math.floor(zufall(k + 'h') * 10)) * 3600e3, vers: zufall(k + 'x') < 0.2 ? 2 : 1, quiz, px, pv: c.art == 'training' ? pruefer : null, neuab: null };
+      pr[k] = { pid: p.id, cid: c.id, views: 1 + Math.floor(zufall(k + 'v') * 2), last: quiz * 864e5 + (10 + Math.floor(zufall(k + 'h') * 10)) * 3600e3, vers: zufall(k + 'x') < 0.2 ? 2 : 1, quiz, px, pv: c.art == 'training' ? (c.nurRolle ? coo : pruefer) : null, neuab: null };
     }
   }
 }
@@ -210,7 +218,8 @@ function model(o = {}) {
   const onbFuer = (p, c) => c.phase && (!bestand(p) || pfl.has(p.id + '|' + c.id));
   const done = (p, c) => { const g = G(p, c); return !!g.quiz && (c.art != 'training' || !!g.px || p.rolle == 'coo'); };
   const phase = p => { if (p.rolle == 'coo') return 0; for (let n = 1; n <= phasen.length; n++) if (onb.some(c => c.phase == n && onbFuer(p, c) && !done(p, c))) return n; return 0; };
-  const zug = p => { if (p.rolle == 'coo') return kurse; const f = phase(p); if (p.vorab) return kurse.filter(c => c.phase && phasen[c.phase - 1]?.vor || !!pr[p.id + '|' + c.id]); return kurse.filter(c => (c.phase ? (onbFuer(p, c) && (!f || c.phase <= f)) : (c.orte.includes(p.ort) && (!f || bestand(p)) && c.tag >= (p.start || 0) - 0) ) || !!pr[p.id + '|' + c.id]); };
+  const zug = p => zug0(p).filter(c => !c.nurRolle).concat(p.rolle == 'sl' || p.rolle == 'coo' ? kurse.filter(c => c.nurRolle == p.rolle || (p.rolle == 'coo' && c.nurRolle)) : []);
+  const zug0 = p => { if (p.rolle == 'coo') return kurse; const f = phase(p); if (p.vorab) return kurse.filter(c => c.phase && phasen[c.phase - 1]?.vor || !!pr[p.id + '|' + c.id]); return kurse.filter(c => (c.phase ? (onbFuer(p, c) && (!f || c.phase <= f)) : (c.orte.includes(p.ort) && (!f || bestand(p)) && c.tag >= (p.start || 0) - 0) ) || !!pr[p.id + '|' + c.id]); };
   const T0 = today();
   const dienstag = d => d + ((2 - (d + 4) % 7 + 7) % 7); // Fristen für Neuerungen enden immer an einem Dienstag, 23:59 Uhr
   const due = (p, c) => c.phase && bestand(p) ? dienstag((pflT[p.id + '|' + c.id] || T0) + 7) : c.phase ? (phasen[c.phase - 1]?.vor ? (p.start || today()) + phasen[c.phase - 1].tage : (p.fest || p.start || today()) + phasen.slice(0, c.phase).filter(x => !x.vor).reduce((a, x) => a + x.tage, 0)) : dienstag(Math.max(G(p, c).neuab || 0, c.tag, p.start || 0) + Math.max(7, c.frist));
@@ -495,7 +504,7 @@ app.get('/api/state', auth, (req, res) => {
   const alsP = ['coo', 'red'].includes(me.rolle) && req.query.als == 'person' ? M.leute.find(p => p.id == String(req.query.pid || '') && p.rolle != 'coo' && p.status == 'aktiv') : null;
   if (alsP) me = { ...q1('SELECT * FROM people WHERE id=?', alsP.id), ...alsP, ds: 1 };
   if (als) { const ort = ORTE.includes(req.query.ort) ? req.query.ort : ORTE[0]; me = { ...me, rolle: als == 'vorab' ? 'gm' : als, ort, vorab: als == 'vorab' ? 1 : null };
-    const zug0 = M.zug; M.zug = p => p.id != me.id ? zug0(p) : M.kurse.filter(c => als == 'vorab' ? c.phase && M.phasen[c.phase - 1]?.vor : (c.orte || []).includes(ort) || c.phase); }
+    const zug0 = M.zug; M.zug = p => p.id != me.id ? zug0(p) : M.kurse.filter(c => (!c.nurRolle || c.nurRolle == als) && (als == 'vorab' ? c.phase && M.phasen[c.phase - 1]?.vor : (c.orte || []).includes(ort) || c.phase)); }
   const leute = M.leute.filter(p => p.rolle != 'coo' && sieht(me, p)).concat(me.rolle == 'coo' ? [] : []);
   const vis = new Set([...leute.map(p => p.id), me.id]);
   const meP = M.leute.find(p => p.id == me.id) || me;
