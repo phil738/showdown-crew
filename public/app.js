@@ -1,6 +1,6 @@
 {
 // Passen Seitenvorlage und App-Logik nicht zusammen (alter Zwischenspeicher), höchstens einmal je Version neu laden. Die App startet in jedem Fall.
-const CREW_V = '106';
+const CREW_V = '107';
 try { if (document.querySelector('meta[name=crew-v]')?.content !== CREW_V && localStorage.getItem('crew-rl') !== CREW_V) { localStorage.setItem('crew-rl', CREW_V); setTimeout(() => location.reload(), 50); } } catch {}
 const $ = id => document.getElementById(id), app = $('app');
 const e = x => String(x ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -34,6 +34,8 @@ const wkName = n => n == 'Spiel' ? 'Spiele' : n == 'Prozess' ? 'Prozesse' : n ==
 const TKI = '<path d="M3 10v4a1 1 0 0 0 1 1h2l5 4V5L6 9H4a1 1 0 0 0-1 1z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/>';
 // Kennung im Editor: vorhandene passende Nummer, sonst die nächste freie (S, BS, P)
 const kennung = d => { if (!d.kat && !d.nr) return 'automatisch'; const p = (d.kat || 'spiel') == 'prozess' ? 'P' : d.buzzer ? 'BS' : 'S', m = /^(BS|S|P)\d{3,}$/.exec(d.nr || ''); return d.nr_manuell && d.nr ? d.nr : m && m[1] == p ? d.nr : (S.naechsteNr || {})[p] || p + '…'; };
+// Rundes Vorschaubild aus dem Kursvideo (ohne Video: Symbol der Kategorie)
+const kth = c => c.thumbUrl ? `<img class="kth" src="${e(c.thumbUrl)}" alt="" loading="lazy">` : `<span class="kth leer" aria-hidden="true">${I(c.kat == 'prozess' ? AICON.ablauf : c.buzzer ? BUZZ : AICON.punkte)}</span>`;
 const isAdm = () => ['coo', 'red'].includes(S.me.rolle);  // COO und Redaktion pflegen Inhalte
 const ROLLE_N = { sl: 'Standortleitung', tl: 'Teamlead', gm: 'Game Master', vorab: 'Vorab-Onboarding' }, ROLLE_ALLE = { ...ROLLE_N, coo: 'COO', red: 'Redaktion' };
 async function api(url, body, method) {
@@ -104,7 +106,7 @@ function einladung() { return `<div class="login"><div><img src="/logo-hell.png"
 function login() {
   return `<div class="login"><div><img src="/logo-hell.png" alt="Showdown"><h1 style="color:#fff;text-align:center;font-size:26px">Crew</h1><form id="lf"><label for="nr">Personalnummer oder E-Mail</label><input id="nr" autocomplete="username" autocapitalize="none" required><label for="pin">PIN</label><input id="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="current-password" required><p id="le" style="color:#ffc9b0;margin:8px 0"></p><button class="btn go" style="width:100%">Anmelden</button></form><button class="back" style="color:var(--b);margin-top:10px" data-a="pinweg">PIN vergessen?</button>${standalone ? '' : installHilfe}</div></div>`;
 }
-const kI = (c, p = S.me) => { const k = kk(p, c); return `<button class="item" data-a="kurs" data-x="${c.id}"><div><b>${nrB(c)}${e(c.titel)}</b><small>${KATW[c.kat] ? KATW[c.kat] + ', ' : ''}${c.video ? (c.art == 'training' ? 'Video, Quiz, Praxis' : 'Video, Quiz') : (c.art == 'training' ? 'Anleitung, Quiz, Praxis' : 'Anleitung, Quiz')}${(k.st == 'late' || k.st == 'open') && p.rolle != 'coo' ? ', bis ' + fd(k.due) : ''}${c.version > 1 ? ', Version ' + c.version : ''}</small>${c.video || c.demo ? '' : '<span class="vfb">Video folgt</span>'}</div>${tag(k.st)}</button>`; };
+const kI = (c, p = S.me) => { const k = kk(p, c); return `<button class="item" data-a="kurs" data-x="${c.id}">${kth(c)}<div><b>${nrB(c)}${e(c.titel)}</b><small>${KATW[c.kat] ? KATW[c.kat] + ', ' : ''}${c.video ? (c.art == 'training' ? 'Video, Quiz, Praxis' : 'Video, Quiz') : (c.art == 'training' ? 'Anleitung, Quiz, Praxis' : 'Anleitung, Quiz')}${(k.st == 'late' || k.st == 'open') && p.rolle != 'coo' ? ', bis ' + fd(k.due) : ''}${c.version > 1 ? ', Version ' + c.version : ''}</small>${c.video || c.demo ? '' : '<span class="vfb">Video folgt</span>'}</div>${tag(k.st)}</button>`; };
 const kopfB = l => { const n = l.filter(p => p.ps == 'late').length; return n ? `${n} ${n == 1 ? 'Person ist' : 'Personen sind'} überfällig` : 'Niemand ist überfällig'; };
 const offen = p => Object.values(p.k).filter(k => k.st != 'ok').length;
 const pZ = l => `<div class="scroll"><table><thead><tr><th>Person</th><th class="hm">Standort</th><th class="hm">Rolle</th><th>Status</th><th class="n">Offen</th></tr></thead><tbody>${l.map(p => `<tr data-a="person" data-x="${e(p.id)}" tabindex="0"><td><b>${e(p.name)}</b>${p.phase ? `<br><small>Onboarding Phase ${p.phase}</small>` : ''}${p.wdh ? '<br><small class="late">Wiederholt zu spät</small>' : ''}</td><td class="hm">${e(p.ort)}</td><td class="hm">${p.vorab ? 'Vorab-Onboarding' : S.rolle[p.rolle]}</td><td>${tag(p.ps)}</td><td class="n">${offen(p)}</td></tr>`).join('')}</tbody></table></div>${l.length ? '' : '<p>Niemand gefunden.</p>'}`;
@@ -236,7 +238,7 @@ const SC = {
     const arts = S.wiki.filter(w => passt(w.titel + ' ' + w.kat + ' ' + w.text)), kurse = kursL.filter(c => passt((c.nr || '') + ' ' + c.titel + ' ' + Object.values(c.t).join(' ')));
     const kats = [...new Set(S.wiki.map(w => w.kat))].sort((x, y) => x.localeCompare(y, 'de')), K_ = 'Kursinhalte', wahl = F.wk;
     const kachel = (k, n) => `<button class="wk${wahl == k ? ' an' : ''}" data-a="wkat" data-x="${e(k)}"><b>${e(k)}</b><small>${n} ${n == 1 ? 'Eintrag' : 'Einträge'}</small></button>`;
-    const kursZeile = c => `<button class="item" data-a="kurs" data-x="${c.id}"><div><b>${nrB(c)}${e(c.titel)}</b><small>${c.phase ? 'Onboarding, ' + e(S.phasen[c.phase - 1]?.n || '') : 'Neuerung vom ' + fd(c.tag)}${c.version > 1 ? ', Version ' + c.version : ''}</small></div></button>`;
+    const kursZeile = c => `<button class="item" data-a="kurs" data-x="${c.id}">${kth(c)}<div><b>${nrB(c)}${e(c.titel)}</b><small>${c.phase ? 'Onboarding, ' + e(S.phasen[c.phase - 1]?.n || '') : 'Neuerung vom ' + fd(c.tag)}${c.version > 1 ? ', Version ' + c.version : ''}</small></div></button>`;
     const kursTeil = () => { const gr = [...Object.entries(KATW), ['', 'Weitere']].map(([k, n]) => [n, kurse.filter(c => (KATW[c.kat] ? c.kat : 'spiel') == k).sort((x, y) => (x.phase || 99) - (y.phase || 99) || x.titel.localeCompare(y.titel, 'de'))]).filter(([, l]) => l.length); return `<h2>Kursinhalte</h2><p class="s">Alle Anleitungen aus deinen Kursen zum Nachlesen.</p>${gr.map(([n, l]) => `<h3 id="ws-k-${e(n)}" class="wsz">${wkName(n)}</h3>${l.map(kursZeile).join('')}`).join('')}${kurse.length ? '' : '<p>Keine Kurse gefunden.</p>'}`; };
     const artTeil = k => { const l = arts.filter(w => w.kat == k); return l.length ? `<h2 id="ws-a-${e(k)}" class="wsz">${e(k)}</h2>${l.map(w => `<button class="item" data-a="wikia" data-x="${w.id}"><div><b>${e(w.titel)}</b><small>${w.ort == 'alle' ? 'Alle Standorte' : e(w.ort)}, Stand ${fd(w.upd)}</small></div></button>`).join('')}` : ''; };
     // Sprungleiste: Knöpfe zu den Überschriften (Spiele, Prozesse, … und Wiki-Kategorien)

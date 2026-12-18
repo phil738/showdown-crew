@@ -41,7 +41,7 @@ try { db.exec('ALTER TABLE courses ADD COLUMN nr TEXT'); } catch {}
 try { db.exec('ALTER TABLE people ADD COLUMN redaktion INTEGER'); } catch {}
 // Redaktion als Zusatzrecht: wer schon einen Standort hat (z. B. Game Master), behält seine Rolle und bekommt die Redaktion dazu
 db.exec("UPDATE people SET redaktion=1,rolle='gm' WHERE rolle='red' AND ort IS NOT NULL AND ort!='alle'");
-for (const c of ['quelle TEXT', 'quizq TEXT', 'quelltext TEXT', 'nr_manuell INTEGER', 'buzzer INTEGER']) try { db.exec('ALTER TABLE courses ADD COLUMN ' + c); } catch {}
+for (const c of ['quelle TEXT', 'quizq TEXT', 'quelltext TEXT', 'nr_manuell INTEGER', 'buzzer INTEGER', 'thumb TEXT']) try { db.exec('ALTER TABLE courses ADD COLUMN ' + c); } catch {}
 const KATS = { spiel: 'Spiel', prozess: 'Prozess' };
 db.exec("UPDATE courses SET vbearb=NULL WHERE vbearb='läuft'");
 db.exec('CREATE TABLE IF NOT EXISTS ki_fragen(id INTEGER PRIMARY KEY AUTOINCREMENT,pid TEXT,ort TEXT,frage TEXT,antwort TEXT,quellen TEXT,offen INTEGER,ts INTEGER)');
@@ -165,6 +165,14 @@ const praefix = c => c.kat == 'prozess' ? 'P' : c.buzzer ? 'BS' : 'S';
 const NR_RE = /^(BS|S|P)(\d{3,})$/;
 // Einmalig: nur noch Spiel und Prozess; alle Kurse in fortlaufender Reihenfolge neu nummerieren
 if (!getS('nr_neu_2027', 0)) { db.exec("UPDATE courses SET kat='prozess' WHERE kat='standard'"); db.exec("UPDATE courses SET kat='spiel' WHERE kat IS NULL OR kat=''"); db.exec("UPDATE courses SET nr=NULL,nr_manuell=NULL WHERE status!='archiv'"); setS('nr_neu_2027', 1); }
+// Rundes Vorschaubild je Kurs (für Listen und Wiki): ein Standbild nach etwa einem Drittel des Videos, 160×160
+async function kursThumb(id, video, dauer) {
+  const name = `k${id}-th${Date.now().toString(36)}.jpg`, ziel = path.join(DATA, 'videos', name), alt = q1('SELECT thumb FROM courses WHERE id=?', id)?.thumb;
+  try { await ff(['-ss', String(Math.max(0.5, (+dauer || 6) / 3)), '-i', video, '-frames:v', '1', '-vf', "scale='if(gt(iw,ih),-2,160)':'if(gt(iw,ih),160,-2)',crop=160:160", '-q:v', '4', '-y', ziel]);
+    if (!fs.existsSync(ziel)) return; run('UPDATE courses SET thumb=? WHERE id=?', name, id); if (alt) try { fs.unlinkSync(path.join(DATA, 'videos', alt)); } catch {} } catch (e) { log('Vorschaubild fehlgeschlagen', id, e.message); }
+}
+// Fehlende Vorschaubilder für bestehende Kurse nachholen (nacheinander, kurz nach dem Start)
+setTimeout(async () => { for (const c of q("SELECT id,video,dauer FROM courses WHERE video IS NOT NULL AND thumb IS NULL AND status!='archiv'")) { const v = path.join(DATA, 'videos', path.basename(c.video)); if (fs.existsSync(v)) await kursThumb(c.id, v, c.dauer); } }, 20e3);
 function kursNummern() {
   const alle = q("SELECT id,kat,buzzer,nr,nr_manuell,status FROM courses WHERE NOT (status='entwurf' AND titel='') ORDER BY id"), next = {};  // leere Entwürfe bekommen noch keine Nummer
   for (const c of alle) { const m = NR_RE.exec(c.nr || ''); if (m) next[m[1]] = Math.max(next[m[1]] || 0, +m[2]); }
@@ -180,7 +188,7 @@ function kursNummern() {
 }
 // Nächste freie Kennung je Präfix (Anzeige im Editor)
 const naechsteNr = () => { const n = { S: 0, BS: 0, P: 0 }; for (const c of q('SELECT nr FROM courses WHERE nr IS NOT NULL')) { const m = NR_RE.exec(c.nr); if (m) n[m[1]] = Math.max(n[m[1]], +m[2]); } return Object.fromEntries(Object.entries(n).map(([k, v]) => [k, k + String(v + 1).padStart(3, '0')])); };
-const course = r => r && { ...r, orte: J(r.orte, ORTE), t: J(r.t, {}), fragen: J(r.fragen, []), praxis: J(r.praxis, []) };
+const course = r => r && { ...r, thumbUrl: r.thumb ? '/media/' + r.thumb : null, orte: J(r.orte, ORTE), t: J(r.t, {}), fragen: J(r.fragen, []), praxis: J(r.praxis, []) };
 // ---------- Präsentationsmodus (nur COO schaltet ihn; Redaktion sieht immer die echten Daten) ----------
 // Blendet Beispiel-Prozesse und realistische Fortschritte ein. Es wird nichts in die Datenbank geschrieben.
 const DEMO_PROZ = require('./demo-prozesse'), DEMO_SL = require('./demo-sl-onboarding');
@@ -453,6 +461,7 @@ async function pump() {
     await ff(['-i', raw, '-vn', '-ac', '1', '-ar', '16000', '-b:a', '32k', mp3]);
     const dauer = await dauerVon(path.join(DATA, 'videos', out));
     run("UPDATE courses SET video=?,dauer=?,hinweis='Untertitel, Anleitung und Quiz werden erstellt …' WHERE id=?", out, dauer, id);
+    await kursThumb(id, path.join(DATA, 'videos', out), dauer);
     try { fs.unlinkSync(raw); } catch {}
     if ((await kiAusVideo(id, mp3)) !== true) return;  // wartet auf Wahl, Fehler oder neuer Versuch später (Warteschlange läuft über finally weiter)
     const coo = q1("SELECT * FROM people WHERE rolle='coo' AND status='aktiv'"); if (coo) notify(coo, null, 'Kurs bereit zur Prüfung', `Dein Video ist verarbeitet. Bitte prüfe Anleitung und Quiz und gib den Kurs frei.`, { mail: false, url: '/#kurs-' + id });
@@ -1077,12 +1086,23 @@ app.get('/api/ticker/neu', auth, (req, res) => res.json({ n: q1('SELECT count(*)
 function tickerDemo(me) {
   const sl = o => q1("SELECT name FROM people WHERE rolle='sl' AND status='aktiv' AND ort=? ORDER BY name LIMIT 1", o)?.name;
   const t0 = Math.floor(Date.now() / 60e3) * 60e3, M = 60e3, gl = +getS('tkdemo|' + me.id, 0);
-  const o = me.ort && me.ort != 'alle' ? me.ort : ORTE[0];
+  const o = me.ort && me.ort != 'alle' ? me.ort : ORTE[0], coo = q1("SELECT name FROM people WHERE rolle='coo' AND status='aktiv'")?.name, H = 60 * M, T = 24 * H;
+  const and = ORTE.filter(x => x != o), o2 = and[0] || o, o3 = and[1] || o;
   return [
     [12 * M, 'Gruppe Becker hat abgesagt', 'Die Gruppe Becker (19:00 Uhr) hat telefonisch abgesagt. Zuständiger Game Master: bitte die Checkliste „Gruppe nicht erschienen“ ausfüllen.', 'Telefon-KI', null, o],
     [55 * M, 'Gruppe Schneider kommt später', 'Die Gruppe Schneider (18:30 Uhr) steht im Stau und kommt ca. 20 Minuten später.', 'Telefon-KI', null, o],
-    [3 * 60 * M, 'Neuer Glühwein kommt um 16 Uhr', 'Heute um 16 Uhr wird neuer Glühwein geliefert. Bitte annehmen und im Lager einräumen.', 'Standortleitung ' + o, sl(o), o]
-  ].map(([vor, titel, text, quelle, von, ort], i) => ({ id: -(i + 1), ts: t0 - vor, titel, text, quelle, von: von || null, ort, gelesen: t0 - vor <= gl || i > 1 ? 1 : null }));
+    [2 * H, 'Zwei Personen mehr bei Gruppe Yilmaz', 'Die Gruppe Yilmaz (20:00 Uhr) kommt mit 12 statt 10 Personen. Bitte zwei Plätze mehr einplanen.', 'Telefon-KI', null, o],
+    [3 * H, 'Neuer Glühwein kommt um 16 Uhr', 'Heute um 16 Uhr wird neuer Glühwein geliefert. Bitte annehmen und im Lager einräumen.', 'Standortleitung ' + o, sl(o), o],
+    [5 * H, 'Kindergeburtstag um 15 Uhr', 'In der Gruppe Wagner hat Lena Geburtstag (10 Jahre). Eine Nussallergie ist angemeldet, bitte nussfreie Muffins bereitlegen.', 'Telefon-KI', null, o],
+    [T + 2 * H, 'Parkplatz gesperrt', 'Morgen ist der Parkplatz vor dem Eingang wegen Bauarbeiten gesperrt. Gäste bitte auf das Parkhaus in der Nebenstraße hinweisen.', 'Standortleitung ' + o, sl(o), o],
+    [T + 5 * H, 'Firmenfeier Nordlicht', 'Die Firma Nordlicht (Freitag, 18:00 Uhr, 32 Personen) bringt eigene Teamshirts mit. Bitte Teams nach Shirtfarben einteilen.', 'Telefon-KI', null, o2],
+    [T + 7 * H, 'Neue Spielvariante ist online', 'Für „Zeitbombe“ gibt es eine neue Variante für große Gruppen. Bitte bis Sonntag den Kurs in der App ansehen.', 'COO', coo, null],
+    [2 * T + H, 'Gruppe Klein kommt 30 Minuten früher', 'Die Gruppe Klein (17:00 Uhr) ist früher da und wartet in der Lounge. Bitte Getränke anbieten.', 'Telefon-KI', null, o3],
+    [2 * T + 4 * H, 'Kühlschrank 3 wieder in Ordnung', 'Der Techniker war da, Kühlschrank 3 kühlt wieder. Getränke können zurückgeräumt werden.', 'Standortleitung ' + o2, sl(o2), o2],
+    [3 * T + 2 * H, 'Teamabend am Donnerstag', 'Am Donnerstag ab 21 Uhr gibt es Pizza für alle, die Schicht hatten. Danke für eine starke Woche!', 'Standortleitung ' + o, sl(o), o],
+    [4 * T + 3 * H, 'Absage wegen Krankheit', 'Die Gruppe Hoffmann (Samstag, 14:00 Uhr) hat wegen Krankheit abgesagt. Der Slot ist wieder frei.', 'Telefon-KI', null, o3],
+    [5 * T + 6 * H, 'Neue Getränkepreise ab Montag', 'Ab Montag gelten die neuen Getränkepreise. Die Übersicht findest du unter „Preise & Änderungen“.', 'COO', coo, null]
+  ].map(([vor, titel, text, quelle, von, ort], i) => ({ id: -(i + 1), ts: t0 - vor, titel, text, quelle, von: von || null, ort, gelesen: t0 - vor <= gl || i > 2 ? 1 : null }));
 }
 function tickerState(me, demo) {
   let liste = q('SELECT t.id,t.ts,t.titel,t.text,t.quelle,t.von,t.ort,a.gelesen FROM ticker_an a JOIN ticker t ON t.id=a.tid WHERE a.pid=? ORDER BY t.ts DESC LIMIT 60', me.id);
