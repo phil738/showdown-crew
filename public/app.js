@@ -1,6 +1,6 @@
 {
 // Passen Seitenvorlage und App-Logik nicht zusammen (alter Zwischenspeicher), höchstens einmal je Version neu laden. Die App startet in jedem Fall.
-const CREW_V = '109';
+const CREW_V = '110';
 try { if (document.querySelector('meta[name=crew-v]')?.content !== CREW_V && localStorage.getItem('crew-rl') !== CREW_V) { localStorage.setItem('crew-rl', CREW_V); setTimeout(() => location.reload(), 50); } } catch {}
 const $ = id => document.getElementById(id), app = $('app');
 const e = x => String(x ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -236,16 +236,16 @@ const SC = {
   wiki() {
     const qq = (F.w || '').toLowerCase(), kursL = (isAdm() ? S.kurse : mine()), passt = t => !qq || t.toLowerCase().includes(qq);
     const arts = S.wiki.filter(w => passt(w.titel + ' ' + w.kat + ' ' + w.text)), kurse = kursL.filter(c => passt((c.nr || '') + ' ' + c.titel + ' ' + Object.values(c.t).join(' ')));
-    const kats = [...new Set(S.wiki.map(w => w.kat))].sort((x, y) => x.localeCompare(y, 'de')), K_ = 'Kursinhalte', K_BZ = 'Buzzer-Spiele', wahl = F.wk, bzL = kurse.filter(c => c.buzzer);
+    const kats = [...new Set(S.wiki.map(w => w.kat))].sort((x, y) => x.localeCompare(y, 'de')), K_ = 'Kursinhalte', K_BZ = 'Buzzer Zone', wahl = F.wk, bzL = kurse.filter(c => c.buzzer);
     const kachel = (k, n) => `<button class="wk${wahl == k ? ' an' : ''}" data-a="wkat" data-x="${e(k)}"><b>${e(k)}</b><small>${n} ${n == 1 ? 'Eintrag' : 'Einträge'}</small></button>`;
     const kursZeile = c => `<button class="item" data-a="kurs" data-x="${c.id}">${kth(c)}<div><b>${nrB(c)}${e(c.titel)}${c.buzzer ? '<span class="bztag">Buzzer</span>' : ''}</b><small>${c.phase ? 'Onboarding, ' + e(S.phasen[c.phase - 1]?.n || '') : 'Neuerung vom ' + fd(c.tag)}${c.version > 1 ? ', Version ' + c.version : ''}</small></div></button>`;
-    const kursTeil = () => { const gr = [...Object.entries(KATW), ['', 'Weitere']].map(([k, n]) => [n, kurse.filter(c => (KATW[c.kat] ? c.kat : 'spiel') == k).sort((x, y) => (x.phase || 99) - (y.phase || 99) || x.titel.localeCompare(y.titel, 'de'))]).filter(([, l]) => l.length); return `<h2>Kursinhalte</h2><p class="s">Alle Anleitungen aus deinen Kursen zum Nachlesen.</p>${gr.map(([n, l]) => `<h3 id="ws-k-${e(n)}" class="wsz">${wkName(n)}</h3>${l.map(kursZeile).join('')}`).join('')}${kurse.length ? '' : '<p>Keine Kurse gefunden.</p>'}`; };
+    const kursTeil = () => { const gr = [['spiel', 'Spiel'], ['buzzer', 'Buzzer Zone'], ...Object.entries(KATW).filter(([k]) => k != 'spiel'), ['', 'Weitere']].map(([k, n]) => [n, kurse.filter(c => (c.buzzer ? 'buzzer' : KATW[c.kat] ? c.kat : 'spiel') == k).sort((x, y) => (x.phase || 99) - (y.phase || 99) || x.titel.localeCompare(y.titel, 'de'))]).filter(([, l]) => l.length); return `<h2>Kursinhalte</h2><p class="s">Alle Anleitungen aus deinen Kursen zum Nachlesen.</p>${gr.map(([n, l]) => `<h3 id="ws-k-${e(n)}" class="wsz">${wkName(n)}</h3>${l.map(kursZeile).join('')}`).join('')}${kurse.length ? '' : '<p>Keine Kurse gefunden.</p>'}`; };
     const artTeil = k => { const l = arts.filter(w => w.kat == k); return l.length ? `<h2 id="ws-a-${e(k)}" class="wsz">${e(k)}</h2>${l.map(w => `<button class="item" data-a="wikia" data-x="${w.id}"><div><b>${e(w.titel)}</b><small>${w.ort == 'alle' ? 'Alle Standorte' : e(w.ort)}, Stand ${fd(w.upd)}</small></div></button>`).join('')}` : ''; };
     // Sprungleiste: Knöpfe zu den Überschriften (Spiele, Prozesse, … und Wiki-Kategorien)
-    const kGr = [...Object.entries(KATW), ['', 'Weitere']].map(([k, n]) => [n, kurse.filter(c => (KATW[c.kat] ? c.kat : 'spiel') == k).length]).filter(([, n]) => n);
+    const kGr = [['spiel', 'Spiel'], ['buzzer', 'Buzzer Zone'], ...Object.entries(KATW).filter(([k]) => k != 'spiel'), ['', 'Weitere']].map(([k, n]) => [n, kurse.filter(c => (c.buzzer ? 'buzzer' : KATW[c.kat] ? c.kat : 'spiel') == k).length]).filter(([, n]) => n);
     const sprung = [...(wahl && wahl != K_ ? [] : kGr.map(([n]) => ['ws-k-' + n, wkName(n)])), ...(wahl ? [] : kats.filter(k => arts.some(w => w.kat == k)).map(k => ['ws-a-' + k, k]))];
     const leiste = sprung.length > 1 ? `<div class="wsl" role="navigation" aria-label="Springen zu">${sprung.map(([id, n]) => `<button data-a="wsprung" data-x="${e(id)}">${e(n)}</button>`).join('')}</div>` : '';
-    const bzTeil = () => `<h2>Buzzer-Spiele</h2>${bzL.sort((x, y) => x.titel.localeCompare(y.titel, 'de')).map(kursZeile).join('') || '<p>Keine Buzzer-Spiele gefunden.</p>'}`;
+    const bzTeil = () => `<h2>Buzzer Zone</h2>${bzL.sort((x, y) => x.titel.localeCompare(y.titel, 'de')).map(kursZeile).join('') || '<p>Keine Buzzer-Spiele gefunden.</p>'}`;
     const inhalt = wahl == K_BZ ? bzTeil() : wahl == K_ ? kursTeil() : wahl ? artTeil(wahl) || '<p>Nichts gefunden.</p>' : kats.map(artTeil).join('') + kursTeil();
     return `<div class="nar"><div class="row sp"><h1>Wiki</h1>${darfR().length ? '<button class="btn go" data-a="wneu">Neuer Artikel</button>' : ''}</div><p>Alles zum Nachschlagen: Grundwissen, Gästefragen und die Inhalte aller Kurse.</p><input id="wq" placeholder="Im Wiki suchen" aria-label="Im Wiki suchen" value="${e(F.w)}" style="margin:6px 0 12px"><div id="wl"><div class="wks">${kachel('', S.wiki.length + kursL.length).replace('<b></b>', '<b>Alles</b>')}${kats.map(k => kachel(k, S.wiki.filter(w => w.kat == k).length)).join('')}${kachel(K_, kursL.length)}${kursL.some(c => c.buzzer) ? kachel(K_BZ, kursL.filter(c => c.buzzer).length) : ''}</div>${wahl == K_BZ ? '' : leiste}${inhalt}</div></div>`;
   },
