@@ -90,7 +90,9 @@ Schön, dass du bald Teil unserer Crew in {{standort}} bist. In dieser App berei
 - Fragen? Oben bei „KI“ kannst du alles fragen, was in der App steht. Sonst hilft dir deine Standortleitung.
 
 Wir freuen uns auf dich!`;
-if (!getS('phasen')) setS('phasen', [{ n: 'Phase 1: Sicherheit', tage: 7 }, { n: 'Phase 2: Abläufe', tage: 14 }, { n: 'Phase 3: Spiele', tage: 21 }]);
+if (!getS('phasen')) setS('phasen', [{ n: 'Beginner', tage: 7 }, { n: 'Advanced', tage: 14 }, { n: 'Expert', tage: 21 }]);
+// Einmalig: die drei Onboarding-Phasen heißen jetzt Beginner, Advanced, Expert („Vor dem Start“ bleibt)
+if (!getS('phasen_bae', 0)) { const ph = getS('phasen', []), haupt = ph.filter(x => !x.vor); if (haupt.length == 3) { ['Beginner', 'Advanced', 'Expert'].forEach((n, i) => haupt[i].n = n); setS('phasen', ph); } setS('phasen_bae', 1); }
 if (!q1('SELECT 1 FROM werte')) run("INSERT INTO werte(id,name,wert) VALUES('soft','Softgetränk 0,3 l','3,90 €')");
 if (!getS('getraenke1')) { run("UPDATE werte SET name='Softgetränke' WHERE id='soft' AND name='Softgetränk 0,3 l'"); for (const [id, n, w] of [['wasser', 'Wasser', '3,90 €'], ['alkohol', 'Alkoholische Getränke', '4,90 €'], ['gluehwein', 'Glühwein', '4,90 €']]) if (!q1('SELECT 1 FROM werte WHERE id=?', id)) run('INSERT INTO werte(id,name,wert) VALUES(?,?,?)', id, n, w); setS('getraenke1', 1); }
 
