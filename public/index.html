@@ -233,9 +233,10 @@ h3.ah{display:flex;align-items:center;gap:10px}h3.ah svg{width:22px;height:22px;
 #splash .sl{position:relative;width:min(62vw,280px);aspect-ratio:480/272;perspective:600px}
 #splash .sl img{position:absolute;inset:0;width:100%;height:100%;display:block}
 #splash .sf{clip-path:inset(0 50% 0 50%);animation:spF .55s .15s cubic-bezier(.65,0,.35,1) forwards}
-#splash .s1,#splash .s2{opacity:0;transform-origin:50% 0;transform:rotateX(-95deg);animation:spT .7s cubic-bezier(.34,1.56,.64,1) forwards}
-#splash .s1{clip-path:inset(0 0 50% 0);transform-origin:50% 16%;animation-delay:.55s}
-#splash .s2{clip-path:inset(50% 0 0 0);transform-origin:50% 52%;animation-delay:.75s}
+#splash .s1,#splash .s2{opacity:0;transform:rotateX(-95deg)}
+#splash .s1{clip-path:inset(0 0 43% 0);transform-origin:50% 16%;animation:spT .7s .55s cubic-bezier(.34,1.56,.64,1) forwards,spH 0s 1.6s forwards}
+#splash .s2{clip-path:inset(56.25% 0 0 0);transform-origin:50% 56.5%;animation:spT .7s .75s cubic-bezier(.34,1.56,.64,1) forwards,spH 0s 1.6s forwards}
+#splash .s0{opacity:0;animation:spV 0s 1.6s forwards}
 #splash .sl i{position:absolute;inset:0;background:linear-gradient(105deg,transparent 35%,#fffc 50%,transparent 65%) -150% 0/250% 100% no-repeat;-webkit-mask:url(/logo-hell.png) center/contain no-repeat;mask:url(/logo-hell.png) center/contain no-repeat;animation:spS .7s 1.3s ease-in-out forwards}
 #splash .sl.puls{animation:spP .35s 1.1s ease-out}
 #splash.weg .sl{transform:scale(1.25);transition:transform .45s ease-in}
@@ -245,6 +246,7 @@ h3.ah{display:flex;align-items:center;gap:10px}h3.ah svg{width:22px;height:22px;
 @keyframes spF{to{clip-path:inset(0 0 0 0)}}
 @keyframes spT{0%{opacity:0}30%{opacity:1}100%{opacity:1;transform:none}}
 @keyframes spP{50%{transform:scale(1.06)}}
+@keyframes spH{to{visibility:hidden}}@keyframes spV{to{opacity:1}}
 @keyframes spS{to{background-position:250% 0}}
-@media (prefers-reduced-motion:reduce){#splash .sf,#splash .s1,#splash .s2{clip-path:none;opacity:1;transform:none}#splash .s2{display:none}#splash .sg,#splash .sr,#splash .sk,#splash .sl i{display:none}}
-</style></head><body><div id="splash" aria-hidden="true"><div class="sg"></div><div class="sr"></div><div class="sk"></div><div class="sl puls"><img class="sf" src="/logo-rahmen.png" alt=""><img class="s1" src="/logo-schrift.png" alt=""><img class="s2" src="/logo-schrift.png" alt=""><i></i></div></div><script>(function(){var s=document.getElementById('splash'),z=0;try{var t=+sessionStorage.getItem('crew-splash')||0;if(Date.now()-t<6000){s.remove();return}sessionStorage.setItem('crew-splash',Date.now())}catch(e){}var r=matchMedia('(prefers-reduced-motion: reduce)').matches;function weg(){if(z)return;z=1;s.classList.add('weg');setTimeout(function(){s.remove()},500)}s.addEventListener('click',weg);setTimeout(weg,r?700:2300)})();</script><div id="app"><div class="login"><div><img src="/logo-hell.png" alt="Showdown"></div></div></div><div id="toast" role="status"></div><script src="/app.js?v=113"></script><script>['gesturestart','gesturechange'].forEach(t=>document.addEventListener(t,e=>e.preventDefault(),{passive:false}));document.addEventListener('touchmove',e=>{if(e.touches.length>1)e.preventDefault()},{passive:false});</script></body></html>
+@media (prefers-reduced-motion:reduce){#splash .sf,#splash .s0{clip-path:none;opacity:1;transform:none}#splash .s1,#splash .s2{display:none}#splash .sg,#splash .sr,#splash .sk,#splash .sl i{display:none}}
+</style></head><body><div id="splash" aria-hidden="true"><div class="sg"></div><div class="sr"></div><div class="sk"></div><div class="sl puls"><img class="sf" src="/logo-rahmen.png" alt=""><img class="s1" src="/logo-schrift.png" alt=""><img class="s2" src="/logo-schrift.png" alt=""><img class="s0" src="/logo-schrift.png" alt=""><i></i></div></div><script>(function(){var s=document.getElementById('splash'),z=0;try{var t=+sessionStorage.getItem('crew-splash')||0;if(Date.now()-t<6000){s.remove();return}sessionStorage.setItem('crew-splash',Date.now())}catch(e){}var r=matchMedia('(prefers-reduced-motion: reduce)').matches;function weg(){if(z)return;z=1;s.classList.add('weg');setTimeout(function(){s.remove()},500)}s.addEventListener('click',weg);setTimeout(weg,r?700:2300)})();</script><div id="app"><div class="login"><div><img src="/logo-hell.png" alt="Showdown"></div></div></div><div id="toast" role="status"></div><script src="/app.js?v=113"></script><script>['gesturestart','gesturechange'].forEach(t=>document.addEventListener(t,e=>e.preventDefault(),{passive:false}));document.addEventListener('touchmove',e=>{if(e.touches.length>1)e.preventDefault()},{passive:false});</script></body></html>
