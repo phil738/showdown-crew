@@ -196,7 +196,8 @@ const tarifNorm = x => String(x || '').toLowerCase().replace(/\s+/g, ' ').trim()
 const tarifNamen = () => { let l = []; try { l = JSON.parse(fs.readFileSync(path.join(__dirname, 'inhalte', 'tarifnamen.json'), 'utf8')).namen || []; } catch {} for (const c of q("SELECT tarife FROM courses WHERE tarife IS NOT NULL AND status!='archiv'")) l = l.concat(J(c.tarife, [])); const s = new Set(); return l.filter(x => { const k = tarifNorm(x); if (!k || s.has(k)) return false; s.add(k); return true; }); };
 /* welcher Tarifname schon an welchem Kurs hängt (ohne Archiv; eine neue Version ersetzt ihren Vorgänger) */
 const tarifBelegt = () => { const o = {}; for (const c of q("SELECT id,titel,status,tarife FROM courses WHERE kat='tarif' AND status!='archiv' ORDER BY status='live'")) for (const t of J(c.tarife, [])) o[tarifNorm(t)] = { id: c.id, titel: c.titel, ersetzt: +getS('ersetzt_' + c.id, 0) || null }; return o; };
-const kursZuTarif = name => { const n = tarifNorm(name); if (!n) return null; return q("SELECT id,tarife FROM courses WHERE kat='tarif' AND status='live'").find(c => J(c.tarife, []).some(t => tarifNorm(t) == n))?.id || null; };
+/* Zuordnung einer Buchung: zuerst Upgrade-Artikel (z. B. „Upgrade: Kindergeburtstag - Premium“), dann der Tarif */
+const kursZuTarif = (name, artikel = []) => { const L = q("SELECT id,tarife FROM courses WHERE kat='tarif' AND status='live'"), f = x => { const n = tarifNorm(x); return n ? L.find(c => J(c.tarife, []).some(t => tarifNorm(t) == n))?.id || null : null; }; for (const a of artikel) { const id = f(String(a).replace(/^\s*\d+\s*x\s*/i, '')); if (id) return id; } return f(name); };
 // ---------- Präsentationsmodus (nur COO schaltet ihn; Redaktion sieht immer die echten Daten) ----------
 // Blendet Beispiel-Prozesse und realistische Fortschritte ein. Es wird nichts in die Datenbank geschrieben.
 const DEMO_PROZ = require('./demo-prozesse'), DEMO_SL = require('./demo-sl-onboarding');
@@ -964,7 +965,12 @@ if (!getS('tarif_ohne_preis1', 0)) { try {
   for (const w of q("SELECT id FROM werte WHERE id LIKE 'kg\\_%' ESCAPE '\\'")) if (!q("SELECT 1 FROM courses WHERE t LIKE ? OR fragen LIKE ?", '%{{' + w.id + '}}%', '%{{' + w.id + '}}%').length) run('DELETE FROM werte WHERE id=?', w.id);
   setS('tarif_ohne_preis1', 1);
 } catch (e) { log('Tarif-Preise entfernen', e.message); } }
-app.get('/api/tarif-kurs', auth, (req, res) => res.json({ id: kursZuTarif(req.query.name) }));
+// Einmalig: Premium ist im Buchungstool ein Upgrade-Artikel, kein eigener Tarif → Premium-Kurs damit verknüpfen (Entwurf und veröffentlicht)
+if (!getS('tarif_premium_upgrade1', 0)) { try {
+  for (const c of q("SELECT id,tarife FROM courses WHERE kat='tarif' AND status!='archiv' AND titel LIKE '%Kindergeburtstag Premium%'")) if (!J(c.tarife, []).length) run('UPDATE courses SET tarife=? WHERE id=?', JSON.stringify(['Upgrade: Kindergeburtstag - Premium']), c.id);
+  setS('tarif_premium_upgrade1', 1);
+} catch (e) { log('Premium-Upgrade verknüpfen', e.message); } }
+app.get('/api/tarif-kurs', auth, (req, res) => res.json({ id: kursZuTarif(req.query.name, String(req.query.artikel || '').split('|').filter(Boolean)) }));
 app.get('/api/kurse/:id', auth, red, (req, res) => { const c = course(q1('SELECT * FROM courses WHERE id=?', req.params.id)); if (!c) return res.status(404).end(); res.json({ ...c, platz: warteplatz(c.id), ersetzt: +getS('ersetzt_' + c.id, 0) || null, video: c.video ? '/media/' + c.video : null, vtt: c.vtt ? '/media/' + c.vtt : null }); });
 app.post('/api/kurse/:id/video', auth, red, (req, res) => {
   const id = +req.params.id, c = q1('SELECT * FROM courses WHERE id=?', id); if (!c) return res.status(404).end();

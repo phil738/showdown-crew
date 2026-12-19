@@ -45,7 +45,9 @@
   {
    "titel": "Tarif: Kindergeburtstag Premium",
    "foto": "kg-premium.jpg",
-   "tarife": [],
+   "tarife": [
+    "Upgrade: Kindergeburtstag - Premium"
+   ],
    "t": {
     "kurz": "Kindergeburtstag mit Extras für alle Kinder, an allen Standorten. Buchbar ab 4 Kindern.",
     "tdauer": "2 Stunden Game Show inklusive Siegerehrung\nDanach Tisch für 30 Minuten, nur wenn einer frei ist (nicht garantiert)",

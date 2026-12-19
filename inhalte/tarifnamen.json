@@ -1,8 +1,9 @@
 {
- "hinweis": "Tarifnamen aus dem Buchungstool (Spalte Tarif in all_orders_and_processed_payments, Stand 19.12.2026). In der Redaktion lassen sich weitere Namen ergänzen.",
+ "hinweis": "Tarifnamen und Upgrade-Artikel aus dem Buchungstool (Spalte Tarif bzw. Artikel in der Beschreibung von all_orders_and_processed_payments, Stand 19.12.2026). Upgrades (z. B. Premium) gehen bei der Zuordnung vor dem Tarif. In der Redaktion lassen sich weitere Namen ergänzen.",
  "namen": [
   "Kindergeburtstag",
   "Kindergeburtstag | Samstag Prime Time",
+  "Upgrade: Kindergeburtstag - Premium",
   "Kindergeburtstag | All-inclusive",
   "Kindergeburtstag | All Inclusive",
   "Kindergeburtstag Flex",
