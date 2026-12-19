@@ -11,10 +11,10 @@
     "Kindergeburtstag | Samstag Prime Time"
    ],
    "t": {
-    "kurz": "Der Einstiegs-Tarif für Kindergeburtstage, an allen Standorten. Buchbar ab 4 Kindern.",
+    "kurz": "Der Einstiegs-Tarif für Kindergeburtstage, an allen Standorten. Buchbar ab 4 Kindern. Premium und All-inclusive bauen darauf auf.",
     "tdauer": "2 Stunden Game Show inklusive Siegerehrung\nDanach Tisch für 30 Minuten, nur wenn einer frei ist (nicht garantiert)",
-    "tinkl": "2 Stunden Game Show mit eigenem Game Master\nGetränkeflatrate für die Kinder (Wasser und Softdrinks)\nUrkunde für jedes Kind",
-    "tvorb": "Urkunden für alle Kinder bereitlegen\nGetränke (Wasser und Softdrinks) für die Kinder bereitstellen\nVor der Show klären, ob nach der Show ein Tisch frei ist"
+    "tinkl": "2 Stunden Game Show mit eigenem Game Master, inklusive Siegerehrung\nGetränkeflatrate für die Kinder: Wasser und Softdrinks\nUrkunde für jedes Kind",
+    "tvorb": "Urkunden für alle Kinder bereitlegen\nGetränke für die Kinder bereitstellen: Wasser und Softdrinks\nVor der Show klären, ob nach der Show ein Tisch frei ist"
    },
    "fragen": [
     {
@@ -52,24 +52,24 @@
     "Upgrade: Kindergeburtstag - Premium"
    ],
    "t": {
-    "kurz": "Kindergeburtstag mit Extras für alle Kinder, an allen Standorten. Buchbar ab 4 Kindern.",
+    "kurz": "Kindergeburtstag mit Extras für alle Kinder: alles aus Basic, dazu Birthday-Bag, Medaille und Krone. An allen Standorten, buchbar ab 4 Kindern.",
     "tdauer": "2 Stunden Game Show inklusive Siegerehrung\nDanach Tisch für 30 Minuten, nur wenn einer frei ist (nicht garantiert)",
-    "tinkl": "Alles aus Basic: 2 Stunden Game Show, Getränkeflatrate für die Kinder (Wasser und Softdrinks), Urkunde für jedes Kind\nBirthday-Box für jedes Kind\nMedaille für jedes Kind\nKrone für das Geburtstagskind\nGeburtstagskind spielt gratis (ab 6 Kindern)\nFlex-Garantie: Stornieren und Umbuchen jederzeit kostenlos",
-    "tvorb": "Birthday-Boxen packen: orange Box mit Krone für das Geburtstagskind, schwarze Boxen für die Gäste, Etikett „Happy Birthday: ___“ mit Namen ausfüllen\nInhalt jeder Box: Armband „You are a winner“, Haribo Goldbären, Center Shock, 3 Mini-Muffins, Showdown-Spielzeug, 20-€-Gutschein für den eigenen Kindergeburtstag (12 Monate gültig)\nMedaillen für alle Kinder bereitlegen\nUrkunden für alle Kinder bereitlegen\nGetränke für die Kinder bereitstellen"
+    "tinkl": "2 Stunden Game Show mit eigenem Game Master, inklusive Siegerehrung (aus Basic)\nGetränkeflatrate für die Kinder: Wasser und Softdrinks (aus Basic)\nUrkunde für jedes Kind (aus Basic)\nBirthday-Bag für jedes Kind: Crazy Dips Lolli, Händchen-Spielzeug, Haribo Goldbären, 3 Mini-Muffins, Center Shock, Klatscharmband\nMedaille für jedes Kind, bei der Siegerehrung\nKrone für das Geburtstagskind, zusätzlich in seiner Tüte\nGeburtstagskind spielt gratis (ab 6 Kindern)\nFlex-Garantie: Stornieren und Umbuchen jederzeit kostenlos",
+    "tvorb": "Birthday-Bags packen, eine Tüte pro Kind, in dieser Reihenfolge: Crazy Dips Lolli, Händchen-Spielzeug, Haribo Goldbären, 3 Mini-Muffins, Center Shock, Klatscharmband\nKrone zusätzlich in die Tüte des Geburtstagskindes\nMedaillen für alle Kinder für die Siegerehrung bereitlegen (nicht in die Tüte)\nUrkunden für alle Kinder bereitlegen (aus Basic)\nGetränke für die Kinder bereitstellen: Wasser und Softdrinks (aus Basic)\nVor der Show klären, ob nach der Show ein Tisch frei ist (aus Basic)"
    },
    "fragen": [
     {
-     "f": "Welche Farbe hat die Birthday-Box des Geburtstagskindes?",
+     "f": "Was bekommt nur das Geburtstagskind zusätzlich in seine Tüte?",
      "a": [
-      "Orange, mit Krone",
-      "Schwarz",
-      "Weiß"
+      "Eine Krone",
+      "Eine Medaille",
+      "Einen Siegerpokal"
      ]
     },
     {
      "f": "Was ist beim Premium-Tarif zusätzlich zu Basic enthalten?",
      "a": [
-      "Birthday-Box und Medaille für jedes Kind",
+      "Birthday-Bag und Medaille für jedes Kind, Krone für das Geburtstagskind",
       "Eigener Tisch für 60 Minuten garantiert",
       "Siegerpokal und Aufräumen"
      ]
@@ -94,10 +94,10 @@
     "Kindergeburtstag | All Inclusive"
    ],
    "t": {
-    "kurz": "Der Rundum-sorglos-Kindergeburtstag mit eigenem, gedecktem Geburtstagstisch, an allen Standorten. Buchbar ab 4 Kindern.",
+    "kurz": "Der Rundum-sorglos-Kindergeburtstag: alles aus Basic und Premium, dazu ein eigener, gedeckter Geburtstagstisch. An allen Standorten, buchbar ab 4 Kindern.",
     "tdauer": "2 Stunden Game Show inklusive Siegerehrung\nDanach 60 Minuten am eigenen Geburtstagstisch (garantiert)\nFür die Schicht einplanen: 30 Minuten Vorbereitung und Deko vorher, 30 Minuten Aufräumen danach",
-    "tinkl": "Alles aus Premium: 2 Stunden Game Show, Getränkeflatrate für die Kinder, Urkunde, Birthday-Box und Medaille für jedes Kind, Krone, Geburtstagskind gratis (ab 6 Kindern), Flex-Garantie\nEigener Geburtstagstisch für 60 Minuten, gedeckt und dekoriert\nSiegerpokal\nWir räumen auf",
-    "tvorb": "Geburtstagstisch vor der Show decken und dekorieren (Geschirr, Deko)\nSiegerpokal bereitstellen\nBirthday-Boxen packen und Medaillen bereitlegen (wie bei Premium)\nUrkunden für alle Kinder bereitlegen\nGetränke für die Kinder bereitstellen\nNach den 60 Minuten Tisch abräumen und aufräumen"
+    "tinkl": "2 Stunden Game Show mit eigenem Game Master, inklusive Siegerehrung (aus Basic)\nGetränkeflatrate für die Kinder: Wasser und Softdrinks (aus Basic)\nUrkunde für jedes Kind (aus Basic)\nBirthday-Bag für jedes Kind: Crazy Dips Lolli, Händchen-Spielzeug, Haribo Goldbären, 3 Mini-Muffins, Center Shock, Klatscharmband (aus Premium)\nMedaille für jedes Kind, bei der Siegerehrung (aus Premium)\nKrone für das Geburtstagskind, zusätzlich in seiner Tüte (aus Premium)\nGeburtstagskind spielt gratis (ab 6 Kindern) (aus Premium)\nFlex-Garantie: Stornieren und Umbuchen jederzeit kostenlos (aus Premium)\nEigener Geburtstagstisch für 60 Minuten, gedeckt und dekoriert\nSiegerpokal\nWir räumen auf",
+    "tvorb": "Geburtstagstisch vor der Show decken und dekorieren (Geschirr, Deko)\nSiegerpokal für die Siegerehrung bereitstellen\nBirthday-Bags packen, eine Tüte pro Kind: Crazy Dips Lolli, Händchen-Spielzeug, Haribo Goldbären, 3 Mini-Muffins, Center Shock, Klatscharmband (aus Premium)\nKrone zusätzlich in die Tüte des Geburtstagskindes (aus Premium)\nMedaillen für alle Kinder für die Siegerehrung bereitlegen (aus Premium)\nUrkunden für alle Kinder bereitlegen (aus Basic)\nGetränke für die Kinder bereitstellen: Wasser und Softdrinks (aus Basic)\nNach den 60 Minuten Tisch abräumen und aufräumen"
    },
    "fragen": [
     {

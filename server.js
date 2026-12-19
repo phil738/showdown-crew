@@ -976,6 +976,17 @@ if (!getS('seed_tarife_kg1', 0)) { try {
   }
   kursNummern(); setS('seed_tarife_kg1', 1);
 } catch (e) { log('Tarif-Kurse anlegen', e.message); } }
+// Einmalig: Kindergeburtstag Basic → Premium → All-inclusive bauen aufeinander auf; Inklusivleistungen und Vorbereitungen vollständig ausgeschrieben
+// (Text und Quiz aus inhalte/tarife-kindergeburtstag.json; Status, Video, Fotos und Verknüpfungen bleiben). Fehlt ein Kurs, wird er als Entwurf angelegt.
+if (!getS('tarif_kumuliert1', 0)) { try {
+  const D = JSON.parse(fs.readFileSync(path.join(__dirname, 'inhalte', 'tarife-kindergeburtstag.json'), 'utf8'));
+  for (const k of D.kurse) {
+    const stufe = k.titel.split(' ').pop(), da = q("SELECT id,t FROM courses WHERE kat='tarif' AND status!='archiv' AND titel LIKE '%Kindergeburtstag%'").filter(c => q1('SELECT titel FROM courses WHERE id=?', c.id).titel.trim().endsWith(stufe));
+    if (da.length) for (const c of da) run('UPDATE courses SET t=?,fragen=? WHERE id=?', JSON.stringify({ ...J(c.t, {}), ...k.t }), JSON.stringify(k.fragen), c.id);
+    else run("INSERT INTO courses(kat,titel,art,phase,tag,frist,pfrist,orte,version,t,fragen,praxis,tarife,status,hinweis) VALUES('tarif',?,'info',0,?,7,21,?,1,?,?,'[]',?,'entwurf',?)", k.titel, today(), JSON.stringify(ORTE), JSON.stringify(k.t), JSON.stringify(k.fragen), JSON.stringify(k.tarife || []), D.hinweis);
+  }
+  kursNummern(); setS('tarif_kumuliert1', 1);
+} catch (e) { log('Tarife aufeinander aufbauend', e.message); } }
 // Einmalig: Bei Tarifen werden nie Preise angezeigt – Preis-Sätze aus bestehenden Tarif-Kursen entfernen, ungenutzte Preis-Kürzel löschen
 if (!getS('tarif_ohne_preis1', 0)) { try {
   for (const c of q("SELECT id,t FROM courses WHERE kat='tarif'")) { const t = J(c.t, {}), k = String(t.kurz || ''), n = k.replace(/ ?Pro Kind: Mo–Do \{\{kg_\w+\}\}, Fr–So \{\{kg_\w+\}\}\./g, ''); if (n != k) { t.kurz = n; run('UPDATE courses SET t=? WHERE id=?', JSON.stringify(t), c.id); } }
