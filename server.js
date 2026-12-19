@@ -201,12 +201,19 @@ const tarifBelegt = () => { const o = {}; for (const c of q("SELECT id,titel,sta
 const kursZuTarif = (name, artikel = []) => { const L = q("SELECT id,tarife FROM courses WHERE kat='tarif' AND status='live'"), f = x => { const n = tarifNorm(x); return n ? L.find(c => J(c.tarife, []).some(t => tarifNorm(t) == n))?.id || null : null; }; for (const a of artikel) { const id = f(String(a).replace(/^\s*\d+\s*x\s*/i, '')); if (id) return id; } return f(name); };
 // ---------- Präsentationsmodus (nur COO schaltet ihn; Redaktion sieht immer die echten Daten) ----------
 // Blendet Beispiel-Prozesse und realistische Fortschritte ein. Es wird nichts in die Datenbank geschrieben.
-const DEMO_PROZ = require('./demo-prozesse'), DEMO_SL = require('./demo-sl-onboarding');
+const DEMO_PROZ = require('./demo-prozesse'), DEMO_SL = require('./demo-sl-onboarding'), DEMO_TS = require('./demo-tarife-spiele');
 const zufall = s => parseInt(crypto.createHash('md5').update(String(s)).digest('hex').slice(0, 8), 16) / 0xffffffff;
 function demoEinmischen(kurse, leute, pr) {
   const T = today(), maxP = Math.max(0, ...q("SELECT nr FROM courses WHERE nr LIKE 'P%'").map(x => +(/^P(\d+)$/.exec(x.nr || '')?.[1] || 0)));
   DEMO_PROZ.forEach(([titel, kurz, setup, ablauf, regeln, tipps], i) => kurse.push({ id: -(i + 1), demo: 1, nr: 'P' + String(maxP + i + 1).padStart(3, '0'), titel, kat: 'prozess', art: 'info', phase: 0, tag: T - 420 + i * 9, frist: 7, pfrist: 21, orte: ORTE, version: 1, status: 'live',
     t: { kurz, setup: setup.join('\n'), ablauf: ablauf.join('\n'), punkte: '', regeln: regeln.join('\n'), tipps: tipps.join('\n'), neu: '' }, fragen: [], praxis: [], video: null, vtt: null }));
+  // Beispiel-Tarife (ohne Preise) und Beispiel-Buzzer-Spiele
+  const maxNr = pre => Math.max(0, ...q('SELECT nr FROM courses WHERE nr LIKE ?', pre + '%').map(x => +(new RegExp('^' + pre + '(\\d+)$').exec(x.nr || '')?.[1] || 0)));
+  const maxT = maxNr('T'), maxBS = maxNr('BS');
+  DEMO_TS.tarife.forEach(([titel, kurz, dauer, inkl, vorb], i) => kurse.push({ id: -(2001 + i), demo: 1, nr: 'T' + String(maxT + i + 1).padStart(3, '0'), titel, kat: 'tarif', art: 'info', phase: 0, tag: T - 200 + i, frist: 7, pfrist: 21, orte: ORTE, version: 1, status: 'live',
+    t: { kurz, tdauer: dauer.join('\n'), tinkl: inkl.join('\n'), tvorb: vorb.join('\n') }, fragen: [], praxis: [], fotos: [], tarife: [], video: null, vtt: null }));
+  DEMO_TS.spiele.forEach(([titel, kurz, setup, ablauf, punkte, regeln, tipps, trouble], i) => kurse.push({ id: -(3001 + i), demo: 1, buzzer: 1, nr: 'BS' + String(maxBS + i + 1).padStart(3, '0'), titel, kat: 'spiel', art: 'info', phase: 0, tag: T - 150 + i, frist: 7, pfrist: 21, orte: ORTE, version: 1, status: 'live',
+    t: { kurz, setup: setup.join('\n'), ablauf: ablauf.join('\n'), punkte: punkte.join('\n'), regeln: regeln.join('\n'), tipps: tipps.join('\n'), trouble: trouble.join('\n'), neu: '' }, fragen: [], praxis: [], fotos: [], tarife: [], video: null, vtt: null }));
   // Onboarding für Standortleitungen (nur für Standortleitung und COO sichtbar)
   DEMO_SL.forEach(([titel, kurz, setup, ablauf, regeln, tipps, art], i) => kurse.push({ id: -(1001 + i), demo: 1, nurRolle: 'sl', nr: 'L' + String(i + 1).padStart(3, '0'), titel, kat: 'leitung', art: art || 'info', phase: 0, tag: T - 300 + i, frist: 14, pfrist: 21, orte: ORTE, version: 1, status: 'live',
     t: { kurz, setup: setup.join('\n'), ablauf: ablauf.join('\n'), punkte: '', regeln: regeln.join('\n'), tipps: tipps.join('\n'), neu: '' }, fragen: [], praxis: art ? ['Ablauf sicher und selbstständig umgesetzt', 'Team klar angeleitet', 'Sicherheit jederzeit im Blick'] : [], video: null, vtt: null }));

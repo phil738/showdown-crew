@@ -39,7 +39,7 @@ Vor größeren Änderungen **`VERLAUF.md` lesen**: dort stehen die bisherigen En
 - Einstellungen: `getS(key, default)` / `setS(key, value)`. Benachrichtigungen: `notify(person, key, titel, html, {mail, push, url, force})`.
 - **Achtung bei Ein-Zeilen-Code:** Ein `// Kommentar` mitten in einer langen Zeile verschluckt den Rest
   (ist schon einmal passiert: `/api/state` antwortete nicht mehr). Dort `/* … */` verwenden.
-- Weitere Dateien: `demo-prozesse.js`, `demo-sl-onboarding.js` (Präsentationsmodus, nie gespeichert),
+- Weitere Dateien: `demo-prozesse.js`, `demo-sl-onboarding.js`, `demo-tarife-spiele.js` (Präsentationsmodus, nie gespeichert),
   `hr-sync.gs` / `einsaetze-sync.gs` (Google-Apps-Scripts in Phils Sheets), `deploy/` (Update-Skripte),
   `crew-slotplan-sync.gs` (neue Datei im Slotplan-Tool: Gruppen mit Tarif und eingeteilten Game Mastern → `/api/slotplan-sync`,
   Tabelle `buchungen`; an den eigenen Schichten erscheinen die Gruppen mit Knopf „Tarif-Info“, nur wenn der Tarif einen Kurs hat).
