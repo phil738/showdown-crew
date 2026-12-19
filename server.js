@@ -555,7 +555,7 @@ app.get('/api/state', auth, (req, res) => {
   const schichtOrte = me.rolle == 'coo' ? ORTE : [me.ort];
   const schicht = me.rolle == 'coo' || me.rolle == 'sl' ? { positionen: [...new Set(q('SELECT DISTINCT position FROM schichten WHERE start>=?', tagStart(-14)).map(r => r.position).filter(Boolean))], heute: q('SELECT count(*) n FROM schichten WHERE start>=? AND start<?', tagStart(0), tagStart(1)).n, letzte: getS('schicht_last', null), frueh_bis: FRUEH_BIS } : undefined;
   const kalender = q('SELECT start,ende,position,ort,tag FROM schichten WHERE pid=? AND start>=? AND start<? ORDER BY start', me.id, Date.now() - 62 * 864e5, Date.now() + 50 * 864e5);
-  const meineSchichten = q('SELECT id,start,ende,position,ort,ersatz,tag,CASE WHEN osid IS NOT NULL AND oeid IS NOT NULL THEN 1 ELSE 0 END tauschbar FROM schichten WHERE pid=? AND ende>=? ORDER BY start LIMIT 40', me.id, Date.now()).map((s, i) => i < 14 ? { ...s, buchungen: schichtBuchungen(me, s) } : s);
+  const meineSchichten = q('SELECT id,start,ende,position,ort,ersatz,tag,oeid,CASE WHEN osid IS NOT NULL AND oeid IS NOT NULL THEN 1 ELSE 0 END tauschbar FROM schichten WHERE pid=? AND ende>=? ORDER BY start LIMIT 40', me.id, Date.now()).map((s, i) => i < 14 ? { ...s, oeid: undefined, buchungen: schichtBuchungen(me, s) } : { ...s, oeid: undefined });
   const ersatzGesucht = me.vorab ? [] : q('SELECT s.id,s.start,s.ende,s.position,s.ort,s.tag,COALESCE(p.name,s.name) name FROM schichten s LEFT JOIN people p ON p.id=s.pid WHERE s.ersatz=1 AND s.start>? AND (s.pid IS NULL OR s.pid!=?) ORDER BY s.start LIMIT 40', Date.now(), me.id).filter(x => me.rolle == 'coo' || x.ort == me.ort);
   const dienst0 = me.vorab ? [] : q('SELECT s.start,s.ende,s.position,s.ort,s.tag,COALESCE(p.name,s.name) name,p.id pid,CASE WHEN length(p.telefon)>0 THEN p.telefon ELSE s.tel END telefon,p.photo,p.fb_photo FROM schichten s LEFT JOIN people p ON p.id=s.pid WHERE s.start>=? AND s.start<? ORDER BY s.start,name', tagStart(0), tagStart(2)).filter(x => orteSicht.includes(x.ort)).map(({ photo, fb_photo, ...x }) => ({ ...x, foto: x.pid ? fotoUrl({ id: x.pid, photo, fb_photo }) : null }));
   const dienst = RANG[me.rolle] >= 1 ? dienst0 : dienst0.filter(x => x.ort == me.ort && x.start < tagStart(1) && !/b(ü|ue)ro/i.test(x.position || '')).map(({ pid, ...x }) => ({ ...x, pid: null, ich: pid == me.id }));
@@ -984,6 +984,7 @@ if (!getS('tarif_premium_upgrade1', 0)) { try {
 // ---------- Buchungen aus dem Slotplan-Tool (crew-slotplan-sync.gs): welche Gruppe mit welchem Tarif bei welchem Game Master ----------
 // Übertragen werden nur Zeit, Personenzahl, Tarif, Zusatzartikel und die Vornamen der eingeteilten Game Master – keine Kundendaten.
 db.exec('CREATE TABLE IF NOT EXISTS buchungen(ref TEXT PRIMARY KEY,ort TEXT,tag TEXT,start INTEGER,ende INTEGER,tn INTEGER,tarif TEXT,artikel TEXT,gm TEXT,upd INTEGER)');
+try { db.exec('ALTER TABLE buchungen ADD COLUMN gm_ordio TEXT'); } catch {}  /* [{name, ordio_id}] aus dem Slotplan */
 db.exec('CREATE INDEX IF NOT EXISTS buchungen_start ON buchungen(start)');
 const SLOT_ORT = s => { const k = String(s || '').toLowerCase(); return /kreuzberg|berlin/.test(k) ? 'Berlin' : /d(ü|ue|u)sseldorf/.test(k) ? 'Düsseldorf' : /m(ü|ue|u)nchen|munich/.test(k) ? 'München' : /hamburg/.test(k) ? 'Hamburg' : null; };
 app.post('/api/slotplan-sync', express.json({ limit: '5mb' }), (req, res) => {
@@ -994,17 +995,25 @@ app.post('/api/slotplan-sync', express.json({ limit: '5mb' }), (req, res) => {
     const tag = `${m[3]}-${m[2]}-${m[1]}`; run('DELETE FROM buchungen WHERE ort=? AND tag=?', ort, tag);
     for (const b of (d.buchungen || []).slice(0, 300)) {
       const ref = String(b.ref || '').slice(0, 60); if (!ref || !(+b.start)) continue;
-      run('INSERT OR REPLACE INTO buchungen VALUES(?,?,?,?,?,?,?,?,?,?)', ref, ort, tag, +b.start, +b.ende || +b.start, Math.max(0, +b.tn || 0), String(b.tarif || '').slice(0, 120), JSON.stringify((b.artikel || []).map(x => String(x).slice(0, 120)).slice(0, 30)), JSON.stringify((b.gm || []).map(x => String(x).trim().slice(0, 60)).filter(x => x && !/^_+$/.test(x)).slice(0, 10)), Date.now()); n++;
+      const gmo = (Array.isArray(b.gm_ordio) ? b.gm_ordio : []).map(x => ({ name: String(x?.name || '').trim().slice(0, 60), ordio_id: String(x?.ordio_id ?? '').trim().slice(0, 40) })).filter(x => x.name || x.ordio_id).slice(0, 10);
+      run('INSERT OR REPLACE INTO buchungen(ref,ort,tag,start,ende,tn,tarif,artikel,gm,upd,gm_ordio) VALUES(?,?,?,?,?,?,?,?,?,?,?)', ref, ort, tag, +b.start, +b.ende || +b.start, Math.max(0, +b.tn || 0), String(b.tarif || '').slice(0, 120), JSON.stringify((b.artikel || []).map(x => String(x).slice(0, 120)).slice(0, 30)), JSON.stringify((b.gm || []).map(x => String(x).trim().slice(0, 60)).filter(x => x && !/^_+$/.test(x)).slice(0, 10)), Date.now(), JSON.stringify(gmo)); n++;
     }
   }
   run('DELETE FROM buchungen WHERE ende<?', Date.now() - 14 * 864e5);
   setS('slotplan_sync', { zeit: new Date().toLocaleString('de-DE', { timeZone: 'Europe/Berlin' }), n }); res.json({ ok: 1, n });
 });
 const gmName = x => String(x || '').toLowerCase().normalize('NFC').replace(/[^\p{L}\s-]/gu, ' ').trim();
-/* Gruppen einer Schicht: gleicher Standort, Beginn der Gruppe innerhalb der Schicht, Game Master per Vor- oder Rufname */
+/* Gruppen einer Schicht. Vorrang: Ordio-Mitarbeiter-ID aus dem Slotplan (gm_ordio) = oeid der Schicht bzw. ordio_id der Person,
+   gleicher Standort und Tag, Gruppe vollständig innerhalb der Schicht. Nur Buchungen ohne jede ID: Rückfall auf Vor- oder Rufname. */
+const tagBerlin = ms => new Date(ms).toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' });
 function schichtBuchungen(p, s) {
   if (!p || !s) return []; const namen = new Set([gmName(String(p.name || '').split(' ')[0]), gmName(rufnameVon(p)), gmName(p.name)].filter(Boolean));
-  return q('SELECT * FROM buchungen WHERE ort=? AND start>=? AND start<?', s.ort, s.start - 30 * 6e4, s.ende).filter(b => J(b.gm, []).some(g => namen.has(gmName(g)) || namen.has(gmName(g).split(' ')[0]))).sort((a, b) => a.start - b.start)
+  const ids = new Set([s.oeid, p.ordio_id ?? q1('SELECT ordio_id FROM people WHERE id=?', p.id)?.ordio_id].filter(Boolean).map(String)), tag = tagBerlin(s.start);
+  return q('SELECT * FROM buchungen WHERE ort=? AND tag=? AND start>=? AND start<?', s.ort, tag, s.start - 30 * 6e4, s.ende).filter(b => {
+    const nameOk = g => namen.has(gmName(g)) || namen.has(gmName(g).split(' ')[0]), go = J(b.gm_ordio, []), drin = b.start >= s.start && (b.ende || b.start) <= s.ende;
+    if (!go.length) return J(b.gm, []).some(nameOk);   /* alter Slotplan ohne IDs */
+    return go.some(x => x.ordio_id ? drin && ids.has(String(x.ordio_id)) : nameOk(x.name));   /* ohne eindeutige ID: Name als Rückfall */
+  }).sort((a, b) => a.start - b.start)
     .map(b => { const art = J(b.artikel, []); return { start: b.start, ende: b.ende, tn: b.tn, tarif: b.tarif, kurs: kursZuTarif(b.tarif, art) }; }).filter(b => b.kurs);  /* nur Tarife mit Kurs */
 }
 app.get('/api/tarif-kurs', auth, (req, res) => res.json({ id: kursZuTarif(req.query.name, String(req.query.artikel || '').split('|').filter(Boolean)) }));

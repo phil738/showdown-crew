@@ -42,7 +42,8 @@ Vor größeren Änderungen **`VERLAUF.md` lesen**: dort stehen die bisherigen En
 - Weitere Dateien: `demo-prozesse.js`, `demo-sl-onboarding.js` (Präsentationsmodus, nie gespeichert),
   `hr-sync.gs` / `einsaetze-sync.gs` (Google-Apps-Scripts in Phils Sheets), `deploy/` (Update-Skripte),
   `crew-slotplan-sync.gs` (neue Datei im Slotplan-Tool: Gruppen mit Tarif und eingeteilten Game Mastern → `/api/slotplan-sync`,
-  Tabelle `buchungen`; an den eigenen Schichten erscheinen die Gruppen mit Knopf „Tarif-Info“).
+  Tabelle `buchungen`; an den eigenen Schichten erscheinen die Gruppen mit Knopf „Tarif-Info“, nur wenn der Tarif einen Kurs hat).
+  Zuordnung Gruppe → Schicht: `gm_ordio[].ordio_id` = `oeid` der Schicht bzw. `ordio_id` der Person, gleicher Standort und Tag, Gruppe ganz in der Schichtzeit; Namen (`gm`) nur als Rückfall ohne ID.
 
 ## Lokal starten und testen
 
