@@ -215,17 +215,21 @@ function demoEinmischen(kurse, leute, pr) {
   DEMO_TS.spiele.forEach(([titel, kurz, setup, ablauf, punkte, regeln, tipps, trouble], i) => kurse.push({ id: -(3001 + i), demo: 1, buzzer: 1, nr: 'BS' + String(maxBS + i + 1).padStart(3, '0'), titel, kat: 'spiel', art: 'info', phase: 0, tag: T - 150 + i, frist: 7, pfrist: 21, orte: ORTE, version: 1, status: 'live',
     t: { kurz, setup: setup.join('\n'), ablauf: ablauf.join('\n'), punkte: punkte.join('\n'), regeln: regeln.join('\n'), tipps: tipps.join('\n'), trouble: trouble.join('\n'), neu: '' }, fragen: [], praxis: [], fotos: [], tarife: [], video: null, vtt: null }));
   // Onboarding für Standortleitungen (nur für Standortleitung und COO sichtbar)
-  DEMO_SL.forEach(([titel, kurz, setup, ablauf, regeln, tipps, art], i) => kurse.push({ id: -(1001 + i), demo: 1, nurRolle: 'sl', nr: 'L' + String(i + 1).padStart(3, '0'), titel, kat: 'leitung', art: art || 'info', phase: 0, tag: T - 300 + i, frist: 14, pfrist: 21, orte: ORTE, version: 1, status: 'live',
+  const SL_BLOCK = i => [[52, 'Zahlen und Recht'], [48, 'Gäste und Service'], [40, 'Betrieb'], [29, 'Team und Personal'], [23, 'Sicherheit'], [16, 'Game Show und Events'], [5, 'Tools'], [2, 'Mitlaufen'], [0, 'Start und Rolle']].find(([ab]) => i >= ab)[1];
+  DEMO_SL.forEach(([titel, kurz, setup, ablauf, regeln, tipps, art], i) => kurse.push({ id: -(1001 + i), demo: 1, nurRolle: 'sl', block: SL_BLOCK(i), nr: 'L' + String(i + 1).padStart(3, '0'), titel, kat: 'leitung', art: art || 'info', phase: 0, tag: T - 300 + i, frist: 14, pfrist: 21, orte: ORTE, version: 1, status: 'live',
     t: { kurz, setup: setup.join('\n'), ablauf: ablauf.join('\n'), punkte: '', regeln: regeln.join('\n'), tipps: tipps.join('\n'), neu: '' }, fragen: [], praxis: art ? ['Ablauf sicher und selbstständig umgesetzt', 'Team klar angeleitet', 'Sicherheit jederzeit im Blick'] : [], video: null, vtt: null }));
   const neueste = kurse.filter(c => !c.demo).sort((a, b) => (b.tag || 0) - (a.tag || 0)).slice(0, 3);
   // Lena (Standortleitung Hamburg) steht bei etwa 95 %: die letzten Leitungsthemen sind noch offen
   const lena = leute.find(p => p.rolle == 'sl' && p.ort == 'Hamburg' && /^lena/i.test(p.name || '')) || leute.find(p => p.rolle == 'sl' && p.ort == 'Hamburg');
   const slK = kurse.filter(c => c.nurRolle == 'sl'), lenaOffen = new Set(slK.slice(-Math.max(1, Math.round(kurse.filter(c => !c.nurRolle || c.nurRolle == 'sl').length * 0.05))).map(c => c.id));
+  // Die übrigen Standortleitungen stehen unterschiedlich weit (z. B. eine neue Leitung erst am Anfang)
+  const slAndere = leute.filter(p => p.rolle == 'sl' && p !== lena && p.status == 'aktiv').sort((a, b) => String(a.ort).localeCompare(String(b.ort)));
+  const slOffen = new Map(slAndere.map((p, i) => { const anteil = [1, .8, .55, .3][i % 4]; return [p, new Set(slK.slice(Math.round(slK.length * anteil)).map(c => c.id))]; }));
   const coo = leute.find(p => p.rolle == 'coo')?.id || null;
   for (const p of leute) {
     if (p.vorab || p.rolle == 'coo' || p.status != 'aktiv') continue;
     // etwa jede achte Person hat noch 1 bis 3 der neuesten echten Kurse offen
-    const offen = p.rolle == 'sl' ? (p === lena ? lenaOffen : new Set()) : zufall(p.id + 'offen') < 0.12 ? new Set(neueste.slice(0, 1 + Math.floor(zufall(p.id + 'n') * 3)).map(c => c.id)) : new Set();
+    const offen = p.rolle == 'sl' ? (p === lena ? lenaOffen : slOffen.get(p) || new Set()) : zufall(p.id + 'offen') < 0.12 ? new Set(neueste.slice(0, 1 + Math.floor(zufall(p.id + 'n') * 3)).map(c => c.id)) : new Set();
     const pruefer = leute.find(x => x.ort == p.ort && ['tl', 'sl'].includes(x.rolle) && x.id != p.id)?.id || null;
     for (const c of kurse) {
       if (c.nurRolle && c.nurRolle != p.rolle) continue;
@@ -1252,21 +1256,13 @@ function tickerDemo(me) {
   const t0 = Math.floor(Date.now() / 60e3) * 60e3, M = 60e3, gl = +getS('tkdemo|' + me.id, 0);
   const o = me.ort && me.ort != 'alle' ? me.ort : ORTE[0], coo = q1("SELECT name FROM people WHERE rolle='coo' AND status='aktiv'")?.name, H = 60 * M, T = 24 * H;
   const and = ORTE.filter(x => x != o), o2 = and[0] || o, o3 = and[1] || o;
-  return [
-    [12 * M, 'Gruppe Becker hat abgesagt', 'Die Gruppe Becker (19:00 Uhr) hat telefonisch abgesagt. Zuständiger Game Master: bitte die Checkliste „Gruppe nicht erschienen“ ausfüllen.', 'Telefon-KI', null, o],
-    [55 * M, 'Gruppe Schneider kommt später', 'Die Gruppe Schneider (18:30 Uhr) steht im Stau und kommt ca. 20 Minuten später.', 'Telefon-KI', null, o],
-    [2 * H, 'Zwei Personen mehr bei Gruppe Yilmaz', 'Die Gruppe Yilmaz (20:00 Uhr) kommt mit 12 statt 10 Personen. Bitte zwei Plätze mehr einplanen.', 'Telefon-KI', null, o],
-    [3 * H, 'Neuer Glühwein kommt um 16 Uhr', 'Heute um 16 Uhr wird neuer Glühwein geliefert. Bitte annehmen und im Lager einräumen.', 'Standortleitung ' + o, sl(o), o],
-    [5 * H, 'Kindergeburtstag um 15 Uhr', 'In der Gruppe Wagner hat Lena Geburtstag (10 Jahre). Eine Nussallergie ist angemeldet, bitte nussfreie Muffins bereitlegen.', 'Telefon-KI', null, o],
-    [T + 2 * H, 'Parkplatz gesperrt', 'Morgen ist der Parkplatz vor dem Eingang wegen Bauarbeiten gesperrt. Gäste bitte auf das Parkhaus in der Nebenstraße hinweisen.', 'Standortleitung ' + o, sl(o), o],
-    [T + 5 * H, 'Firmenfeier Nordlicht', 'Die Firma Nordlicht (Freitag, 18:00 Uhr, 32 Personen) bringt eigene Teamshirts mit. Bitte Teams nach Shirtfarben einteilen.', 'Telefon-KI', null, o2],
-    [T + 7 * H, 'Neue Spielvariante ist online', 'Für „Zeitbombe“ gibt es eine neue Variante für große Gruppen. Bitte bis Sonntag den Kurs in der App ansehen.', 'COO', coo, null],
-    [2 * T + H, 'Gruppe Klein kommt 30 Minuten früher', 'Die Gruppe Klein (17:00 Uhr) ist früher da und wartet in der Lounge. Bitte Getränke anbieten.', 'Telefon-KI', null, o3],
-    [2 * T + 4 * H, 'Kühlschrank 3 wieder in Ordnung', 'Der Techniker war da, Kühlschrank 3 kühlt wieder. Getränke können zurückgeräumt werden.', 'Standortleitung ' + o2, sl(o2), o2],
-    [3 * T + 2 * H, 'Teamabend am Donnerstag', 'Am Donnerstag ab 21 Uhr gibt es Pizza für alle, die Schicht hatten. Danke für eine starke Woche!', 'Standortleitung ' + o, sl(o), o],
-    [4 * T + 3 * H, 'Absage wegen Krankheit', 'Die Gruppe Hoffmann (Samstag, 14:00 Uhr) hat wegen Krankheit abgesagt. Der Slot ist wieder frei.', 'Telefon-KI', null, o3],
-    [5 * T + 6 * H, 'Neue Getränkepreise ab Montag', 'Ab Montag gelten die neuen Getränkepreise. Die Übersicht findest du unter „Preise & Änderungen“.', 'COO', coo, null]
-  ].map(([vor, titel, text, quelle, von, ort], i) => ({ id: -(i + 1), ts: t0 - vor, titel, text, quelle, von: von || null, ort, gelesen: t0 - vor <= gl || i > 2 ? 1 : null }));
+  // 48 Meldungen der Telefon-KI an allen Standorten: 46-mal kommt eine Gruppe zu spät, 2-mal sagt eine ab
+  const namen = ['Becker', 'Schneider', 'Yilmaz', 'Wagner', 'Nordlicht GmbH', 'JGA Lisa', 'Hoffmann', 'Klein', 'Team Sonnenschein', 'Müller', 'Kaya', 'Weber', 'JGA Tobi', 'Fischer', 'Bergmann', 'Agentur Blau', 'Schulz', 'Neumann', 'Familie Öztürk', 'Krüger', 'Lange', 'Wolf', 'Zimmermann', 'Hartmann', 'Kindergeburtstag Emma', 'Schmitt', 'Braun', 'Koch', 'Richter', 'Stadtwerke Team', 'Walter', 'Peters', 'Möller', 'JGA Sarah', 'König', 'Huber', 'Kaiser', 'Fuchs', 'Kindergeburtstag Paul', 'Vogel', 'Friedrich', 'Keller', 'Günther', 'Frank', 'Berger', 'Winkler', 'Roth', 'Lorenz'];
+  const gruende = ['steht im Stau', 'sucht noch einen Parkplatz', 'hat die Bahn verpasst', 'wartet auf zwei Nachzügler', 'steckt im Berufsverkehr', 'die S-Bahn hat Verspätung', 'hat sich verfahren', 'kommt direkt aus dem Büro'];
+  const L = namen.map((n, i) => { const ort = ORTE[i % ORTE.length], h = 14 + (i * 5) % 7, mm = i % 2 ? '30' : '00', min = [10, 15, 20, 25, 30][i % 5], vor = Math.round((i * 4.7 + (i % 3) * .6) * H), gr = /^(JGA|Kindergeburtstag|Team|Familie|Agentur|Stadtwerke)|GmbH/.test(n) ? n : 'Gruppe ' + n;
+    if (i == 7 || i == 29) return [vor, gr + ' hat abgesagt', `${gr} (${h}:${mm} Uhr) hat telefonisch abgesagt. Der Slot ist wieder frei. Zuständiger Game Master: bitte die Checkliste „Gruppe nicht erschienen“ ausfüllen.`, 'Telefon-KI', null, ort];
+    return [vor, gr + ` kommt ${min} Minuten später`, `${gr} (${h}:${mm} Uhr) ${gruende[i % gruende.length]} und kommt etwa ${min} Minuten später. Bitte den Ablauf entsprechend anpassen.`, 'Telefon-KI', null, ort]; });
+  return L.map(([vor, titel, text, quelle, von, ort], i) => ({ id: -(i + 1), ts: t0 - vor, titel, text, quelle, von: von || null, ort, gelesen: t0 - vor <= gl || i > 2 ? 1 : null }));
 }
 function tickerState(me, demo) {
   let liste = q('SELECT t.id,t.ts,t.titel,t.text,t.quelle,t.von,t.ort,a.gelesen FROM ticker_an a JOIN ticker t ON t.id=a.tid WHERE a.pid=? ORDER BY t.ts DESC LIMIT 60', me.id);
