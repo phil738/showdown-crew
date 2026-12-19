@@ -1,13 +1,15 @@
 {
 // Passen Seitenvorlage und App-Logik nicht zusammen (alter Zwischenspeicher), höchstens einmal je Version neu laden. Die App startet in jedem Fall.
-const CREW_V = '113';
+const CREW_V = '114';
 try { if (document.querySelector('meta[name=crew-v]')?.content !== CREW_V && localStorage.getItem('crew-rl') !== CREW_V) { localStorage.setItem('crew-rl', CREW_V); setTimeout(() => location.reload(), 50); } } catch {}
 const $ = id => document.getElementById(id), app = $('app');
 const e = x => String(x ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const fd = n => n ? new Date(n * 864e5).toLocaleDateString('de-DE', { timeZone: 'UTC', day: 'numeric', month: 'numeric', year: 'numeric' }) : '';
 const isoD = n => new Date(n * 864e5).toISOString().slice(0, 10), pi = s => Math.round(Date.parse(s + 'T00:00Z') / 864e5);
 const darfR = () => rolle() == 'gm' ? [] : S.darf;
-const KAT = { spiel: 'Spiel', prozess: 'Prozess' }, KATW = { ...KAT, leitung: 'Standortleitung' };
+const KAT = { spiel: 'Spiel', prozess: 'Prozess', tarif: 'Tarif' }, KATW = { ...KAT, leitung: 'Standortleitung' };
+/* Inhalte der Kategorie Standortleitung (Kurse und Wiki-Artikel) sehen nur Standortleitungen und der COO */
+const slSicht = () => ['sl', 'coo'].includes(rolle()), slInhalt = x => x?.kat == 'leitung' || x?.kat == 'Standortleitung';
 const voll = x => li(x).length > 0;
 // In der Kursansicht Abschnitte ausblenden, die nur „fehlt / entfällt / nicht nötig“ enthalten (z. B. Material bei T-Wall)
 const LEERZ = /^(\[FEHLT\].*|entfällt.*|nicht (nötig|benötigt|erforderlich).*|kein(e|en)? \S+( \S+)? (nötig|benötigt|erforderlich|vorhanden).*|bei diesem kurs gibt es keine.*|[-–—]|n\/a)$/i;
@@ -18,7 +20,7 @@ const ABSCHN = [['kurz', 'Kurzbeschreibung', 'p'], ['setup', 'Setup & Spieleranz
 const AICON = { kurz: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/>', setup: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><path d="M16 4.6a3.2 3.2 0 0 1 0 6.3M18 14.8c1.8.8 3 2.6 3 5.2"/>', ablauf: '<circle cx="5" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><path d="M5 8v8"/><path d="M10 6h10M10 12h10M10 18h10"/>', punkte: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/>', regeln: '<path d="M12 3v18M7 21h10"/><path d="M4 7h16"/><path d="M6 7l-3 7a3 3 0 0 0 6 0zM18 7l-3 7a3 3 0 0 0 6 0z"/>', tipps: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>' };
 AICON.trouble = '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18v3h3l6.3-6.3a4 4 0 0 0 5.4-5.4l-2.4 2.4-2.4-.6-.6-2.4z"/>';
 // Prozesse: freie Überschriften („## Titel“ + Punkte) statt fester Spiel-Gliederung
-const istProz = c => { const t = c.t || {}; return c.kat == 'prozess' && (!!t.abschnitte || !['setup', 'ablauf', 'punkte', 'regeln', 'tipps', 'worum', 'vorb', 'fehler', 'stoer'].some(k => (t[k] || '').trim())); };  // bestehende Prozesse mit alter Gliederung bleiben, bis sie neu erstellt werden
+const istProz = c => { const t = c.t || {}; return (c.kat == 'prozess' || c.kat == 'tarif') && (!!t.abschnitte || !['setup', 'ablauf', 'punkte', 'regeln', 'tipps', 'worum', 'vorb', 'fehler', 'stoer'].some(k => (t[k] || '').trim())); };  // bestehende Prozesse mit alter Gliederung bleiben, bis sie neu erstellt werden
 const prozTeile = t => { const out = [['kurz', 'Kurzbeschreibung', 'p']]; let cur = null; for (const z of String(t.abschnitte || '').split('\n')) { const m = /^\s*#{1,3}\s*(.+)$/.exec(z); if (m) { cur = ['', m[1].trim(), 'ul', []]; out.push(cur); } else if (z.trim() && !LEERZ.test(z.trim())) { if (!cur) { cur = ['', 'Ablauf', 'ul', []]; out.push(cur); } cur[3].push(z.replace(/^\s*[-•*]\s*/, '').trim()); } } return out.filter(x => !x[3] || x[3].length); };
 const ahd = (k, n) => `<h3 class="ah">${I(AICON[k] || '')}<span>${n}</span></h3>`;
 const altStruktur = t => !ABSCHN.some(([k]) => k != 'ablauf' && k in (t || {})) && ['worum', 'vorb', 'fehler', 'stoer'].some(k => (t || {})[k]);
@@ -29,11 +31,11 @@ const rolle = () => S.me.rolle;
 const nrB = c => c?.nr && isAdm() ? `<span class="knr">${e(c.nr)}</span>` : '';  // Individualnummer des Kurses
 const kannAns = () => ['coo', 'red'].includes(S?.echt);  // darf „Ansicht wechseln“
 const zurProfil = () => S.me.rolle == 'coo' ? '<button class="back" data-a="tab" data-x="profil">‹ Profil</button>' : '';
-const wkName = n => n == 'Spiel' ? 'Spiele' : n == 'Prozess' ? 'Prozesse' : n == 'Game-Show-Standard' ? 'Game-Show-Standards' : n;
+const wkName = n => n == 'Spiel' ? 'Spiele' : n == 'Prozess' ? 'Prozesse' : n == 'Tarif' ? 'Tarife' : n == 'Game-Show-Standard' ? 'Game-Show-Standards' : n;
 // Megafon (News-Ticker)
 const TKI = '<path d="M3 10v4a1 1 0 0 0 1 1h2l5 4V5L6 9H4a1 1 0 0 0-1 1z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/>';
 // Kennung im Editor: vorhandene passende Nummer, sonst die nächste freie (S, BS, P)
-const kennung = d => { if (!d.kat && !d.nr) return 'automatisch'; const p = (d.kat || 'spiel') == 'prozess' ? 'P' : d.buzzer ? 'BS' : 'S', m = /^(BS|S|P)\d{3,}$/.exec(d.nr || ''); return d.nr_manuell && d.nr ? d.nr : m && m[1] == p ? d.nr : (S.naechsteNr || {})[p] || p + '…'; };
+const kennung = d => { if (!d.kat && !d.nr) return 'automatisch'; const p = (d.kat || 'spiel') == 'prozess' ? 'P' : d.kat == 'tarif' ? 'T' : d.buzzer ? 'BS' : 'S', m = /^(BS|S|P|T)\d{3,}$/.exec(d.nr || ''); return d.nr_manuell && d.nr ? d.nr : m && m[1] == p ? d.nr : (S.naechsteNr || {})[p] || p + '…'; };
 // Rundes Vorschaubild aus dem Kursvideo (ohne Video: Symbol der Kategorie)
 const kth = c => c.thumbUrl ? `<img class="kth" src="${e(c.thumbUrl)}" alt="" loading="lazy">` : `<span class="kth leer" aria-hidden="true">${I(c.kat == 'prozess' ? AICON.ablauf : c.buzzer ? BUZZ : AICON.punkte)}</span>`;
 const isAdm = () => ['coo', 'red'].includes(S.me.rolle);  // COO und Redaktion pflegen Inhalte
@@ -234,22 +236,29 @@ const SC = {
   },
   post() { const l = S.post; return `<div class="nar"><button class="back" data-a="go" data-x="profil">‹ Profil</button><h1>Nachrichten</h1>${l.map(n => `<div class="box${n.gelesen ? '' : ' o'}"><b>${e(n.titel)}</b><p style="white-space:pre-line;margin:6px 0">${e(n.text)}</p><small class="s">${e(n.von)}, ${new Date(n.zeit).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}</small>${n.gelesen ? '' : `<div><button class="btn" data-a="nlesen" data-x="${n.id}" style="margin-top:8px">Gelesen</button></div>`}</div>`).join('') || '<p>Noch keine Nachrichten.</p>'}</div>`; },
   wiki() {
-    const qq = (F.w || '').toLowerCase(), kursL = (isAdm() ? S.kurse : mine()), passt = t => !qq || t.toLowerCase().includes(qq);
-    const arts = S.wiki.filter(w => passt(w.titel + ' ' + w.kat + ' ' + w.text)), kurse = kursL.filter(c => passt((c.nr || '') + ' ' + c.titel + ' ' + Object.values(c.t).join(' ')));
-    const kats = [...new Set(S.wiki.map(w => w.kat))].sort((x, y) => x.localeCompare(y, 'de')), K_ = 'Kursinhalte', K_BZ = 'Buzzer Zone', wahl = F.wk, bzL = kurse.filter(c => c.buzzer);
+    const qq = (F.w || '').toLowerCase(), kursL = (isAdm() ? S.kurse : mine()).filter(c => slSicht() || !slInhalt(c)), passt = t => !qq || t.toLowerCase().includes(qq);
+    const wikiL = S.wiki.filter(w => slSicht() || !slInhalt(w));
+    const arts = wikiL.filter(w => passt(w.titel + ' ' + w.kat + ' ' + w.text)), kurse = kursL.filter(c => passt((c.nr || '') + ' ' + c.titel + ' ' + Object.values(c.t).join(' ')));
+    /* alte Auswahl „Buzzer Zone“ landet bei Spiele → Buzzer Zone */
+    if (F.wk == 'Buzzer Zone' || F.wk == 'k:buzzer') { F.wk = 'k:spiel'; F.wsub = 'buzzer'; }
+    /* Gruppen für die Listen; Buzzer Zone ist eine Untergruppe der Spiele und hat keine eigene Kachel */
+    const KGR = [['spiel', 'Spiel'], ['buzzer', 'Buzzer Zone'], ...Object.entries(KATW).filter(([k]) => k != 'spiel'), ['', 'Weitere']], gKey = c => c.buzzer ? 'buzzer' : KATW[c.kat] ? c.kat : 'spiel', kKey = c => gKey(c) == 'buzzer' ? 'spiel' : gKey(c);
+    const kGleich = k => [...new Set([KATW[k], wkName(KATW[k] || '')].filter(Boolean))]; /* Wiki-Kategorie mit gleichem Namen wie eine Kursgruppe gehört zu deren Kachel */
+    const kursKats = Object.keys(KATW).filter(k => kursL.some(c => kKey(c) == k)).flatMap(kGleich);
+    const katsAlle = [...new Set(wikiL.map(w => w.kat))].sort((x, y) => x.localeCompare(y, 'de')), kats = katsAlle.filter(k => !kursKats.includes(k)), K_ = 'Kursinhalte', wahl = F.wk;
     const kachel = (k, n) => `<button class="wk${wahl == k ? ' an' : ''}" data-a="wkat" data-x="${e(k)}"><b>${e(k)}</b><small>${n} ${n == 1 ? 'Eintrag' : 'Einträge'}</small></button>`;
-    const KGR = [['spiel', 'Spiel'], ['buzzer', 'Buzzer Zone'], ...Object.entries(KATW).filter(([k]) => k != 'spiel'), ['', 'Weitere']], gKey = c => c.buzzer ? 'buzzer' : KATW[c.kat] ? c.kat : 'spiel';
     const kursZeile = c => `<button class="item" data-a="kurs" data-x="${c.id}">${kth(c)}<div><b>${nrB(c)}${e(c.titel)}${c.buzzer ? '<span class="bztag">Buzzer</span>' : ''}</b><small>${c.phase ? 'Onboarding, ' + e(S.phasen[c.phase - 1]?.n || '') : 'Neuerung vom ' + fd(c.tag)}${c.version > 1 ? ', Version ' + c.version : ''}</small></div></button>`;
-    const kursTeil = (nur = null) => { const gr = KGR.filter(([k]) => !nur || k == nur).map(([k, n]) => [n, kurse.filter(c => gKey(c) == k).sort((x, y) => (x.phase || 99) - (y.phase || 99) || x.titel.localeCompare(y.titel, 'de'))]).filter(([, l]) => l.length); return `${nur ? '' : '<h2>Kursinhalte</h2><p class="s">Alle Anleitungen aus deinen Kursen zum Nachlesen.</p>'}${gr.map(([n, l]) => `<h3 id="ws-k-${e(n)}" class="wsz">${wkName(n)}</h3>${l.map(kursZeile).join('')}`).join('')}${kurse.length ? '' : '<p>Keine Kurse gefunden.</p>'}`; };
+    const kursTeil = (nur = null) => { const gr = KGR.filter(([k]) => !nur || k == nur).map(([k, n]) => [n, kurse.filter(c => gKey(c) == k).sort((x, y) => (x.phase || 99) - (y.phase || 99) || x.titel.localeCompare(y.titel, 'de'))]).filter(([, l]) => l.length); return `${nur ? '' : '<h2>Kursinhalte</h2><p class="s">Alle Anleitungen aus deinen Kursen zum Nachlesen.</p>'}${gr.map(([n, l]) => `<h3 id="ws-k-${e(n)}" class="wsz">${wkName(n)}</h3>${l.map(kursZeile).join('')}`).join('')}${gr.length ? '' : '<p>Keine Kurse gefunden.</p>'}`; };
     const artTeil = k => { const l = arts.filter(w => w.kat == k); return l.length ? `<h2 id="ws-a-${e(k)}" class="wsz">${e(k)}</h2>${l.map(w => `<button class="item" data-a="wikia" data-x="${w.id}"><div><b>${e(w.titel)}</b><small>${w.ort == 'alle' ? 'Alle Standorte' : e(w.ort)}, Stand ${fd(w.upd)}</small></div></button>`).join('')}` : ''; };
-    // Sprungleiste: Knöpfe zu den Überschriften (Spiele, Prozesse, … und Wiki-Kategorien)
+    /* Sprungleiste: Knöpfe zu den Überschriften (Spiele, Buzzer Zone, Prozesse, … und Wiki-Kategorien) */
     const kGr = KGR.map(([k, n]) => [n, kurse.filter(c => gKey(c) == k).length]).filter(([, n]) => n);
-    const sprung = [...(wahl && wahl != K_ ? [] : kGr.map(([n]) => ['ws-k-' + n, wkName(n)])), ...(wahl ? [] : kats.filter(k => arts.some(w => w.kat == k)).map(k => ['ws-a-' + k, k]))];
+    const sprung = [...(wahl && wahl != K_ ? [] : kGr.map(([n]) => ['ws-k-' + n, wkName(n)])), ...(wahl ? [] : katsAlle.filter(k => arts.some(w => w.kat == k)).map(k => ['ws-a-' + k, k]))];
     const leiste = sprung.length > 1 ? `<div class="wsl" role="navigation" aria-label="Springen zu">${sprung.map(([id, n]) => `<button data-a="wsprung" data-x="${e(id)}">${e(n)}</button>`).join('')}</div>` : '';
-    const bzTeil = () => `<h2>Buzzer Zone</h2>${bzL.sort((x, y) => x.titel.localeCompare(y.titel, 'de')).map(kursZeile).join('') || '<p>Keine Buzzer-Spiele gefunden.</p>'}`;
-    const kw = String(wahl || '').startsWith('k:') ? wahl.slice(2) : null;
-    const inhalt = kw ? kursTeil(kw) : wahl == K_BZ ? bzTeil() : wahl == K_ ? kursTeil() : wahl ? artTeil(wahl) || '<p>Nichts gefunden.</p>' : kursTeil() + kats.map(artTeil).join('');
-    return `<div class="nar"><div class="row sp"><h1>Wiki</h1>${darfR().length ? '<button class="btn go" data-a="wneu">Neuer Artikel</button>' : ''}</div><p>Alles zum Nachschlagen: Grundwissen, Gästefragen und die Inhalte aller Kurse.</p><input id="wq" placeholder="Im Wiki suchen" aria-label="Im Wiki suchen" value="${e(F.w)}" style="margin:6px 0 12px"><div id="wl"><div class="wks">${kachel('', S.wiki.length + kursL.length).replace('<b></b>', '<b>Alles</b>')}${KGR.map(([k, n]) => [k, n, kursL.filter(c => gKey(c) == k).length]).filter(([, , n]) => n).map(([k, n, z]) => kachel('k:' + k, z).replace(`<b>k:${e(k)}</b>`, `<b>${e(wkName(n))}</b>`)).join('')}${kats.map(k => kachel(k, S.wiki.filter(w => w.kat == k).length)).join('')}</div>${kw ? '' : leiste}${inhalt}</div></div>`;
+    const kw = String(wahl || '').startsWith('k:') ? wahl.slice(2) : null, sub = F.wsub == 'buzzer' ? 'buzzer' : 'spiel';
+    /* Spiele: Umschalter zwischen normalen Spielen und Buzzer Zone */
+    const spielTeil = () => `<div class="seg" role="group" aria-label="Spiele oder Buzzer Zone"><button class="${sub == 'spiel' ? 'an' : ''}" data-a="wsub" data-x="spiel" aria-pressed="${sub == 'spiel'}">Spiele</button><button class="${sub == 'buzzer' ? 'an' : ''}" data-a="wsub" data-x="buzzer" aria-pressed="${sub == 'buzzer'}">Buzzer Zone</button></div>${kursTeil(sub)}`;
+    const inhalt = kw == 'spiel' ? spielTeil() : kw ? kursTeil(kw) + kGleich(kw).map(artTeil).join('') : wahl == K_ ? kursTeil() : wahl ? artTeil(wahl) || '<p>Nichts gefunden.</p>' : kursTeil() + katsAlle.map(artTeil).join('');
+    return `<div class="nar"><div class="row sp"><h1>Wiki</h1>${darfR().length ? '<button class="btn go" data-a="wneu">Neuer Artikel</button>' : ''}</div><p>Alles zum Nachschlagen: Grundwissen, Gästefragen und die Inhalte aller Kurse.</p><input id="wq" placeholder="Im Wiki suchen" aria-label="Im Wiki suchen" value="${e(F.w)}" style="margin:6px 0 12px"><div id="wl"><div class="wks">${kachel('', wikiL.length + kursL.length).replace('<b></b>', '<b>Alles</b>')}${KGR.filter(([k]) => k != 'buzzer').map(([k, n]) => [k, n, kursL.filter(c => kKey(c) == k).length + wikiL.filter(w => kGleich(k).includes(w.kat)).length]).filter(([, , n]) => n).map(([k, n, z]) => kachel('k:' + k, z).replace(`<b>k:${e(k)}</b>`, `<b>${e(wkName(n))}</b>`)).join('')}${kats.map(k => kachel(k, wikiL.filter(w => w.kat == k).length)).join('')}</div>${kw ? '' : leiste}${inhalt}</div></div>`;
   },
   wikia() { const w = S.wiki.find(x => x.id == V.id); if (!w) return '<p>Diesen Artikel gibt es nicht mehr.</p>'; return `<div class="nar"><button class="back" data-a="go" data-x="wiki">‹ Wiki</button><p class="s" style="margin:6px 0 0">${e(w.kat)} · ${w.ort == 'alle' ? 'Alle Standorte' : e(w.ort)}</p><h1>${e(w.titel)}</h1><div class="doc">${md(w.text)}</div><p class="s" style="margin-top:24px">Stand ${fd(w.upd)}${w.von ? ', ' + e(w.von) : ''}</p>${darfO(w.ort) ? `<button class="btn alt" data-a="wedit" data-x="${w.id}">Bearbeiten</button>` : ''}</div>`; },
   wikie() {
@@ -826,7 +835,8 @@ const A = {
   async tab(x) { await load(); go(x == 'lernen' ? NAV[rolle()][0][0] : x); },
   wikia: x => go('wikia', { id: +x }), wneu: () => go('wikie', { id: 0 }), wedit: x => go('wikie', { id: +x }),
   async wdel() { if (!V.sicher) { V.sicher = 1; toast('Zum Löschen noch einmal tippen.'); return; } await api('/api/wiki/' + V.id, undefined, 'DELETE'); await load(); go('wiki'); toast('Gelöscht'); },
-  wkat(x) { F.wk = x || ''; render(); },
+  wkat(x) { F.wk = x || ''; if (x == 'k:spiel') F.wsub = 'spiel'; render(); },
+  wsub(x) { F.wsub = x == 'buzzer' ? 'buzzer' : 'spiel'; render(); },
   pneu() { V.pneu = !V.pneu; render(); }, port(x) { F.po = x; render(); scrollTo(0, 0); }, plan: x => go('plan', { id: +x }),
   async pdel(x) { if (!V.sicher) { V.sicher = 1; toast('Zum Löschen noch einmal tippen.'); return; } await api('/api/plaene/' + x, undefined, 'DELETE'); await load(); go('plaene'); toast('Gelöscht'); },
   sedit() { go('standorte', { ort: Object.keys(S.standorte).includes(F.so) ? F.so : Object.keys(S.standorte)[0] }); }, sort(x) { F.so = x; go('standort'); },
