@@ -5,6 +5,8 @@ Berlin-Kreuzberg, Düsseldorf, Hamburg). Live unter https://crew.yourshowdown.co
 Auftraggeber: **Phil (Philipp Dieckmann), COO**. Kommunikation **auf Deutsch**, kurz und klar; Phil spricht oft
 per Sprache vom Handy.
 
+Vor größeren Änderungen **`VERLAUF.md` lesen**: dort stehen die bisherigen Entscheidungen und Stolpersteine.
+
 ## Feste Regeln (unbedingt einhalten)
 
 - **Server-Befehle immer mit Vorspann** angeben: `ssh root@31.70.67.77 "…"`. Claude hat selbst **keinen**
