@@ -1,6 +1,6 @@
 {
 // Passen Seitenvorlage und App-Logik nicht zusammen (alter Zwischenspeicher), höchstens einmal je Version neu laden. Die App startet in jedem Fall.
-const CREW_V = '121';
+const CREW_V = '122';
 try { if (document.querySelector('meta[name=crew-v]')?.content !== CREW_V && localStorage.getItem('crew-rl') !== CREW_V) { localStorage.setItem('crew-rl', CREW_V); setTimeout(() => location.reload(), 50); } } catch {}
 const $ = id => document.getElementById(id), app = $('app');
 const e = x => String(x ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -252,7 +252,7 @@ const SC = {
     const wikiL = S.wiki.filter(w => slSicht() || !slInhalt(w));
     const arts = wikiL.filter(w => passt(w.titel + ' ' + w.kat + ' ' + w.text)), kurse = kursL.filter(c => passt((c.nr || '') + ' ' + c.titel + ' ' + Object.values(c.t).join(' ')));
     /* alte Auswahl „Buzzer Zone“ landet bei Spiele → Buzzer Zone */
-    if (F.wk == 'Buzzer Zone' || F.wk == 'k:buzzer') { F.wk = 'k:spiel'; F.wsub = 'buzzer'; }
+    if (F.wk == 'Buzzer Zone' || F.wk == 'k:buzzer') F.wk = 'k:spiel';
     /* Gruppen für die Listen; Buzzer Zone ist eine Untergruppe der Spiele und hat keine eigene Kachel */
     const KGR = [['spiel', 'Spiel'], ['buzzer', 'Buzzer Zone'], ...Object.entries(KATW).filter(([k]) => k != 'spiel'), ['', 'Weitere']], gKey = c => c.buzzer ? 'buzzer' : KATW[c.kat] ? c.kat : 'spiel', kKey = c => gKey(c) == 'buzzer' ? 'spiel' : gKey(c);
     const kGleich = k => [...new Set([KATW[k], wkName(KATW[k] || '')].filter(Boolean))]; /* Wiki-Kategorie mit gleichem Namen wie eine Kursgruppe gehört zu deren Kachel */
@@ -260,11 +260,12 @@ const SC = {
     const katsAlle = [...new Set(wikiL.map(w => w.kat))].sort((x, y) => x.localeCompare(y, 'de')), kats = katsAlle.filter(k => !kursKats.includes(k)), K_ = 'Kursinhalte', wahl = F.wk;
     const kachel = (k, n) => `<button class="wk${wahl == k ? ' an' : ''}" data-a="wkat" data-x="${e(k)}"><b>${e(k)}</b><small>${n} ${n == 1 ? 'Eintrag' : 'Einträge'}</small></button>`;
     const kursZeile = c => `<button class="item" data-a="kurs" data-x="${c.id}">${kth(c)}<div><b>${nrB(c)}${e(c.titel)}${katTag(c)}</b><small>${c.phase ? 'Onboarding, ' + e(S.phasen[c.phase - 1]?.n || '') : 'Neuerung vom ' + fd(c.tag)}${c.version > 1 ? ', Version ' + c.version : ''}</small></div></button>`;
-    const sub = SPIEL_UK.some(([k]) => k == F.wsub) ? F.wsub : SPIEL_UK[0][0], subF = SPIEL_UK.find(([k]) => k == sub)[2];
     /* Spiele: immer mit Umschalter Spiele / Buzzer Zone direkt unter der Überschrift (Buzzer Zone ist eine Untergruppe der Spiele) */
-    const umsch = () => `<div class="seg" role="group" aria-label="Unterkategorie der Spiele">${SPIEL_UK.map(([k, n]) => `<button class="${sub == k ? 'an' : ''}" data-a="wsub" data-x="${k}" aria-pressed="${sub == k}">${e(n)}</button>`).join('')}</div>`;
+    /* Unterkategorien der Spiele: alle werden gezeigt, die Knöpfe springen nur zum jeweiligen Abschnitt */
+    const ukL = l => SPIEL_UK.map(([k, n, f]) => [k, n, l.filter(f)]).filter(([, , x]) => x.length);
+    const umsch = l => { const u = ukL(l); return u.length > 1 ? `<div class="wsl" role="navigation" aria-label="Unterkategorien der Spiele">${u.map(([k, n]) => `<button data-a="wsprung" data-x="ws-u-${k}">${e(n)}</button>`).join('')}</div>` : ''; };
     const sortK = l => l.sort((x, y) => (x.phase || 99) - (y.phase || 99) || x.titel.localeCompare(y.titel, 'de'));
-    const kursTeil = (nur = null) => { const gr = KGR.filter(([k]) => k != 'buzzer' && (!nur || k == nur)).map(([k, n]) => [k, n, sortK(kurse.filter(c => (k == 'spiel' ? kKey(c) == 'spiel' && subF(c) : gKey(c) == k)))]).filter(([k, , l]) => l.length || (k == 'spiel' && kurse.some(c => kKey(c) == 'spiel'))); return `${nur ? '' : '<h2>Kursinhalte</h2><p class="s">Alle Anleitungen aus deinen Kursen zum Nachlesen.</p>'}${gr.map(([k, n, l]) => `<h3 id="ws-k-${e(n)}" class="wsz">${wkName(n)}</h3>${k == 'spiel' ? umsch() : ''}${l.map(kursZeile).join('') || (k == 'spiel' ? `<p class="s">In „${e(SPIEL_UK.find(([x]) => x == sub)[1])}“ ist noch nichts.</p>` : '')}`).join('')}${gr.length ? '' : '<p>Keine Kurse gefunden.</p>'}`; };
+    const kursTeil = (nur = null) => { const gr = KGR.filter(([k]) => k != 'buzzer' && (!nur || k == nur)).map(([k, n]) => [k, n, sortK(kurse.filter(c => kKey(c) == k))]).filter(([, , l]) => l.length); return `${nur ? '' : '<h2>Kursinhalte</h2><p class="s">Alle Anleitungen aus deinen Kursen zum Nachlesen.</p>'}${gr.map(([k, n, l]) => `<h3 id="ws-k-${e(n)}" class="wsz">${wkName(n)}</h3>${k == 'spiel' ? umsch(l) + ukL(l).map(([u, un, ul]) => `${ukL(l).length > 1 ? `<h4 id="ws-u-${u}" class="wsz" style="margin:14px 0 6px;color:var(--b)">${e(un)}</h4>` : ''}${ul.map(kursZeile).join('')}`).join('') : l.map(kursZeile).join('')}`).join('')}${gr.length ? '' : '<p>Keine Kurse gefunden.</p>'}`; };
     const artTeil = k => { const l = arts.filter(w => w.kat == k); return l.length ? `<h2 id="ws-a-${e(k)}" class="wsz">${e(k)}</h2>${l.map(w => `<button class="item" data-a="wikia" data-x="${w.id}"><div><b>${e(w.titel)}</b><small>${w.ort == 'alle' ? 'Alle Standorte' : e(w.ort)}, Stand ${fd(w.upd)}</small></div></button>`).join('')}` : ''; };
     /* Sprungleiste: Knöpfe zu den Überschriften (Spiele, Buzzer Zone, Prozesse, … und Wiki-Kategorien) */
     const kGr = KGR.filter(([k]) => k != 'buzzer').map(([k, n]) => [n, kurse.filter(c => kKey(c) == k).length]).filter(([, n]) => n);
@@ -890,11 +891,10 @@ const A = {
   async tab(x) { await load(); go(x == 'lernen' ? NAV[rolle()][0][0] : x); },
   wikia: x => go('wikia', { id: +x }), wneu: () => go('wikie', { id: 0 }), wedit: x => go('wikie', { id: +x }),
   async wdel() { if (!V.sicher) { V.sicher = 1; toast('Zum Löschen noch einmal tippen.'); return; } await api('/api/wiki/' + V.id, undefined, 'DELETE'); await load(); go('wiki'); toast('Gelöscht'); },
-  wkat(x) { F.wk = x || ''; if (x == 'k:spiel') F.wsub = SPIEL_UK[0][0]; render(); },
+  wkat(x) { F.wk = x || '';  render(); },
   kfoto(x, y) { const c = K(+x) || (ED?.id == +x ? ED : null); if (c?.fotos?.length) fotoGross(c.fotos, +y || 0); },
   async fotoWeg(x) { lies(); await api('/api/kurse/' + ED.id, ED, 'PUT'); const j = await api(`/api/kurse/${ED.id}/foto/${encodeURIComponent(x)}`, undefined, 'DELETE'); ED.fotos = j.fotos; render(); toast('Foto entfernt.'); },
   async fotoVor(x) { lies(); const l = [...(ED.fotos || [])], i = +x; if (i < 1) return; [l[i - 1], l[i]] = [l[i], l[i - 1]]; await api('/api/kurse/' + ED.id, ED, 'PUT'); const j = await api(`/api/kurse/${ED.id}/fotos/reihenfolge`, { fotos: l }); ED.fotos = j.fotos; render(); },
-  wsub(x) { F.wsub = SPIEL_UK.some(([k]) => k == x) ? x : SPIEL_UK[0][0]; render(); },
   pneu() { V.pneu = !V.pneu; render(); }, port(x) { F.po = x; render(); scrollTo(0, 0); }, plan: x => go('plan', { id: +x }),
   async pdel(x) { if (!V.sicher) { V.sicher = 1; toast('Zum Löschen noch einmal tippen.'); return; } await api('/api/plaene/' + x, undefined, 'DELETE'); await load(); go('plaene'); toast('Gelöscht'); },
   sedit() { go('standorte', { ort: Object.keys(S.standorte).includes(F.so) ? F.so : Object.keys(S.standorte)[0] }); }, sort(x) { F.so = x; go('standort'); },
