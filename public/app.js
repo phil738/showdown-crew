@@ -1,6 +1,6 @@
 {
 // Passen Seitenvorlage und App-Logik nicht zusammen (alter Zwischenspeicher), höchstens einmal je Version neu laden. Die App startet in jedem Fall.
-const CREW_V = '127';
+const CREW_V = '128';
 try { if (document.querySelector('meta[name=crew-v]')?.content !== CREW_V && localStorage.getItem('crew-rl') !== CREW_V) { localStorage.setItem('crew-rl', CREW_V); setTimeout(() => location.reload(), 50); } } catch {}
 const $ = id => document.getElementById(id), app = $('app');
 const e = x => String(x ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -182,7 +182,7 @@ const SC = {
   },
   /* COO: Onboarding-Stand der Standortleitungen (Kurse der Kategorie Standortleitung), nach Themenblöcken */
   slstand() {
-    const SK = S.kurse.filter(c => c.kat == 'leitung'), sls = Object.values(S.P).filter(p => p.rolle == 'sl' && !p.paus).sort((a, b) => String(a.ort).localeCompare(String(b.ort)));
+    const SK = S.kurse.filter(c => c.kat == 'leitung'), sls = Object.values(S.P).filter(p => p.rolle == 'sl' && !p.paus).sort((a, b) => (S.orte.indexOf(a.ort) + 1 || 99) - (S.orte.indexOf(b.ort) + 1 || 99) || (a.start || 0) - (b.start || 0));  /* Reihenfolge der Standort-Eröffnungen */
     const bloecke = [...new Set(SK.map(c => c.block || 'Weitere Themen'))];
     if (!SK.length) return '<h1>Standortleitungen</h1><p>Es gibt noch keine Kurse in der Kategorie Standortleitung.</p>';
     const karte = p => {
@@ -196,7 +196,7 @@ const SC = {
         ${naechste.length ? `<small style="display:block;margin-top:6px">Als Nächstes: ${naechste.map(c => `<button class="back" style="display:inline;min-height:0;padding:0" data-a="kd" data-x="${c.id}">${e(c.titel)}</button>`).join(', ')}</small>` : '<small class="ok" style="display:block;margin-top:6px">Onboarding abgeschlossen</small>'}</div>`;
     };
     const fertig = sls.filter(p => SK.every(c => p.k?.[c.id]?.st == 'ok')).length;
-    return `<h1>Standortleitungen</h1><p>Onboarding-Stand aller Standortleitungen: ${SK.length} Kurse in ${bloecke.length} Themenblöcken. ${fertig} von ${sls.length} sind fertig. Antippen öffnet die Person.</p>${sls.map(karte).join('') || '<p>Keine Standortleitungen angelegt.</p>'}`;
+    return `<h1>Standortleitungen</h1><p>Onboarding-Stand aller Standortleitungen: ${SK.length} Kurse in ${bloecke.length} Themenblöcken. ${fertig} von ${sls.length} sind fertig. Sortiert nach Eröffnung der Standorte. Antippen öffnet die Person.</p>${sls.map(karte).join('') || '<p>Keine Standortleitungen angelegt.</p>'}`;
   },
   mails() { return `${zurProfil()}<h1>Versandprotokoll</h1><p>Was das Tool zuletzt verschickt hat, per E-Mail und Push.</p>${S.mails.map(m => `<div class="item"><div><b>${e(m.betreff)}</b><small>An ${e(m.an)}, ${fd(m.tag)}${m.ok ? '' : ', nur Push oder nicht zugestellt'}</small></div></div>`).join('') || '<p>Noch nichts.</p>'}`; },
   abn() {

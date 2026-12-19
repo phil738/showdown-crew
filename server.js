@@ -222,14 +222,11 @@ function demoEinmischen(kurse, leute, pr) {
   // Lena (Standortleitung Hamburg) steht bei etwa 95 %: die letzten Leitungsthemen sind noch offen
   const lena = leute.find(p => p.rolle == 'sl' && p.ort == 'Hamburg' && /^lena/i.test(p.name || '')) || leute.find(p => p.rolle == 'sl' && p.ort == 'Hamburg');
   const slK = kurse.filter(c => c.nurRolle == 'sl'), lenaOffen = new Set(slK.slice(-Math.max(1, Math.round(kurse.filter(c => !c.nurRolle || c.nurRolle == 'sl').length * 0.05))).map(c => c.id));
-  // Die übrigen Standortleitungen stehen unterschiedlich weit (z. B. eine neue Leitung erst am Anfang)
-  const slAndere = leute.filter(p => p.rolle == 'sl' && p !== lena && p.status == 'aktiv').sort((a, b) => String(a.ort).localeCompare(String(b.ort)));
-  const slOffen = new Map(slAndere.map((p, i) => { const anteil = [1, .8, .55, .3][i % 4]; return [p, new Set(slK.slice(Math.round(slK.length * anteil)).map(c => c.id))]; }));
   const coo = leute.find(p => p.rolle == 'coo')?.id || null;
   for (const p of leute) {
     if (p.vorab || p.rolle == 'coo' || p.status != 'aktiv') continue;
     // etwa jede achte Person hat noch 1 bis 3 der neuesten echten Kurse offen
-    const offen = p.rolle == 'sl' ? (p === lena ? lenaOffen : slOffen.get(p) || new Set()) : zufall(p.id + 'offen') < 0.12 ? new Set(neueste.slice(0, 1 + Math.floor(zufall(p.id + 'n') * 3)).map(c => c.id)) : new Set();
+    const offen = p.rolle == 'sl' ? (p === lena ? lenaOffen : new Set()) : zufall(p.id + 'offen') < 0.12 ? new Set(neueste.slice(0, 1 + Math.floor(zufall(p.id + 'n') * 3)).map(c => c.id)) : new Set();
     const pruefer = leute.find(x => x.ort == p.ort && ['tl', 'sl'].includes(x.rolle) && x.id != p.id)?.id || null;
     for (const c of kurse) {
       if (c.nurRolle && c.nurRolle != p.rolle) continue;
