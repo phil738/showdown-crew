@@ -1,0 +1,154 @@
+{
+ "hinweis": "Einmalig als Entwurf angelegt (Quelle: Pricing-Memo 12.12.2026 und Trinity-Fallkatalog, Stand 19.12.2026). Vor dem Veröffentlichen prüfen.",
+ "werte": [
+  [
+   "kg_basic_mo",
+   "Kindergeburtstag Basic Mo–Do",
+   "29 €"
+  ],
+  [
+   "kg_basic_fr",
+   "Kindergeburtstag Basic Fr–So",
+   "34 €"
+  ],
+  [
+   "kg_premium_mo",
+   "Kindergeburtstag Premium Mo–Do",
+   "38,90 €"
+  ],
+  [
+   "kg_premium_fr",
+   "Kindergeburtstag Premium Fr–So",
+   "43,90 €"
+  ],
+  [
+   "kg_allin_mo",
+   "Kindergeburtstag All-inclusive Mo–Do",
+   "44,90 €"
+  ],
+  [
+   "kg_allin_fr",
+   "Kindergeburtstag All-inclusive Fr–So",
+   "49,90 €"
+  ]
+ ],
+ "kurse": [
+  {
+   "titel": "Tarif: Kindergeburtstag Basic",
+   "foto": "kg-basic.jpg",
+   "tarife": [
+    "Kindergeburtstag",
+    "Kindergeburtstag | Samstag Prime Time"
+   ],
+   "t": {
+    "kurz": "Der Einstiegs-Tarif für Kindergeburtstage, an allen Standorten. Buchbar ab 4 Kindern. Pro Kind: Mo–Do {{kg_basic_mo}}, Fr–So {{kg_basic_fr}}.",
+    "tdauer": "2 Stunden Game Show inklusive Siegerehrung\nDanach Tisch für 30 Minuten, nur wenn einer frei ist (nicht garantiert)",
+    "tinkl": "2 Stunden Game Show mit eigenem Game Master\nGetränkeflatrate für die Kinder (Wasser und Softdrinks)\nUrkunde für jedes Kind",
+    "tvorb": "Urkunden für alle Kinder bereitlegen\nGetränke (Wasser und Softdrinks) für die Kinder bereitstellen\nVor der Show klären, ob nach der Show ein Tisch frei ist"
+   },
+   "fragen": [
+    {
+     "f": "Wie lange dauert die Game Show beim Kindergeburtstag Basic?",
+     "a": [
+      "2 Stunden inklusive Siegerehrung",
+      "2,5 Stunden",
+      "1,5 Stunden"
+     ]
+    },
+    {
+     "f": "Was bekommt beim Basic-Tarif jedes Kind?",
+     "a": [
+      "Eine Urkunde",
+      "Eine Birthday-Box",
+      "Eine Medaille"
+     ]
+    },
+    {
+     "f": "Gibt es beim Basic-Tarif nach der Show garantiert einen Tisch?",
+     "a": [
+      "Nein, 30 Minuten nur wenn einer frei ist",
+      "Ja, 60 Minuten garantiert",
+      "Ja, 30 Minuten garantiert"
+     ]
+    }
+   ]
+  },
+  {
+   "titel": "Tarif: Kindergeburtstag Premium",
+   "foto": "kg-premium.jpg",
+   "tarife": [],
+   "t": {
+    "kurz": "Kindergeburtstag mit Extras für alle Kinder, an allen Standorten. Buchbar ab 4 Kindern. Pro Kind: Mo–Do {{kg_premium_mo}}, Fr–So {{kg_premium_fr}}.",
+    "tdauer": "2 Stunden Game Show inklusive Siegerehrung\nDanach Tisch für 30 Minuten, nur wenn einer frei ist (nicht garantiert)",
+    "tinkl": "Alles aus Basic: 2 Stunden Game Show, Getränkeflatrate für die Kinder (Wasser und Softdrinks), Urkunde für jedes Kind\nBirthday-Box für jedes Kind\nMedaille für jedes Kind\nKrone für das Geburtstagskind\nGeburtstagskind spielt gratis (ab 6 Kindern)\nFlex-Garantie: Stornieren und Umbuchen jederzeit kostenlos",
+    "tvorb": "Birthday-Boxen packen: orange Box mit Krone für das Geburtstagskind, schwarze Boxen für die Gäste, Etikett „Happy Birthday: ___“ mit Namen ausfüllen\nInhalt jeder Box: Armband „You are a winner“, Haribo Goldbären, Center Shock, 3 Mini-Muffins, Showdown-Spielzeug, 20-€-Gutschein für den eigenen Kindergeburtstag (12 Monate gültig)\nMedaillen für alle Kinder bereitlegen\nUrkunden für alle Kinder bereitlegen\nGetränke für die Kinder bereitstellen"
+   },
+   "fragen": [
+    {
+     "f": "Welche Farbe hat die Birthday-Box des Geburtstagskindes?",
+     "a": [
+      "Orange, mit Krone",
+      "Schwarz",
+      "Weiß"
+     ]
+    },
+    {
+     "f": "Was ist beim Premium-Tarif zusätzlich zu Basic enthalten?",
+     "a": [
+      "Birthday-Box und Medaille für jedes Kind",
+      "Eigener Tisch für 60 Minuten garantiert",
+      "Siegerpokal und Aufräumen"
+     ]
+    },
+    {
+     "f": "Was bedeutet die Flex-Garantie im Premium-Tarif?",
+     "a": [
+      "Stornieren und Umbuchen jederzeit kostenlos",
+      "Ein Getränk gratis pro Kind",
+      "Die Show darf 30 Minuten länger dauern"
+     ]
+    }
+   ]
+  },
+  {
+   "titel": "Tarif: Kindergeburtstag All-inclusive",
+   "foto": "kg-allin.jpg",
+   "tarife": [
+    "Kindergeburtstag | All-inclusive",
+    "Kindergeburtstag | All Inclusive"
+   ],
+   "t": {
+    "kurz": "Der Rundum-sorglos-Kindergeburtstag mit eigenem, gedecktem Geburtstagstisch, an allen Standorten. Buchbar ab 4 Kindern. Pro Kind: Mo–Do {{kg_allin_mo}}, Fr–So {{kg_allin_fr}}.",
+    "tdauer": "2 Stunden Game Show inklusive Siegerehrung\nDanach 60 Minuten am eigenen Geburtstagstisch (garantiert)\nFür die Schicht einplanen: 30 Minuten Vorbereitung und Deko vorher, 30 Minuten Aufräumen danach",
+    "tinkl": "Alles aus Premium: 2 Stunden Game Show, Getränkeflatrate für die Kinder, Urkunde, Birthday-Box und Medaille für jedes Kind, Krone, Geburtstagskind gratis (ab 6 Kindern), Flex-Garantie\nEigener Geburtstagstisch für 60 Minuten, gedeckt und dekoriert\nSiegerpokal\nWir räumen auf",
+    "tvorb": "Geburtstagstisch vor der Show decken und dekorieren (Geschirr, Deko)\nSiegerpokal bereitstellen\nBirthday-Boxen packen und Medaillen bereitlegen (wie bei Premium)\nUrkunden für alle Kinder bereitlegen\nGetränke für die Kinder bereitstellen\nNach den 60 Minuten Tisch abräumen und aufräumen"
+   },
+   "fragen": [
+    {
+     "f": "Wie lange haben die Kinder beim All-inclusive-Tarif den eigenen Tisch?",
+     "a": [
+      "60 Minuten, garantiert",
+      "30 Minuten, nur wenn frei",
+      "90 Minuten"
+     ]
+    },
+    {
+     "f": "Was gibt es nur im All-inclusive-Tarif?",
+     "a": [
+      "Gedeckter, dekorierter Tisch und Siegerpokal",
+      "Urkunde für jedes Kind",
+      "Getränkeflatrate für die Kinder"
+     ]
+    },
+    {
+     "f": "Wer räumt beim All-inclusive-Tarif nach der Feier auf?",
+     "a": [
+      "Wir, das Showdown-Team",
+      "Die Eltern",
+      "Niemand, der Raum wird so übergeben"
+     ]
+    }
+   ]
+  }
+ ]
+}

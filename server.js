@@ -188,7 +188,15 @@ function kursNummern() {
 }
 // Nächste freie Kennung je Präfix (Anzeige im Editor)
 const naechsteNr = () => { const n = { S: 0, BS: 0, P: 0 }; for (const c of q('SELECT nr FROM courses WHERE nr IS NOT NULL')) { const m = NR_RE.exec(c.nr); if (m) n[m[1]] = Math.max(n[m[1]], +m[2]); } return Object.fromEntries(Object.entries(n).map(([k, v]) => [k, k + String(v + 1).padStart(3, '0')])); };
-const course = r => r && { ...r, thumbUrl: r.thumb ? '/media/' + r.thumb : null, orte: J(r.orte, ORTE), t: J(r.t, {}), fragen: J(r.fragen, []), praxis: J(r.praxis, []) };
+try { db.exec('ALTER TABLE courses ADD COLUMN fotos TEXT'); } catch {}
+try { db.exec('ALTER TABLE courses ADD COLUMN tarife TEXT'); } catch {}
+const course = r => r && { ...r, thumbUrl: r.thumb ? '/media/' + r.thumb : null, orte: J(r.orte, ORTE), t: J(r.t, {}), fragen: J(r.fragen, []), praxis: J(r.praxis, []), fotos: J(r.fotos, []), tarife: J(r.tarife, []) };
+// Tarif-Kurse: Tarifnamen aus dem Buchungstool → Kurs (für den späteren Tarif-Info-Knopf an Schichten)
+const tarifNorm = x => String(x || '').toLowerCase().replace(/\s+/g, ' ').trim();
+const tarifNamen = () => { let l = []; try { l = JSON.parse(fs.readFileSync(path.join(__dirname, 'inhalte', 'tarifnamen.json'), 'utf8')).namen || []; } catch {} for (const c of q("SELECT tarife FROM courses WHERE tarife IS NOT NULL AND status!='archiv'")) l = l.concat(J(c.tarife, [])); const s = new Set(); return l.filter(x => { const k = tarifNorm(x); if (!k || s.has(k)) return false; s.add(k); return true; }); };
+/* welcher Tarifname schon an welchem Kurs hängt (ohne Archiv; eine neue Version ersetzt ihren Vorgänger) */
+const tarifBelegt = () => { const o = {}; for (const c of q("SELECT id,titel,status,tarife FROM courses WHERE kat='tarif' AND status!='archiv' ORDER BY status='live'")) for (const t of J(c.tarife, [])) o[tarifNorm(t)] = { id: c.id, titel: c.titel, ersetzt: +getS('ersetzt_' + c.id, 0) || null }; return o; };
+const kursZuTarif = name => { const n = tarifNorm(name); if (!n) return null; return q("SELECT id,tarife FROM courses WHERE kat='tarif' AND status='live'").find(c => J(c.tarife, []).some(t => tarifNorm(t) == n))?.id || null; };
 // ---------- Präsentationsmodus (nur COO schaltet ihn; Redaktion sieht immer die echten Daten) ----------
 // Blendet Beispiel-Prozesse und realistische Fortschritte ein. Es wird nichts in die Datenbank geschrieben.
 const DEMO_PROZ = require('./demo-prozesse'), DEMO_SL = require('./demo-sl-onboarding');
@@ -351,7 +359,8 @@ const istVideo = info => /^video\//.test(info.mimeType || '') || /\.(mov|qt|mp4|
 // Feste Struktur der Anleitung (neue Kurse). Alte Kurse behalten ihre Abschnitte (worum, vorb, fehler, stoer).
 const ABSCHN = [['kurz', '📝 Kurzbeschreibung'], ['setup', '👥 Setup & Spieleranzahl'], ['ablauf', '🛠️ Der Spielablauf'], ['punkte', '🎯 Die Punkteverteilung'], ['regeln', '⚖️ Die wichtigsten Regeln'], ['tipps', '💡 Tipps, Tricks & typische Fehler']];
 const ABSCHN_ALT = { worum: 'Worum geht es', neu: 'Was ist neu', vorb: 'Vorbereitung', ablauf: 'Ablauf', fehler: 'Typische Fehler', stoer: 'Störungen' };
-const ABSCHN_N = { trouble: 'Troubleshooting', abschnitte: 'Anleitung', ...ABSCHN_ALT, ...Object.fromEntries(ABSCHN.map(([k, n]) => [k, n.replace(/^\S+\s/, '')])), neu: 'Was ist neu' };
+const TABSCHN = [['kurz', '📝 Kurzbeschreibung'], ['tdauer', '⏱️ Dauer'], ['tinkl', '🎁 Inklusivleistungen'], ['tvorb', '📋 Vorbereitungen']];
+const ABSCHN_N = { tdauer: 'Dauer', tinkl: 'Inklusivleistungen', tvorb: 'Vorbereitungen', trouble: 'Troubleshooting', abschnitte: 'Anleitung', ...ABSCHN_ALT, ...Object.fromEntries(ABSCHN.map(([k, n]) => [k, n.replace(/^\S+\s/, '')])), neu: 'Was ist neu' };
 // anl / quiz: woraus Anleitung und Quizfragen entstehen ('A' = Video-Transkript, 'B' = eigener Text, 'AB' = beides)
 const AUFTRAG = (werte, anl = 'A', quiz = 'A', buzzer = false, kat = null) => {
   const q = x => x == 'AB' ? 'MATERIAL A und MATERIAL B' : 'MATERIAL ' + x;
@@ -360,7 +369,7 @@ SO KURZ WIE MÖGLICH: Jede Information steht genau einmal in der ganzen Anleitun
 Die Anleitung (alle Abschnitte, Titel und Praxispunkte) entsteht NUR aus ${q(anl)}. Die Quizfragen entstehen NUR aus ${q(quiz)}.
 Wenn ein Wert aus dieser Liste vorkommt, ersetze ihn durch das Kürzel in doppelten geschweiften Klammern: ${werte.map(w => `${w.name} = ${w.wert} -> {{${w.id}}}`).join('; ')}.
 ${kat ? `Dieser Kurs ist ein ${kat == 'prozess' ? 'PROZESS' : kat == 'tarif' ? 'TARIF' : 'SPIEL'} (vom Team festgelegt).` : 'Entscheide zuerst, ob es ein Spiel oder ein Prozess ist.'}
-TARIF: wird genau wie ein PROZESS gegliedert (kurz und abschnitte, freie Überschriften), typischerweise Leistungen, Preise, Buchungsregeln und Ablauf vor Ort. Preise nur aus dem Material oder als Kürzel übernehmen.
+TARIF: Die Anleitung hat IMMER genau diese 4 Abschnitte (abschnitte, setup, ablauf, punkte, regeln und tipps bleiben leer): kurz (📝 Kurzbeschreibung: 1–2 Sätze, für wen der Tarif ist), tdauer (⏱️ Dauer: Länge der Game Show und mögliche Erweiterungen, ein Punkt pro Zeile), tinkl (🎁 Inklusivleistungen: alles, was im Tarif enthalten ist, ein Punkt pro Zeile), tvorb (📋 Vorbereitungen: was das Team vorher vorbereitet, ein Punkt pro Zeile). Preise nur aus dem Material oder als Kürzel übernehmen.
 PROZESS: Die Anleitung hat KEINE feste Gliederung. Fülle nur kurz (2–3 Sätze) und abschnitte: Leite aus dem Material selbst 3 bis 8 sinnvolle Überschriften ab, in der Reihenfolge des Ablaufs. Format von abschnitte: je Überschrift eine Zeile „## Überschrift“, darunter die Punkte, ein Punkt pro Zeile. setup, ablauf, punkte, regeln und tipps bleiben leer.
 SPIEL: Die Anleitung hat IMMER genau diese 6 Abschnitte, alle gefüllt (abschnitte bleibt leer): kurz (📝 Kurzbeschreibung: 2–3 Sätze, worum es geht), setup (👥 Setup & Spieleranzahl: Aufbau, Material, wie viele Spieler bzw. Teams, ein Punkt pro Zeile), ablauf (🛠️ Der Spielablauf: ein Schritt pro Zeile, in der richtigen Reihenfolge), punkte (🎯 Die Punkteverteilung: wofür es wie viele Punkte gibt, ein Punkt pro Zeile), regeln (⚖️ Die wichtigsten Regeln: eine pro Zeile), tipps (💡 Tipps, Tricks & typische Fehler: einer pro Zeile). Gibt es bei einem Spiel wirklich keine Punkte, schreibe bei punkte "Bei diesem Spiel gibt es keine Punkte." Steht etwas nicht im Material, schreibe "[FEHLT] " und was fehlt.
 Antworte nur mit JSON: {"titel":string,"kategorie":"spiel" (ein konkretes Spiel der Show: Aufbau, Regeln, Ablauf) | "prozess" (alles andere: Abläufe wie Kasse, Bar, Schichtbeginn, Reinigung, Buchung, aber auch Moderation, Begrüßung, Siegerehrung, Umgang mit Gästen),"kurz":string,"setup":string,"ablauf":string,"punkte":string,"regeln":string,"tipps":string,"abschnitte":string (nur bei Prozessen, siehe oben),${buzzer ? '"trouble":string (🔧 Troubleshooting: typische technische Probleme mit Buzzern, Anzeige oder Ton und wie man sie löst, Problem und Lösung je Zeile; steht nichts im Material, schreibe „[FEHLT] Troubleshooting“),' : ''}"neu":string (nur füllen, wenn das Material ausdrücklich eine Änderung gegenüber vorher beschreibt, sonst leer lassen, ohne [FEHLT]),"fragen":[3 bis 5 x {"f":string,"a":[richtige Antwort, falsche, falsche]}],"praxis":[3 beobachtbare Punkte für eine Praxisabnahme]}. QUIZ: 3 bis 5 Fragen. Nur so viele, wie das Material wirklich hergibt: Reicht es nicht für 5 gute Fragen, nimm 4 oder 3. Erfinde nie eine Frage oder Antwort. Frage nah am Spiel: Regeln, Ablauf, Punkte, Aufbau, typische Fehler, also das, was man zum Erklären und Leiten des Spiels wissen muss. Keine Fragen zu Nebensächlichkeiten, Formulierungen oder Allgemeinwissen. Falsche Antworten plausibel, aber eindeutig falsch.`;
@@ -559,6 +568,7 @@ app.get('/api/state', auth, (req, res) => {
   const checkHeute = RANG[me.rolle] >= 1 ? q("SELECT s.pid,s.ort,s.tag,s.position,s.start,s.ende,COALESCE(p.name,s.name) name FROM schichten s LEFT JOIN people p ON p.id=s.pid WHERE s.start<? AND s.ende>? ORDER BY s.ort,s.start", clG.bis, clG.von).flatMap(x => clArten(x).map(tag => ({ ...x, tag }))).filter(x => me.rolle == 'coo' || x.ort == me.ort).map(x => ({ ...x, erledigt: !!(x.pid && q1('SELECT 1 FROM checkl WHERE pid=? AND tag=? AND art=?', x.pid, clG.T, x.tag)) })) : [];
   const out = { stichtag: req.me.rolle == 'coo' ? { tag: M.stichtag, vorher: M.leute.filter(p => M.bestand(p)).length, ohneDatum: M.leute.filter(p => p.rolle != 'coo' && !p.vorab && !p.eintritt && p.status == 'aktiv').length } : undefined, checkl, checkHeute, clCfg: req.me.rolle == 'coo' ? clCfg() : undefined, level: mP && me.rolle != 'coo' && !me.vorab ? levelVon(punkte(M, mP)) : null, pokal: me.vorab ? null : pokal(M, monat0), wochenfrage: mP && !me.vorab ? wochenfrageFuer(M, mP) : null, wqCfg: req.me.rolle == 'coo' ? wqCfg() : undefined, wrapped: !me.vorab && me.rolle != 'coo' ? wrappedJahr() : (req.me.rolle == 'coo' ? wrappedJahr(true) : null), vorschau: alsP ? { als: 'person', ort: me.ort, name: alsP.name, rolle: alsP.vorab ? 'vorab' : alsP.rolle } : als ? { als, ort: me.ort } : null, echt: req.me.rolle, ersatzGesucht, ordioSchreiben: !!ENV.ORDIO_API_KEY, offene: offeneS, ordioUrl: ENV.ORDIO_APP_URL || 'https://app.ordio.com', gebKarten, tagHeute: today(), wfRichtig: q1('SELECT count(*) n FROM wochenfrage WHERE pid=? AND richtig=1', me.id).n, kalender: me.vorab ? [] : kalender, eingesprungen: me.vorab || me.rolle == 'coo' ? null : { gesamt: q1('SELECT count(*) n FROM eingesprungen WHERE pid=?', me.id).n, jahr: q1('SELECT count(*) n FROM eingesprungen WHERE pid=? AND ts>=?', me.id, Date.UTC(new Date().getFullYear(), 0, 1) - 3600e3).n }, qk: me.rolle == 'sl' ? { link: QK_LINK, erledigt: q1('SELECT ts,name FROM qk WHERE ort=? AND monat=?', me.ort, monatB()) || null } : me.rolle == 'coo' ? { link: QK_LINK, orte: Object.fromEntries(ORTE.map(o => [o, q1('SELECT ts,name FROM qk WHERE ort=? AND monat=?', o, monatB()) || null])) } : undefined, downloads: me.vorab || ['coo', 'red'].includes(me.rolle) ? dlListe() : [],  // Trailer & Co. nur für das Vorab-Onboarding (Pflege: COO, Redaktion)
     clNoshow: me.vorab ? null : { url: clMit(clLink(me.ort, 'noshow'), me, 'noshow'), wahl: /docs\.google\.com/.test(clForm(me.ort)) ? CL_WAHL.noshow : null }, clFormulare: me.rolle == 'coo' ? clFormulare() : undefined, vorname: q1('SELECT rufname FROM people WHERE id=?', me.id)?.rufname || null, willkVideo: (wv => wv && fs.existsSync(WV) ? { url: '/api/willkommen-video?v=' + wv.v, datum: wv.datum, vtt: fs.existsSync(WV + '.vtt') ? '/api/willkommen-video.vtt?v=' + wv.v : null, ut: wv.ut } : null)(getS('willk_video', null)), wrappedMusik: ['coo', 'red'].includes(me.rolle) ? getS('wrapped_musik', null) : undefined, teamfoto: me.ort && me.ort != 'alle' ? teamfoto(me.ort) : null, teamfotos: ['coo', 'red'].includes(me.rolle) ? Object.fromEntries(ORTE.map(o => [o, teamfoto(o)])) : undefined, vorabTage: me.rolle == 'coo' ? vorabTage() : undefined, verkn: RANG[me.rolle] >= 2 ? q('SELECT * FROM verkn').map(x => ({ v: q1('SELECT id,name,email,ort FROM people WHERE id=?', x.vid), h: q1('SELECT id,name,email,ort FROM people WHERE id=?', x.hid) })).filter(x => x.v && x.h && (me.rolle == 'coo' || (x.h.ort == me.ort && sieht(me, x.v)))) : [], einsaetze: me.vorab || me.rolle == 'coo' ? null : einsaetze(me.id), gebHeute: [...gebIds].filter(i => i == me.id || RANG[me.rolle] >= 1 || M.leute.find(p => p.id == i)?.ort == me.ort), sperre: sperrIds, sperreCfg: me.rolle == 'coo' ? sperreCfg() : undefined, letzteSchicht, serie, willkommen: willkT, willkGelesen: !!q1('SELECT willk FROM people WHERE id=?', me.id)?.willk, willkRoh: me.rolle == 'coo' ? (getS('willkommen', null) || WILLK_STD) : undefined, pushAn: !!q1('SELECT 1 FROM push_subs WHERE pid=?', me.id), prefs: prefs(q1('SELECT id,prefs FROM people WHERE id=?', me.id)), ki: !!ENV.GEMINI_API_KEY, post, gesendet, schicht, meineSchichten, dienst, wiki, plaene, standorte, darf: ['coo', 'red'].includes(me.rolle) ? ['alle', ...ORTE] : me.rolle == 'sl' ? [me.ort] : [], T: M.T, me: P[me.id], orte: ORTE, kurse, P, werte, aend, phasen: M.phasen, vapid: vapid.publicKey, rolle: ROLLE };
+  if (istRed(me)) { out.tarifnamen = tarifNamen(); out.tarifbelegt = tarifBelegt(); }
   if (me.rolle == 'coo') {
     out.entwuerfe = q("SELECT id,nr,titel,status,hinweis,version,fortschritt,kat FROM courses WHERE status!='live' AND status!='archiv' ORDER BY id DESC").map(c => ({ ...c, platz: warteplatz(c.id) }));
     out.mails = q('SELECT an,betreff,tag,ok FROM mail_log ORDER BY rowid DESC LIMIT 60');
@@ -877,7 +887,7 @@ app.post('/api/kurse/neu', auth, red, (req, res) => {
 app.post('/api/kurse/:id/kopie', auth, red, (req, res) => {
   const c = q1("SELECT * FROM courses WHERE id=? AND status='live'", req.params.id); if (!c) return res.status(404).end();
   const vor = q1("SELECT id FROM courses WHERE status NOT IN ('live','archiv') AND id IN (SELECT CAST(substr(k,10) AS INTEGER) FROM settings WHERE k LIKE 'ersetzt_%' AND v=?)", String(c.id)); if (vor) return res.json({ id: vor.id });
-  const r = run("INSERT INTO courses(kat,titel,art,phase,tag,frist,pfrist,orte,version,t,fragen,praxis,video,vtt,dauer,transkript,quelle,quizq,quelltext,status,hinweis) SELECT kat,titel,art,phase,tag,frist,pfrist,orte,version,t,fragen,praxis,video,vtt,dauer,transkript,quelle,quizq,quelltext,'pruefen',? FROM courses WHERE id=?", 'Neue Version von „' + c.titel + '“. Lade ein neues Video hoch oder ändere nur den Text.', c.id);
+  const r = run("INSERT INTO courses(kat,titel,art,phase,tag,frist,pfrist,orte,version,t,fragen,praxis,video,vtt,dauer,transkript,quelle,quizq,quelltext,fotos,tarife,status,hinweis) SELECT kat,titel,art,phase,tag,frist,pfrist,orte,version,t,fragen,praxis,video,vtt,dauer,transkript,quelle,quizq,quelltext,fotos,tarife,'pruefen',? FROM courses WHERE id=?", 'Neue Version von „' + c.titel + '“. Lade ein neues Video hoch oder ändere nur den Text.', c.id);
   setS('ersetzt_' + r.lastInsertRowid, String(c.id)); res.json({ id: Number(r.lastInsertRowid) });
 });
 // Video drehen und zuschneiden (läuft im Hintergrund, Untertitel bleiben gültig)
@@ -904,6 +914,51 @@ app.post('/api/kurse/:id/untertitel-versatz', auth, red, (req, res) => {
   run('UPDATE courses SET vtt=? WHERE id=?', neu, c.id); if (path.basename(c.vtt) != neu) try { fs.unlinkSync(alt); } catch {}
   res.json({ ok: 1, vtt: '/media/' + neu });
 });
+// Fotos zu Kursen (vor allem Tarife): JPG/PNG/WebP, im Kurs als wischbares Karussell
+const KF_DIR = path.join(DATA, 'kursfotos'); fs.mkdirSync(KF_DIR, { recursive: true });
+const KF_RE = /^k(\d+)-[a-z0-9]+\.(jpg|png|webp)$/;
+app.post('/api/kurse/:id/foto', auth, red, (req, res) => {
+  const id = +req.params.id, c = q1('SELECT id,fotos FROM courses WHERE id=?', id); if (!c) return res.status(404).end();
+  if (J(c.fotos, []).length >= 12) return res.status(400).json({ err: 'Höchstens 12 Fotos pro Kurs.' });
+  const chunks = []; let n = 0; req.on('data', d => { n += d.length; if (n < 12e6) chunks.push(d); }); req.on('end', () => {
+    if (n >= 12e6) return res.status(413).json({ err: 'Das Foto ist zu groß.' });
+    const b = Buffer.concat(chunks), ext = b[0] == 0xff && b[1] == 0xd8 ? 'jpg' : b[0] == 0x89 && b[1] == 0x50 ? 'png' : b.slice(8, 12).toString() == 'WEBP' ? 'webp' : null;
+    if (!ext) return res.status(400).json({ err: 'Bitte ein JPG-, PNG- oder WebP-Foto.' });
+    const name = `k${id}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}.${ext}`; fs.writeFileSync(path.join(KF_DIR, name), b);
+    const l = J(q1('SELECT fotos FROM courses WHERE id=?', id).fotos, []).concat(name); run('UPDATE courses SET fotos=? WHERE id=?', JSON.stringify(l), id); res.json({ ok: 1, fotos: l });
+  });
+});
+app.delete('/api/kurse/:id/foto/:name', auth, red, (req, res) => {
+  const id = +req.params.id, c = q1('SELECT fotos FROM courses WHERE id=?', id); if (!c) return res.status(404).end();
+  const l = J(c.fotos, []).filter(f => f != req.params.name); run('UPDATE courses SET fotos=? WHERE id=?', JSON.stringify(l), id);
+  /* Datei nur löschen, wenn kein anderer Kurs (z. B. eine Version) sie noch nutzt */
+  if (KF_RE.test(req.params.name) && !q("SELECT 1 FROM courses WHERE fotos LIKE ?", '%"' + req.params.name + '"%').length) fs.rmSync(path.join(KF_DIR, req.params.name), { force: true });
+  res.json({ ok: 1, fotos: l });
+});
+app.post('/api/kurse/:id/fotos/reihenfolge', auth, red, (req, res) => {
+  const id = +req.params.id, c = q1('SELECT fotos FROM courses WHERE id=?', id); if (!c) return res.status(404).end();
+  const alt = J(c.fotos, []), neu = (req.body?.fotos || []).filter(f => alt.includes(f)); if (neu.length != alt.length) return res.status(400).json({ err: 'Reihenfolge passt nicht.' });
+  run('UPDATE courses SET fotos=? WHERE id=?', JSON.stringify(neu), id); res.json({ ok: 1, fotos: neu });
+});
+app.get('/api/kursfoto/:name', auth, (req, res) => {
+  const m = KF_RE.exec(req.params.name || ''); if (!m) return res.status(404).end();
+  const id = +m[1]; if (!(istRed(req.me) || darfSehen(req.me, id) || q("SELECT 1 FROM courses WHERE status='live' AND kat='tarif' AND fotos LIKE ?", '%"' + req.params.name + '"%').length)) return res.status(404).end();
+  const f = path.join(KF_DIR, req.params.name); if (!fs.existsSync(f)) return res.status(404).end();
+  res.set('Cache-Control', 'private, max-age=604800').sendFile(f);
+});
+// Einmalig: Tarif-Kurse Kindergeburtstag als Entwurf anlegen (Inhalt aus inhalte/tarife-kindergeburtstag.json, Fotos aus inhalte/tarife)
+if (!getS('seed_tarife_kg1', 0)) { try {
+  const D = JSON.parse(fs.readFileSync(path.join(__dirname, 'inhalte', 'tarife-kindergeburtstag.json'), 'utf8'));
+  for (const [id, name, wert] of D.werte) if (!q1('SELECT 1 FROM werte WHERE id=?', id)) run('INSERT INTO werte(id,name,wert) VALUES(?,?,?)', id, name, wert);
+  for (const k of D.kurse) {
+    if (q1("SELECT 1 FROM courses WHERE titel=? AND status!='archiv'", k.titel)) continue;
+    const r = run("INSERT INTO courses(kat,titel,art,phase,tag,frist,pfrist,orte,version,t,fragen,praxis,tarife,status,hinweis) VALUES('tarif',?,'info',0,?,7,21,?,1,?,?,'[]',?,'entwurf',?)", k.titel, today(), JSON.stringify(ORTE), JSON.stringify(k.t), JSON.stringify(k.fragen), JSON.stringify(k.tarife || []), D.hinweis);
+    const id = r.lastInsertRowid, quelle = path.join(__dirname, 'inhalte', 'tarife', k.foto || '');
+    if (k.foto && fs.existsSync(quelle)) { const name = `k${id}-${Date.now().toString(36)}s.jpg`; fs.copyFileSync(quelle, path.join(KF_DIR, name)); run('UPDATE courses SET fotos=? WHERE id=?', JSON.stringify([name]), id); }
+  }
+  kursNummern(); setS('seed_tarife_kg1', 1);
+} catch (e) { log('Tarif-Kurse anlegen', e.message); } }
+app.get('/api/tarif-kurs', auth, (req, res) => res.json({ id: kursZuTarif(req.query.name) }));
 app.get('/api/kurse/:id', auth, red, (req, res) => { const c = course(q1('SELECT * FROM courses WHERE id=?', req.params.id)); if (!c) return res.status(404).end(); res.json({ ...c, platz: warteplatz(c.id), ersetzt: +getS('ersetzt_' + c.id, 0) || null, video: c.video ? '/media/' + c.video : null, vtt: c.vtt ? '/media/' + c.vtt : null }); });
 app.post('/api/kurse/:id/video', auth, red, (req, res) => {
   const id = +req.params.id, c = q1('SELECT * FROM courses WHERE id=?', id); if (!c) return res.status(404).end();
@@ -941,8 +996,9 @@ app.put('/api/kurse/:id', auth, red, (req, res) => {
     for (const i of ids) run('UPDATE courses SET nr=?,nr_manuell=? WHERE id=?', nr || null, nr ? 1 : null, i);
     if (!nr) kursNummern();
   }
-  run('UPDATE courses SET kat=?,buzzer=? WHERE id=?', KATS[b.kat] ? b.kat : null, b.kat == 'spiel' && b.buzzer ? 1 : null, id);  // ohne Wahl entscheidet die KI quelleSetzen(id, b);
+  run('UPDATE courses SET kat=?,buzzer=? WHERE id=?', KATS[b.kat] ? b.kat : null, b.kat == 'spiel' && b.buzzer ? 1 : null, id); /* ohne Wahl entscheidet die KI */ quelleSetzen(id, b);
   run('UPDATE courses SET titel=?,art=?,phase=?,frist=?,pfrist=?,orte=?,t=?,fragen=?,praxis=? WHERE id=?', String(b.titel || '').slice(0, 120), b.art == 'training' ? 'training' : 'info', Math.max(0, +b.phase || 0), Math.max(1, +b.frist || 7), Math.max(1, +b.pfrist || 21), JSON.stringify(ORTOK), JSON.stringify(b.t || {}), JSON.stringify((b.fragen || []).slice(0, 5).filter((f, i, l) => i < 3 || (f.f || '').trim() || (f.a || []).some(x => String(x || '').trim()))), JSON.stringify((b.praxis || []).filter(Boolean)), id);
+  if (Array.isArray(b.tarife)) run('UPDATE courses SET tarife=? WHERE id=?', JSON.stringify([...new Set(b.tarife.map(x => String(x || '').replace(/\s+/g, ' ').trim().slice(0, 80)).filter(Boolean))].slice(0, 20)), id);
   if (!b.veroeffentlichen) return res.json({ ok: 1 });
   { const c0 = course(q1('SELECT * FROM courses WHERE id=?', id)), sauber = Object.fromEntries(Object.entries(c0.t || {}).map(([k, v]) => [k, String(v || '').split('\n').filter(z => !/^\s*[-•*]?\s*\[FEHLT\]/i.test(z)).join('\n').trim()])); run('UPDATE courses SET t=? WHERE id=?', JSON.stringify(sauber), id); }
   const c = course(q1('SELECT * FROM courses WHERE id=?', id)), fehler = JSON.stringify([c.titel, c.fragen, c.praxis]).includes('[FEHLT]') ? 'Im Titel, in den Quizfragen oder Praxispunkten steht noch [FEHLT].' : !c.kat ? 'Bitte wählen: Spiel, Prozess oder Tarif.' : !c.titel ? 'Der Titel fehlt.' : !ORTOK.length ? 'Wähle mindestens einen Standort.' : c.fragen.length < 3 || c.fragen.length > 5 ? 'Das Quiz braucht 3 bis 5 Fragen.' : c.fragen.some(f => !f.f || f.a.some(x => !x)) ? 'Jede Frage braucht drei Antworten.' : c.art == 'training' && !c.praxis.length ? 'Ein Training braucht Praxispunkte.' : ['hochgeladen', 'verarbeitung'].includes(c.status) ? 'Das Video wird noch verarbeitet.' : null;
