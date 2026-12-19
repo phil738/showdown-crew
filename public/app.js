@@ -1,6 +1,6 @@
 {
 // Passen Seitenvorlage und App-Logik nicht zusammen (alter Zwischenspeicher), höchstens einmal je Version neu laden. Die App startet in jedem Fall.
-const CREW_V = '124';
+const CREW_V = '125';
 try { if (document.querySelector('meta[name=crew-v]')?.content !== CREW_V && localStorage.getItem('crew-rl') !== CREW_V) { localStorage.setItem('crew-rl', CREW_V); setTimeout(() => location.reload(), 50); } } catch {}
 const $ = id => document.getElementById(id), app = $('app');
 const e = x => String(x ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -142,7 +142,7 @@ const SC = {
     return `${ub}${kib}${gebB}${spB}${propsHtml()}${S.wrapped ? '<button class="wrb" data-a="wrapped"><small>VORSCHAU</small><b>Showdown Wrapped ' + S.wrapped + '</b><span>So sieht der Jahresrückblick für die Crew aus.</span></button>' : ''}<h1>${kopfB(l)}</h1>${fotoBox()}<p>Anteil der Mitarbeitenden, die aktuell sind, also nichts überfällig haben.</p>${S.orte.map(o => { const x = l.filter(p => p.ort == o), n = pct(x); return `<button class="site" data-a="ort" data-x="${e(o)}"><b>${e(o)}</b><span class="bar"><i class="${n >= 100 ? 'g' : n >= 80 ? '' : 'r'}" style="width:${n}%"></i></span><span class="big ${n >= 100 ? 'ok' : n >= 80 ? 'open' : 'late'}">${x.length ? n + ' %' : '–'}</span><span class="s">${x.filter(p => p.ps == 'late').length} überfällig, ${abn.filter(y => y[0].ort == o).length} Praxis offen</span></button>`; }).join('')}
     ${checkHeuteHtml()}${qkHtml()}${pokalHtml()}
     ${neu.length ? `<h2>Fortschritt je Neuerung</h2><div class="scroll"><table class="heat"><thead><tr><th>Kurs</th>${S.orte.map(o => `<th class="n">${e(o)}</th>`).join('')}</tr></thead><tbody>${neu.map(c => `<tr data-a="kd" data-x="${c.id}" tabindex="0"><td>${nrB(c)}${e(c.titel)}</td>${S.orte.map(o => { const x = l.filter(p => p.ort == o && p.k[c.id]), n = x.length ? Math.round(100 * x.filter(p => p.k[c.id].st == 'ok').length / x.length) : null; return `<td class="n" style="background:color-mix(in srgb,var(--o) ${Math.round((n || 0) * .55)}%,#1c1c1e)">${n == null ? '–' : n + ' %'}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>` : ''}
-    <h2>Überfällig</h2>${pZ(l.filter(p => p.ps == 'late'))}<h2>Standortleitungen und Teamleads, die du abnimmst</h2>${abn.filter(x => x[0].rolle != 'gm').map(([p, c]) => `<button class="item" data-a="abn1" data-x="${e(p.id)}" data-y="${c.id}"><div><b>${e(p.name)}</b><small>${e(c.titel)}, ${e(p.ort)}</small></div>${tag(p.k[c.id].st)}</button>`).join('') || '<p>Alle sind abgenommen.</p>'}${ausbHtml()}`;
+    <h2>Überfällig</h2>${pZ(l.filter(p => p.ps == 'late'))}<h2>Standortleitungen und Teamleads, die du abnimmst</h2>${abn.filter(x => x[0].rolle != 'gm').map(([p, c]) => `<button class="item" data-a="abn1" data-x="${e(p.id)}" data-y="${c.id}"><div><b>${e(p.name)}</b><small>${e(c.titel)}, ${e(p.ort)}</small></div>${tag(p.k[c.id].st)}</button>`).join('') || '<p>Alle sind abgenommen.</p>'}`;
   },
   leute() {
     const qq = (F.q || '').toLowerCase(), l = leute().filter(p => (!F.ort || p.ort == F.ort) && (!F.st || (F.st == 'wdh' ? p.wdh : F.st == 'onb' ? p.phase : F.st == 'vorab' ? p.vorab : p.ps == F.st)) && (p.name.toLowerCase().includes(qq) || p.id.includes(qq)));
@@ -173,7 +173,7 @@ const SC = {
   },
   onb() {
     const ph = V.ph || S.phasen; let summe = 0;
-    return `<h1>Onboarding</h1><p>Neue Leute durchlaufen die Phasen nacheinander. Die nächste öffnet sich, wenn alle Kurse der vorigen erledigt sind. Welcher Kurs zu welcher Phase gehört, wählst du im Kurs unter „Gehört zu“.</p>
+    return `<h1>Onboarding</h1><p>Neue Leute durchlaufen die Phasen nacheinander. Die nächste öffnet sich, wenn alle Kurse der vorigen erledigt sind. Welcher Kurs zu welcher Phase gehört, wählst du im Kurs unter „Gehört zu“.</p>${ausbHtml()}
     <h2>Willkommensvideo</h2><p class="s">Läuft im Vorab-Onboarding oben auf der Startseite automatisch ohne Ton, Ton per Knopf.</p>${S.willkVideo ? `<video src="${e(S.willkVideo.url)}" controls playsinline style="width:100%;max-width:420px;border-radius:14px;display:block;margin:8px 0">${S.willkVideo.vtt ? `<track default kind="subtitles" srclang="de" label="Deutsch" src="${e(S.willkVideo.vtt)}">` : ''}</video><p class="s">Hochgeladen am ${e(S.willkVideo.datum || '')} · Untertitel: ${S.willkVideo.vtt ? 'vorhanden' : S.willkVideo.ut == 'läuft' ? 'werden erstellt …' : S.willkVideo.ut == 'fehler' ? 'Fehler <button class="btn alt" data-a="wvUt">Neu erstellen</button>' : 'keine (KI nicht eingerichtet)'}</p>` : '<p class="s">Noch kein Video.</p>'}<div class="row" style="gap:8px;margin-bottom:10px"><label class="btn alt" style="cursor:pointer">${S.willkVideo ? 'Anderes Video hochladen' : 'Video hochladen'}<input type="file" accept="video/*,.mov,.MOV,.qt,.mp4,.m4v,.webm,.heic,.HEIC,.heif,.hevc" id="wvup" hidden></label>${S.willkVideo ? '<button class="btn alt" data-a="wvWeg">Entfernen</button>' : ''}</div><div id="wvpr"></div>
     <h2>Willkommensnachricht</h2><p class="s">Sehen Eingeladene direkt nach dem Klick auf ihren Link und alle Neuen im Onboarding oben unter „Lernen“. Platzhalter: {{vorname}}, {{standort}}, {{frist}} (Frist der Phase „${e(ph[0]?.n || 'Vor dem Start')}“), {{vorphase}}. Überschrift mit „# “, Aufzählung mit „- “ oder „1. “, fett mit **Wort**.</p>
     ${V.wk ? `<textarea id="wkt" rows="16">${e(S.willkRoh)}</textarea><div class="row" style="margin-top:8px"><button class="btn go" data-a="wkSave">Speichern</button><button class="btn alt" data-a="wkAb">Abbrechen</button><button class="back" data-a="wkStd" style="margin-left:auto">Standardtext</button></div>` : `<div class="box" style="max-height:260px;overflow:auto">${md(S.willkommen)}</div><div class="row" style="margin-top:8px"><button class="btn alt" data-a="wkAuf">Text bearbeiten</button><button class="btn alt" data-a="go" data-x="willk">Vorschau</button></div>`}
@@ -498,24 +498,33 @@ function cooProfil() {
     <h2>Einstellungen</h2><button class="item" data-a="go" data-x="einst"><div><b>Erinnerungen und Benachrichtigungen</b><small>Push, Ruhezeit</small></div></button>${musikBox().replace('style="margin-top:-4px"', '')}
     <h2>Konto</h2><button class="item rot" data-a="out"><div><b>Abmelden</b></div></button><button class="item" data-a="praes" role="switch" aria-checked="${pa}" style="margin-top:24px"><div><b>Präsentationsmodus</b></div><span class="sw${pa ? ' an' : ''}" aria-hidden="true"><i></i></span></button>${testbetriebHtml()}${S.update ? `<p class="s" style="text-align:center;margin-top:14px">Version ${e(S.update.version)}</p>` : ''}</div>`;
 }
-// Ausbildungsweg für den COO: geplante Dauer je Phase in Wochen, tatsächliche Werte, Gesamtdauer, danach laufende Auffrischung
+// Ausbildungsweg (Onboarding): Einarbeitung = Vorab-Onboarding (vor der ersten Show) + Beginner (1 Woche begleitet, Abschluss in der Woche danach)
+// → ab dann eigene Game Shows; alles danach ist Weiterentwicklung (Advanced: weitere Spiele, Expert: alle Spiele). Praxisabnahmen laufen in jeder Phase mit.
 function ausbHtml() {
   const A0 = S.ausbildung; if (!A0) return '';
   const W = t => t == null ? '–' : t < 7 ? (t <= 1 ? Math.max(0, Math.round(t)) + (Math.round(t) == 1 ? ' Tag' : ' Tage') : Math.round(t) + ' Tage') : (Math.round(t / 7 * 2) / 2).toLocaleString('de-DE') + (Math.round(t / 7 * 2) / 2 == 1 ? ' Woche' : ' Wochen');
-  const vor = A0.phasen.filter(x => x.vor), haupt = A0.phasen.filter(x => !x.vor);
-  const schritte = [...vor.map(x => ({ n: x.n, sub: 'Vorab-Onboarding, vor der Einstellung', t: x.tage, ist: x.ist, k: x.kurse })), ...haupt.map(x => ({ n: x.n, sub: 'Onboarding nach der Einstellung', t: x.tage, ist: x.ist, k: x.kurse }))];
-  schritte.forEach((x, i) => x.cnt = (vor.concat(haupt))[i].anz);
-  const praxisExtra = Math.max(0, A0.praxisFrist - 7), gesamt = schritte.reduce((s, x) => s + x.t, 0) + praxisExtra;
-  const farben = ['#8e8e93', '#ffb26b', '#ff8a2a', 'var(--o)', '#c4520a', '#9e4208'];
-  const bar = `<div class="awbar" role="img" aria-label="Zeitstrahl: insgesamt ${W(gesamt)} bis vollständig ausgebildet, danach laufende Auffrischung">${schritte.map((x, i) => `<span style="flex:${x.t};background:${farben[i % farben.length]}" title="${e(x.n)}: ${W(x.t)}"><b>${e(x.n)}</b></span>`).join('')}${praxisExtra ? `<span style="flex:${praxisExtra};background:repeating-linear-gradient(45deg,#5a3410 0 6px,#6b3f14 6px 12px)" title="Letzte Praxisabnahmen"><b>Praxis</b></span>` : ''}<span class="awlauf" title="Danach laufend"><b>∞</b></span></div>
-    <div class="awskala"><span>Start</span><span>${W(gesamt)}: ausgebildet</span><span>laufend</span></div><div class="awleg">${schritte.map((x, i) => `<span><i style="background:${farben[i % farben.length]}"></i>${e(x.n)} ${W(x.t)}</span>`).join('')}<span><i class="st"></i>Praxis bis ${W(A0.praxisFrist)}</span><span><i class="lf"></i>danach laufend</span></div>`;
+  const ABSCHLUSS = 7, vor = A0.phasen.filter(x => x.vor), haupt = A0.phasen.filter(x => !x.vor), beg = haupt[0], weiter = haupt.slice(1);
+  const was = (x, i) => /advanced/i.test(x.n) ? 'Weitere Spiele dazulernen' : /expert/i.test(x.n) ? 'Alle Spiele beherrschen' : i == 0 ? 'Weitere Spiele dazulernen' : 'Weitere Spiele bis zu allen Spielen';
+  const farben = { vor: '#8e8e93', beg: '#ffb26b', abs: '#f0a050', weiter: ['#ff8a2a', 'var(--o)', '#c4520a', '#9e4208'] };
+  const schritte = [...vor.map(x => ({ x, n: x.n, t: x.tage, f: farben.vor, sub: 'Vorab-Onboarding vor der ersten Show' })),
+    ...(beg ? [{ x: beg, n: beg.n, t: beg.tage, f: farben.beg, sub: 'Begleitet: läuft bei Game Shows anderer mit' }, { n: beg.n + ' abschließen', kurz: 'Abschluss', t: ABSCHLUSS, f: farben.abs, sub: 'In der Woche danach: Quiz und Praxisabnahmen erledigen', abschluss: true }] : [])];
+  const einarb = schritte.reduce((s, x) => s + x.t, 0), w2 = weiter.map((x, i) => ({ x, n: x.n, t: x.tage, f: farben.weiter[i % 4], sub: was(x, i) })), gesamt = einarb + w2.reduce((s, x) => s + x.t, 0);
+  const seg = l => l.map(x => `<span style="flex:${x.t};background:${x.f}" title="${e(x.n)}: ${W(x.t)}"><b>${e(x.kurz || x.n)}</b></span>`).join('');
+  const bar = `<div class="awgr"><span style="flex:${einarb}">Einarbeitung</span><span style="flex:${Math.max(1, gesamt - einarb)}">Weiterentwicklung</span><span class="awgl"></span></div>
+    <div class="awbar" role="img" aria-label="Zeitstrahl: nach ${W(einarb)} eigene Game Shows, nach ${W(gesamt)} alle Spiele, danach laufend">${seg(schritte)}<span class="awmark" title="Ab hier eigene Game Shows">▶</span>${seg(w2)}<span class="awlauf" title="Danach laufend"><b>∞</b></span></div>
+    <div class="awskala"><span>Start</span><span>${W(einarb)}: eigene Game Shows</span><span>${W(gesamt)}: alle Spiele</span></div>
+    <div class="awleg">${schritte.concat(w2).map(x => `<span><i style="background:${x.f}"></i>${e(x.n)} ${W(x.t)}</span>`).join('')}<span><i class="lf"></i>danach laufend</span></div>`;
   let summe = 0;
-  const zeile = (x, i) => { summe += x.t; return `<li class="aws"><span class="awp" style="background:${farben[i % farben.length]}"></span><div><div class="row sp"><b>${e(x.n)}</b><b class="awd">${W(x.t)}</b></div><small>${x.sub} · ${x.k} ${x.k == 1 ? 'Kurs' : 'Kurse'} · fertig nach ${W(summe)} ab Start</small>${x.ist != null ? `<small class="awist">Tatsächlich: im Mittel ${W(x.ist)}${x.cnt ? ` (${x.cnt} ${x.cnt == 1 ? 'Person' : 'Personen'})` : ''}</small>` : '<small class="awist">Noch keine abgeschlossenen Durchläufe.</small>'}</div></li>`; };
-  return `<h2 id="ausbildung">Ausbildungsweg</h2><p class="s" style="margin-top:-4px">Vom Vorab-Onboarding bis zum vollständig ausgebildeten Game Master, danach laufende Auffrischung. Geplante Zeiten aus den Onboarding-Einstellungen, „tatsächlich“ aus den bisherigen Durchläufen.</p>
+  const zeile = x => { summe += x.t; const ph = x.x; return `<li class="aws"><span class="awp" style="background:${x.f}"></span><div><div class="row sp"><b>${e(x.n)}</b><b class="awd">${W(x.t)}</b></div><small>${x.sub}${ph ? ` · ${ph.kurse} ${ph.kurse == 1 ? 'Kurs' : 'Kurse'}` : ''} · bis ${W(summe)} ab Start</small>${x.abschluss ? '' : ph?.ist != null ? `<small class="awist">Tatsächlich: im Mittel ${W(ph.ist)}${ph.anz ? ` (${ph.anz} ${ph.anz == 1 ? 'Person' : 'Personen'})` : ''}</small>` : ph ? '<small class="awist">Noch keine abgeschlossenen Durchläufe.</small>' : ''}</div></li>`; };
+  return `<h2 id="ausbildung">Ausbildungsweg</h2><p class="s" style="margin-top:-4px">Einarbeitung bis zur ersten eigenen Game Show, danach Weiterentwicklung bis zu allen Spielen. Praxisabnahmen finden in jeder Phase statt, spätestens ${W(A0.praxisFrist)} nach dem jeweiligen Quiz${A0.praxisIst != null ? ` (tatsächlich im Mittel ${W(A0.praxisIst)})` : ''}. Die Dauer der Phasen stellst du unten unter „Phasen“ ein.</p>
   <div class="box">${bar}</div>
+  <h3 style="margin-top:14px">Einarbeitung</h3>
   <ol class="awl">${schritte.map(zeile).join('')}
-    <li class="aws"><span class="awp" style="background:repeating-linear-gradient(45deg,#5a3410 0 4px,#6b3f14 4px 8px)"></span><div><div class="row sp"><b>Praxisabnahmen</b><b class="awd">bis ${W(A0.praxisFrist)}</b></div><small>Laufen parallel: spätestens ${W(A0.praxisFrist)} nach dem jeweiligen Quiz</small>${A0.praxisIst != null ? `<small class="awist">Tatsächlich: im Mittel ${W(A0.praxisIst)} nach dem Quiz (${A0.praxisN})</small>` : ''}</div></li>
-    <li class="aws ziel"><span class="awp">✓</span><div><div class="row sp"><b>Vollständig ausgebildeter Game Master</b><b class="awd">ca. ${W(gesamt)}</b></div><small>Ab dem Start des Vorab-Onboardings</small></div></li>
+    <li class="aws ziel"><span class="awp">✓</span><div><div class="row sp"><b>Eigene Game Shows</b><b class="awd">ab ${W(einarb)}</b></div><small>Nach dem Abschluss von ${e(beg ? beg.n : 'Beginner')} führt man Game Shows selbstständig</small></div></li>
+  </ol>
+  <h3 style="margin-top:14px">Weiterentwicklung</h3>
+  <ol class="awl">${w2.map(zeile).join('')}
+    <li class="aws ziel"><span class="awp">★</span><div><div class="row sp"><b>Alle Spiele</b><b class="awd">ca. ${W(gesamt)}</b></div><small>Ab dem Start des Vorab-Onboardings</small></div></li>
   </ol>
   <h3 style="margin-top:18px">Danach laufend</h3>
   <ol class="awl lauf">
