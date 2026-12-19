@@ -1630,7 +1630,7 @@ function wochenfrageFuer(M, me) {
   const w = q1('SELECT * FROM wochenfrage WHERE pid=? AND woche=?', me.id, wocheVon(M.T)); if (!w) return null; const c = M.kurse.find(k => k.id == w.cid), f = c?.fragen?.[w.fidx]; if (!f) return null;
   const werte = q('SELECT * FROM werte'), W = t => String(t || '').replace(/\{\{(\w+)\}\}/g, (m, k) => werte.find(x => x.id == k)?.wert ?? m);
   const opt = f.a.map((t, i) => ({ k: optKey(w.id, i), t: W(t) })).sort((a, b) => a.k.localeCompare(b.k));
-  return { id: w.id, kurs: c.titel, cid: c.id, frage: W(f.f), optionen: opt, beantwortet: w.antwort != null, richtig: !!w.richtig, loesung: w.antwort != null ? W(f.a[0]) : null };
+  return { id: w.id, kurs: c.titel, kat: c.kat, cid: c.id, frage: W(f.f), optionen: opt, beantwortet: w.antwort != null, richtig: !!w.richtig, loesung: w.antwort != null ? W(f.a[0]) : null };
 }
 async function wochenquizLauf(M, bh, btag) {
   const cfg = wqCfg(); if (!cfg.an || btag != cfg.tag || bh < cfg.h) return; const wo = wocheVon(M.T);
