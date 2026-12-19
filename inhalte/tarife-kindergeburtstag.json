@@ -3,7 +3,7 @@
  "werte": [],
  "kurse": [
   {
-   "titel": "Tarif: Kindergeburtstag Basic",
+   "titel": "Kindergeburtstag Basic",
    "foto": "kg-basic.jpg",
    "tarife": [
     "Kindergeburtstag",
@@ -43,7 +43,7 @@
    ]
   },
   {
-   "titel": "Tarif: Kindergeburtstag Premium",
+   "titel": "Kindergeburtstag Premium",
    "foto": "kg-premium.jpg",
    "tarife": [
     "Upgrade: Kindergeburtstag - Premium"
@@ -82,7 +82,7 @@
    ]
   },
   {
-   "titel": "Tarif: Kindergeburtstag All-inclusive",
+   "titel": "Kindergeburtstag All-inclusive",
    "foto": "kg-allin.jpg",
    "tarife": [
     "Kindergeburtstag | All-inclusive",

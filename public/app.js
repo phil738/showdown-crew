@@ -1,6 +1,6 @@
 {
 // Passen Seitenvorlage und App-Logik nicht zusammen (alter Zwischenspeicher), höchstens einmal je Version neu laden. Die App startet in jedem Fall.
-const CREW_V = '118';
+const CREW_V = '119';
 try { if (document.querySelector('meta[name=crew-v]')?.content !== CREW_V && localStorage.getItem('crew-rl') !== CREW_V) { localStorage.setItem('crew-rl', CREW_V); setTimeout(() => location.reload(), 50); } } catch {}
 const $ = id => document.getElementById(id), app = $('app');
 const e = x => String(x ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -20,6 +20,8 @@ const ABSCHN = [['kurz', 'Kurzbeschreibung', 'p'], ['setup', 'Setup & Spieleranz
 /* Tarife: feste Gliederung (Video oben, dann Text, unten Fotos als Karussell) */
 const TABSCHN = [['kurz', 'Kurzbeschreibung', 'p'], ['tdauer', 'Dauer', 'ul'], ['tinkl', 'Inklusivleistungen', 'ul'], ['tvorb', 'Vorbereitungen', 'ul']];
 const istTarif = c => c?.kat == 'tarif';
+/* Tag hinter dem Kurstitel: Buzzer, Spiel oder Tarif */
+const katTag = c => c.buzzer ? '<span class="bztag">Buzzer</span>' : istTarif(c) ? '<span class="bztag tt">Tarif</span>' : (c.kat || 'spiel') == 'spiel' ? '<span class="bztag st">Spiel</span>' : '';
 const kfUrl = f => '/api/kursfoto/' + encodeURIComponent(f);
 const tNorm = x => String(x || '').toLowerCase().replace(/\s+/g, ' ').trim();
 /* für den späteren Tarif-Info-Knopf an Schichten: Tarifname aus dem Buchungstool → Kurs */
@@ -44,7 +46,7 @@ const TKI = '<path d="M3 10v4a1 1 0 0 0 1 1h2l5 4V5L6 9H4a1 1 0 0 0-1 1z"/><path
 // Kennung im Editor: vorhandene passende Nummer, sonst die nächste freie (S, BS, P)
 const kennung = d => { if (!d.kat && !d.nr) return 'automatisch'; const p = (d.kat || 'spiel') == 'prozess' ? 'P' : d.kat == 'tarif' ? 'T' : d.buzzer ? 'BS' : 'S', m = /^(BS|S|P|T)\d{3,}$/.exec(d.nr || ''); return d.nr_manuell && d.nr ? d.nr : m && m[1] == p ? d.nr : (S.naechsteNr || {})[p] || p + '…'; };
 // Rundes Vorschaubild aus dem Kursvideo (ohne Video: Symbol der Kategorie)
-const kth = c => c.thumbUrl ? `<img class="kth" src="${e(c.thumbUrl)}" alt="" loading="lazy">` : `<span class="kth leer" aria-hidden="true">${I(c.kat == 'prozess' ? AICON.ablauf : c.buzzer ? BUZZ : AICON.punkte)}</span>`;
+const kth = c => { const u = c.thumbUrl || (c.kat == 'tarif' && c.fotos?.[0] ? '/api/kursfoto/' + encodeURIComponent(c.fotos[0]) : null); /* Tarife ohne Video: erstes Foto als Vorschaubild */ return u ? `<img class="kth" src="${e(u)}" alt="" loading="lazy">` : `<span class="kth leer" aria-hidden="true">${I(c.kat == 'prozess' ? AICON.ablauf : c.kat == 'tarif' ? AICON.tinkl : c.buzzer ? BUZZ : AICON.punkte)}</span>`; };
 const isAdm = () => ['coo', 'red'].includes(S.me.rolle);  // COO und Redaktion pflegen Inhalte
 const ROLLE_N = { sl: 'Standortleitung', tl: 'Teamlead', gm: 'Game Master', vorab: 'Vorab-Onboarding' }, ROLLE_ALLE = { ...ROLLE_N, coo: 'COO', red: 'Redaktion' };
 async function api(url, body, method) {
@@ -253,7 +255,7 @@ const SC = {
     const kursKats = Object.keys(KATW).filter(k => kursL.some(c => kKey(c) == k)).flatMap(kGleich);
     const katsAlle = [...new Set(wikiL.map(w => w.kat))].sort((x, y) => x.localeCompare(y, 'de')), kats = katsAlle.filter(k => !kursKats.includes(k)), K_ = 'Kursinhalte', wahl = F.wk;
     const kachel = (k, n) => `<button class="wk${wahl == k ? ' an' : ''}" data-a="wkat" data-x="${e(k)}"><b>${e(k)}</b><small>${n} ${n == 1 ? 'Eintrag' : 'Einträge'}</small></button>`;
-    const kursZeile = c => `<button class="item" data-a="kurs" data-x="${c.id}">${kth(c)}<div><b>${nrB(c)}${e(c.titel)}${c.buzzer ? '<span class="bztag">Buzzer</span>' : ''}</b><small>${c.phase ? 'Onboarding, ' + e(S.phasen[c.phase - 1]?.n || '') : 'Neuerung vom ' + fd(c.tag)}${c.version > 1 ? ', Version ' + c.version : ''}</small></div></button>`;
+    const kursZeile = c => `<button class="item" data-a="kurs" data-x="${c.id}">${kth(c)}<div><b>${nrB(c)}${e(c.titel)}${katTag(c)}</b><small>${c.phase ? 'Onboarding, ' + e(S.phasen[c.phase - 1]?.n || '') : 'Neuerung vom ' + fd(c.tag)}${c.version > 1 ? ', Version ' + c.version : ''}</small></div></button>`;
     const kursTeil = (nur = null) => { const gr = KGR.filter(([k]) => !nur || k == nur).map(([k, n]) => [n, kurse.filter(c => gKey(c) == k).sort((x, y) => (x.phase || 99) - (y.phase || 99) || x.titel.localeCompare(y.titel, 'de'))]).filter(([, l]) => l.length); return `${nur ? '' : '<h2>Kursinhalte</h2><p class="s">Alle Anleitungen aus deinen Kursen zum Nachlesen.</p>'}${gr.map(([n, l]) => `<h3 id="ws-k-${e(n)}" class="wsz">${wkName(n)}</h3>${l.map(kursZeile).join('')}`).join('')}${gr.length ? '' : '<p>Keine Kurse gefunden.</p>'}`; };
     const artTeil = k => { const l = arts.filter(w => w.kat == k); return l.length ? `<h2 id="ws-a-${e(k)}" class="wsz">${e(k)}</h2>${l.map(w => `<button class="item" data-a="wikia" data-x="${w.id}"><div><b>${e(w.titel)}</b><small>${w.ort == 'alle' ? 'Alle Standorte' : e(w.ort)}, Stand ${fd(w.upd)}</small></div></button>`).join('')}` : ''; };
     /* Sprungleiste: Knöpfe zu den Überschriften (Spiele, Buzzer Zone, Prozesse, … und Wiki-Kategorien) */

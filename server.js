@@ -965,6 +965,8 @@ if (!getS('tarif_ohne_preis1', 0)) { try {
   for (const w of q("SELECT id FROM werte WHERE id LIKE 'kg\\_%' ESCAPE '\\'")) if (!q("SELECT 1 FROM courses WHERE t LIKE ? OR fragen LIKE ?", '%{{' + w.id + '}}%', '%{{' + w.id + '}}%').length) run('DELETE FROM werte WHERE id=?', w.id);
   setS('tarif_ohne_preis1', 1);
 } catch (e) { log('Tarif-Preise entfernen', e.message); } }
+// Einmalig: Tarif-Kurse ohne Vortext „Tarif: “ (die Kategorie zeigt ein Tag „Tarif“)
+if (!getS('tarif_titel1', 0)) { try { run("UPDATE courses SET titel=substr(titel,8) WHERE kat='tarif' AND titel LIKE 'Tarif: %'"); setS('tarif_titel1', 1); } catch (e) { log('Tarif-Titel', e.message); } }
 // Einmalig: Premium ist im Buchungstool ein Upgrade-Artikel, kein eigener Tarif → Premium-Kurs damit verknüpfen (Entwurf und veröffentlicht)
 if (!getS('tarif_premium_upgrade1', 0)) { try {
   for (const c of q("SELECT id,tarife FROM courses WHERE kat='tarif' AND status!='archiv' AND titel LIKE '%Kindergeburtstag Premium%'")) if (!J(c.tarife, []).length) run('UPDATE courses SET tarife=? WHERE id=?', JSON.stringify(['Upgrade: Kindergeburtstag - Premium']), c.id);
