@@ -976,6 +976,8 @@ if (!getS('seed_tarife_kg1', 0)) { try {
   }
   kursNummern(); setS('seed_tarife_kg1', 1);
 } catch (e) { log('Tarif-Kurse anlegen', e.message); } }
+// Einmalig (Phil, 19.12.2026): Vor dem Start 1 Woche, Beginner 1 Woche (danach 1 Woche Abschluss → eigene Game Shows nach 3 Wochen)
+if (!getS('phasen_dauer2', 0)) { try { const ph = getS('phasen', []), v = ph.findIndex(x => x.vor), b = ph.findIndex(x => !x.vor); if (v >= 0) ph[v].tage = 7; if (b >= 0) ph[b].tage = 7; if (ph.length) setS('phasen', ph); setS('phasen_dauer2', 1); } catch (e) { log('Phasen-Dauer', e.message); } }
 // Einmalig: Kindergeburtstag Basic → Premium → All-inclusive bauen aufeinander auf; Inklusivleistungen und Vorbereitungen vollständig ausgeschrieben
 // (Text und Quiz aus inhalte/tarife-kindergeburtstag.json; Status, Video, Fotos und Verknüpfungen bleiben). Fehlt ein Kurs, wird er als Entwurf angelegt.
 if (!getS('tarif_kumuliert1', 0)) { try {

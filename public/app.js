@@ -1,6 +1,6 @@
 {
 // Passen Seitenvorlage und App-Logik nicht zusammen (alter Zwischenspeicher), höchstens einmal je Version neu laden. Die App startet in jedem Fall.
-const CREW_V = '125';
+const CREW_V = '126';
 try { if (document.querySelector('meta[name=crew-v]')?.content !== CREW_V && localStorage.getItem('crew-rl') !== CREW_V) { localStorage.setItem('crew-rl', CREW_V); setTimeout(() => location.reload(), 50); } } catch {}
 const $ = id => document.getElementById(id), app = $('app');
 const e = x => String(x ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -509,8 +509,9 @@ function ausbHtml() {
   const schritte = [...vor.map(x => ({ x, n: x.n, t: x.tage, f: farben.vor, sub: 'Vorab-Onboarding vor der ersten Show' })),
     ...(beg ? [{ x: beg, n: beg.n, t: beg.tage, f: farben.beg, sub: 'Begleitet: läuft bei Game Shows anderer mit' }, { n: beg.n + ' abschließen', kurz: 'Abschluss', t: ABSCHLUSS, f: farben.abs, sub: 'In der Woche danach: Quiz und Praxisabnahmen erledigen', abschluss: true }] : [])];
   const einarb = schritte.reduce((s, x) => s + x.t, 0), w2 = weiter.map((x, i) => ({ x, n: x.n, t: x.tage, f: farben.weiter[i % 4], sub: was(x, i) })), gesamt = einarb + w2.reduce((s, x) => s + x.t, 0);
-  const seg = l => l.map(x => `<span style="flex:${x.t};background:${x.f}" title="${e(x.n)}: ${W(x.t)}"><b>${e(x.kurz || x.n)}</b></span>`).join('');
-  const bar = `<div class="awgr"><span style="flex:${einarb}">Einarbeitung</span><span style="flex:${Math.max(1, gesamt - einarb)}">Weiterentwicklung</span><span class="awgl"></span></div>
+  const fl = x => Math.max(x.t, gesamt / 7), fs = l => l.reduce((t, x) => t + fl(x), 0);
+  const seg = l => l.map(x => `<span style="flex:${fl(x)};background:${x.f}" title="${e(x.n)}: ${W(x.t)}"><b>${e(x.kurz || x.n)}</b></span>`).join('');
+  const bar = `<div class="awgr"><span style="flex:${fs(schritte)}">Einarbeitung</span><span style="flex:${Math.max(1, fs(w2))}">Weiterentwicklung</span><span class="awgl"></span></div>
     <div class="awbar" role="img" aria-label="Zeitstrahl: nach ${W(einarb)} eigene Game Shows, nach ${W(gesamt)} alle Spiele, danach laufend">${seg(schritte)}<span class="awmark" title="Ab hier eigene Game Shows">▶</span>${seg(w2)}<span class="awlauf" title="Danach laufend"><b>∞</b></span></div>
     <div class="awskala"><span>Start</span><span>${W(einarb)}: eigene Game Shows</span><span>${W(gesamt)}: alle Spiele</span></div>
     <div class="awleg">${schritte.concat(w2).map(x => `<span><i style="background:${x.f}"></i>${e(x.n)} ${W(x.t)}</span>`).join('')}<span><i class="lf"></i>danach laufend</span></div>`;
@@ -520,7 +521,7 @@ function ausbHtml() {
   <div class="box">${bar}</div>
   <h3 style="margin-top:14px">Einarbeitung</h3>
   <ol class="awl">${schritte.map(zeile).join('')}
-    <li class="aws ziel"><span class="awp">✓</span><div><div class="row sp"><b>Eigene Game Shows</b><b class="awd">ab ${W(einarb)}</b></div><small>Nach dem Abschluss von ${e(beg ? beg.n : 'Beginner')} führt man Game Shows selbstständig</small></div></li>
+    <li class="aws ziel"><span class="awp">✓</span><div><div class="row sp"><b>Eigene Game Shows</b><b class="awd">ab ${W(einarb)}</b></div><small>${W(einarb - vor.reduce((t, x) => t + x.tage, 0))} nach dem festen Start: Nach dem Abschluss von ${e(beg ? beg.n : 'Beginner')} führt man Game Shows selbstständig</small></div></li>
   </ol>
   <h3 style="margin-top:14px">Weiterentwicklung</h3>
   <ol class="awl">${w2.map(zeile).join('')}
