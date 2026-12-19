@@ -1,0 +1,55 @@
+from playwright.sync_api import sync_playwright as P
+import re
+with P() as p:
+    b=p.chromium.launch();er=[]
+    def ctx(w=390):
+        c=b.new_context(viewport={'width':w,'height':844});c.add_init_script("try{localStorage.setItem('starthilfe','9999999999999')}catch(e){}");pg=c.new_page();pg.on('pageerror',lambda x:er.append(str(x)));pg.on('console',lambda m:m.type=='error' and er.append(m.text));return pg
+    def login(pg,nr):
+        pg.goto('http://localhost:3000/');pg.fill('#nr',nr);pg.fill('#pin','123456');pg.click('text=Anmelden');pg.wait_for_timeout(600)
+        if pg.locator('text=Gelesen').count() and 'Deine Daten' in pg.inner_text('h1'):pg.click('text=Gelesen');pg.wait_for_timeout(400)
+    def shot(pg,n):pg.wait_for_timeout(300);pg.screenshot(path=f'/tmp/{n}.png',full_page=False);print(n,'|',pg.inner_text('h1'),'| W',pg.evaluate('document.documentElement.scrollWidth'))
+    c=ctx(1100);c.goto('http://localhost:3000/');c.fill('#nr','1000');c.fill('#pin','000000');c.click('text=Anmelden');c.wait_for_timeout(400);print('falsch:',c.inner_text('#le'))
+    login(c,'1000');shot(c,'coo')
+    c.click('nav >> text=Kurse');c.click('text=Neuer Kurs');c.wait_for_timeout(600)
+    c.set_input_files('#nv','/tmp/test.mp4');c.wait_for_selector('.nvpop');c.click('.nvpop [data-q="video"]');c.wait_for_timeout(9000);shot(c,'edit')
+    print('hinweis:',c.inner_text('main .box')[:160])
+    c.fill('#nt','Neues Spiel: Laserlabyrinth')
+    for k in ['kurz','setup','ablauf','punkte','regeln','tipps']:c.fill(f'#n_{k}','Testtext {{soft}}')
+    c.locator('label.katw:has(input[name=nkat])').first.click()
+    c.click('[data-a="frNeu"]');c.click('[data-a="frNeu"]');c.click('[data-a="frWeg"][data-x="4"]');print('Fragen:',c.locator('[data-f][data-j="0"]').count())
+    for i in range(4):
+        c.fill(f'#f{i}',f'Frage {i}?')
+        for j in range(3):c.fill(f'[data-f="{i}"][data-j="{j}"]',f'A{j}')
+    c.select_option('#na','training');c.fill('#npx','Erklärt\nStartet')
+    c.click('button[data-pub="1"]');c.wait_for_timeout(800);shot(c,'kurse')
+    c.click('nav >> text=Preise');c.click('main button:has-text("Ändern")');c.fill('#wn','4,20 €');c.click('text=Überall übernehmen');c.wait_for_timeout(500);shot(c,'werte')
+    c.click('nav >> text=Personen');shot(c,'pers');c.click('nav >> text=Onboarding');shot(c,'onb');c.click('[data-a="tab"][data-x="profil"]');c.click('[data-a="go"][data-x="mails"]');shot(c,'msg')
+    g=ctx();login(g,'1007');shot(g,'gm')
+    g.click('.item:has-text("Laserlabyrinth")');g.wait_for_timeout(800);shot(g,'kurs')
+    g.evaluate("v=document.getElementById('vid');v.muted=true;v.play()");g.wait_for_timeout(7500)
+    g.wait_for_selector('.nvpop button',timeout=15000);g.click('.nvpop button');g.wait_for_timeout(1500)
+    g.click('text=Quiz starten');g.wait_for_timeout(600);shot(g,'quiz')
+    n=g.locator('#qf h3').count()
+    for i in range(n):g.locator(f'input[name=q{i}]').first.check()
+    g.click('text=Abgeben');g.wait_for_timeout(700);print('quiz1:',g.inner_text('main')[:120].replace('\n',' '))
+    # richtige Antwort: Text A0
+    for i in range(n):g.locator(f'label.opt:has-text("A0") >> nth={i}').locator('input').check()
+    g.click('text=Abgeben');g.wait_for_timeout(700);print('quiz2:',g.inner_text('main')[:200].replace('\n',' '))
+    g.click('.sbtn');g.fill('#gq','countdown');shot(g,'such')
+    g.click('.tabs >> text=Profil');g.check('#fok');g.set_input_files('#fup','/home/claude/tool/f.jpg');g.wait_for_timeout(800);g.click('text=Übernehmen');g.wait_for_timeout(800);shot(g,'profil')
+    t=ctx();login(t,'1006');shot(t,'tl');t.click('nav >> text=Praxis');shot(t,'abn')
+    print('tl gesperrt:',t.locator('.item[disabled]:has-text("Laserlabyrinth")').count())
+    s=ctx();login(s,'1005');shot(s,'sl');pass
+    s.click('nav >> text=Meine Kurse');s.click('.item:has-text("Laserlabyrinth")');s.wait_for_timeout(600)
+    s.evaluate("v=document.getElementById('vid');v.muted=true;v.play()");s.wait_for_timeout(7500);s.wait_for_selector('.nvpop button',timeout=15000);s.click('.nvpop button');s.wait_for_timeout(1200);s.click('text=Quiz starten');s.wait_for_timeout(600)
+    for i in range(s.locator("#qf h3").count()):s.locator(f'label.opt:has-text("A0") >> nth={i}').locator('input').check()
+    s.click('text=Abgeben');s.wait_for_timeout(600)
+    c.click('nav >> text=Übersicht');c.wait_for_timeout(500);c.click('main .item:has-text("Laserlabyrinth")');c.wait_for_timeout(300)
+    for x in c.locator('#af input').all():x.check()
+    c.click('text=Praxis bestanden');c.wait_for_timeout(600);print('coo->sl:',c.inner_text('#toast'))
+    s.reload();s.wait_for_timeout(800);s.click('nav >> text=Praxis');s.click('.item:has-text("Sofia")');s.wait_for_timeout(300)
+    for x in s.locator('#af input').all():x.check()
+    s.click('text=Praxis bestanden');s.wait_for_timeout(600);print('sl->gm:',s.inner_text('#toast'))
+    c.click('nav >> text=Personen');c.click('tr:has-text("Sofia")');shot(c,'person')
+    g.reload();g.wait_for_timeout(800);shot(g,'gm2')
+    print('ERR',er);b.close()
