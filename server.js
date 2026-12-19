@@ -601,7 +601,7 @@ app.get('/api/state', auth, (req, res) => {
   if (RANG[me.rolle] >= 1) out.fotos = leute.filter(p => p.photo && !p.photo_ok).map(p => p.id);
   if (!me.vorab && ['gm', 'tl', 'sl', 'coo', 'red'].includes(me.rolle)) { const ich = als || alsP ? req.me : me; out.props = propsState(ich); out.buzzKoll = buzzKoll(ich); }  // in der Vorschau buzzert man als man selbst
   if (me.demo) demoState(out, M, me);
-  if (als) out.me = { ...out.me, k: Object.fromEntries(Object.entries(out.me.k || {}).map(([i, k]) => [i, { ...k, due: Math.max(k.due || 0, M.T + 7), pdue: Math.max(k.pdue || 0, M.T + 14) }])), ds: true, rolle: me.rolle, ort: me.ort, vorab: !!me.vorab, phase: als == 'vorab' ? 1 : 0 }; if (!me.vorab && !redModus && req.me.rolle != 'red') out.ticker = tickerState(req.me, praesentation(req)); /* auch in der Vorschau sichtbar (Meldungen des COO) */ if (istRed(req.me)) out.naechsteNr = naechsteNr(); out.buzzerUrl = getS('buzzer_url', '') || null; if (req.me.rolle == 'coo') out.praesAn = !!getS('praesentation', false); out.pm = praesentation(req) ? 1 : 0; if (redModus) { if (!als && !alsP) out.me = { ...out.me, rolle: 'red', ort: 'alle' }; out.echt = 'red'; } out.kannRed = !!req.me.redaktion && !['coo', 'red'].includes(req.me.rolle); out.redModus = redModus; res.json(out);
+  if (als) out.me = { ...out.me, k: Object.fromEntries(Object.entries(out.me.k || {}).map(([i, k]) => [i, { ...k, due: Math.max(k.due || 0, M.T + 7), pdue: Math.max(k.pdue || 0, M.T + 14) }])), ds: true, rolle: me.rolle, ort: me.ort, vorab: !!me.vorab, phase: als == 'vorab' ? 1 : 0 }; if (!me.vorab && !redModus && req.me.rolle != 'red') out.ticker = tickerState(req.me, praesentation(req)); /* auch in der Vorschau sichtbar (Meldungen des COO) */ if (istRed(req.me)) out.naechsteNr = naechsteNr(); out.buzzerUrl = getS('buzzer_url', '') || null; if (me.rolle == 'coo' && !als && !alsP) out.ausbildung = ausbildungsweg(M); if (req.me.rolle == 'coo') out.praesAn = !!getS('praesentation', false); out.pm = praesentation(req) ? 1 : 0; if (redModus) { if (!als && !alsP) out.me = { ...out.me, rolle: 'red', ort: 'alle' }; out.echt = 'red'; } out.kannRed = !!req.me.redaktion && !['coo', 'red'].includes(req.me.rolle); out.redModus = redModus; res.json(out);
 });
 
 // Datenschutz, Fotos
@@ -1200,6 +1200,19 @@ function demoSchichten() {
   for (const t of [-2, -4, -7, -9, -11, -14, -16, -20, -23, -25, -30, -33, -37, -40, -45, -52]) l.push(at(t, 18, 4, 'Game Master'));
   return l.map(x => ({ ...x, ersatz: demoErsatz.has(x.id) ? 1 : 0, tauschbar: x.start > Date.now() ? 1 : 0 })).sort((a, b) => a.start - b.start);
 }
+// ---------- Ausbildungsweg (COO-Übersicht): geplante Dauer je Phase und tatsächliche Werte aus den Daten ----------
+function ausbildungsweg(M) {
+  const med = a => { if (!a.length) return null; const b = [...a].sort((x, y) => x - y); return b[Math.floor(b.length / 2)]; };
+  const ph = M.phasen.map((x, i) => ({ i: i + 1, n: x.n, vor: !!x.vor, tage: +x.tage || 0, kurse: M.kurse.filter(c => c.phase == i + 1).length }));
+  const leute = M.leute.filter(p => ['gm', 'tl', 'sl'].includes(p.rolle) && !p.demo && !M.bestand(p));
+  const ende = (p, nr) => { const ks = M.kurse.filter(c => c.phase == nr); if (!ks.length) return null; let m = 0; for (const c of ks) { const g = M.G(p, c); if (!g?.quiz || (c.art == 'training' && !g.px)) return null; m = Math.max(m, g.quiz, g.px || 0); } return m; };
+  for (const x of ph) { const d = leute.map(p => { const e = ende(p, x.i), ref = x.vor ? p.start : (p.fest || p.start); return e && ref ? e - ref : null; }).filter(v => v != null && v >= 0); x.ist = med(d); x.anz = d.length; }
+  const pr = M.kurse.filter(c => c.art == 'training'), pd = [];
+  for (const p of leute) for (const c of pr) { const g = M.G(p, c); if (g?.quiz && g?.px && g.px >= g.quiz) pd.push(g.px - g.quiz); }
+  const neu = M.kurse.filter(c => !c.phase), fr = neu.map(c => Math.max(7, +c.frist || 7));
+  return { phasen: ph, praxisFrist: med(pr.map(c => +c.pfrist || 21)) || 21, praxisIst: med(pd), praxisN: pd.length, neuFrist: med(fr) || 7, neuAnzahl: neu.length, neu90: neu.filter(c => c.tag > M.T - 90).length, wq: wqCfg() };
+}
+
 // ---------- News-Ticker: kurze Meldungen (z. B. von der Telefon-KI) an ausgewählte Crew, mit Push ----------
 // Ziel: 'jetzt' = gerade im Dienst (±30 Min.), 'heute' = heute im Dienst, 'alle' = alle aktiven; optional nur ein Standort
 const ortVonText = t => ORTE.find(o => String(t || '').toLowerCase().includes(o.toLowerCase())) || (/kreuzberg|berlin/i.test(t || '') ? 'Berlin' : null);
