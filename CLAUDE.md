@@ -40,7 +40,9 @@ Vor größeren Änderungen **`VERLAUF.md` lesen**: dort stehen die bisherigen En
 - **Achtung bei Ein-Zeilen-Code:** Ein `// Kommentar` mitten in einer langen Zeile verschluckt den Rest
   (ist schon einmal passiert: `/api/state` antwortete nicht mehr). Dort `/* … */` verwenden.
 - Weitere Dateien: `demo-prozesse.js`, `demo-sl-onboarding.js` (Präsentationsmodus, nie gespeichert),
-  `hr-sync.gs` / `einsaetze-sync.gs` (Google-Apps-Scripts in Phils Sheets), `deploy/` (Update-Skripte).
+  `hr-sync.gs` / `einsaetze-sync.gs` (Google-Apps-Scripts in Phils Sheets), `deploy/` (Update-Skripte),
+  `crew-slotplan-sync.gs` (neue Datei im Slotplan-Tool: Gruppen mit Tarif und eingeteilten Game Mastern → `/api/slotplan-sync`,
+  Tabelle `buchungen`; an den eigenen Schichten erscheinen die Gruppen mit Knopf „Tarif-Info“).
 
 ## Lokal starten und testen
 
@@ -68,8 +70,10 @@ Ohne `GEMINI_API_KEY` laufen KI-Schritte lokal nicht; das in Antworten an Phil e
 
 ## Offene Punkte (Stand Dezember 2026)
 
-- Telefon-KI ↔ Buchung zuordnen: wartet auf Namen von Telefon-KI und Buchungssystem und auf die
-  Quelle der Game-Master-Zuordnung (Slotplan).
+- Telefon-KI ↔ Buchung zuordnen: wartet auf Namen der Telefon-KI. Quelle der Game-Master-Zuordnung ist jetzt
+  der Slotplan (`_SlotplanData` im Sheet „01_Automatisierungen_CurrentOrders“, siehe `crew-slotplan-sync.gs`).
+- Tarife: Kurs-Kategorie „Tarif“ mit Tarifnamen/Upgrades aus dem Buchungstool verknüpft (`inhalte/tarifnamen.json`).
+  Bei Tarifen nie Preise anzeigen.
 - Ordio-Änderungsanträge für Standortleitungen mit KI-Vorschlag „Runnerschicht“ (Schlagwort).
 - Repo ggf. auf privat stellen; zweiter Mitarbeiter soll über Pull Requests arbeiten.
 - Wunschliste: Fehler-melden-Knopf in Kursen, Tab „Spielvariationen“, GM-Tools, ShowdownSocial.

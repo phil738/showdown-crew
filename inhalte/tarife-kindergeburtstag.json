@@ -6,6 +6,7 @@
    "titel": "Kindergeburtstag Basic",
    "foto": "kg-basic.jpg",
    "tarife": [
+    "Kinder- & Teenagergeburtstag",
     "Kindergeburtstag",
     "Kindergeburtstag | Samstag Prime Time"
    ],
@@ -46,6 +47,8 @@
    "titel": "Kindergeburtstag Premium",
    "foto": "kg-premium.jpg",
    "tarife": [
+    "Kinder- & Teenagergeburtstag | Premium",
+    "Kindergeburtstag Premium",
     "Upgrade: Kindergeburtstag - Premium"
    ],
    "t": {
@@ -85,6 +88,8 @@
    "titel": "Kindergeburtstag All-inclusive",
    "foto": "kg-allin.jpg",
    "tarife": [
+    "Kinder- & Teenagergeburtstag | All-inclusive",
+    "Kindergeburtstag All-inclusive",
     "Kindergeburtstag | All-inclusive",
     "Kindergeburtstag | All Inclusive"
    ],
