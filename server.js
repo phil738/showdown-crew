@@ -189,6 +189,7 @@ function kursNummern() {
 // Nächste freie Kennung je Präfix (Anzeige im Editor)
 const naechsteNr = () => { const n = { S: 0, BS: 0, P: 0 }; for (const c of q('SELECT nr FROM courses WHERE nr IS NOT NULL')) { const m = NR_RE.exec(c.nr); if (m) n[m[1]] = Math.max(n[m[1]], +m[2]); } return Object.fromEntries(Object.entries(n).map(([k, v]) => [k, k + String(v + 1).padStart(3, '0')])); };
 try { db.exec('ALTER TABLE courses ADD COLUMN fotos TEXT'); } catch {}
+try { db.exec('ALTER TABLE courses ADD COLUMN stumm INTEGER'); } catch {}  /* Videos dieses Kurses ohne Tonspur */
 try { db.exec('ALTER TABLE courses ADD COLUMN tarife TEXT'); } catch {}
 const course = r => r && { ...r, thumbUrl: r.thumb ? '/media/' + r.thumb : null, orte: J(r.orte, ORTE), t: J(r.t, {}), fragen: J(r.fragen, []), praxis: J(r.praxis, []), fotos: J(r.fotos, []), tarife: J(r.tarife, []) };
 // Tarif-Kurse: Tarifnamen aus dem Buchungstool → Kurs (für den späteren Tarif-Info-Knopf an Schichten)
@@ -469,7 +470,7 @@ async function pump() {
     run("UPDATE courses SET status='verarbeitung',hinweis='Video wird für Handys vorbereitet …' WHERE id=?", id);
     const dRaw = await new Promise(r => { const p = spawn('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', raw]); let o = ''; p.stdout.on('data', d => o += d); p.on('close', () => r(+o || 0)); });
     setFS(id, 'umwandeln', 0);
-    await ffP(['-i', raw, '-vf', "scale='if(gt(iw,ih),-2,min(720,iw))':'if(gt(iw,ih),min(720,ih),-2)'", '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '26', '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart', path.join(DATA, 'videos', out)], dRaw, p => setFS(id, 'umwandeln', p));
+    await ffP(['-i', raw, '-vf', "scale='if(gt(iw,ih),-2,min(720,iw))':'if(gt(iw,ih),min(720,ih),-2)'", '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '26', ...(c.stumm ? ['-an'] : ['-c:a', 'aac', '-b:a', '96k']), '-movflags', '+faststart', path.join(DATA, 'videos', out)], dRaw, p => setFS(id, 'umwandeln', p));
     setFS(id, 'untertitel');
     await ff(['-i', raw, '-vn', '-ac', '1', '-ar', '16000', '-b:a', '32k', mp3]);
     const dauer = await dauerVon(path.join(DATA, 'videos', out));
@@ -895,6 +896,19 @@ app.post('/api/kurse/:id/kopie', auth, red, (req, res) => {
   setS('ersetzt_' + r.lastInsertRowid, String(c.id)); res.json({ id: Number(r.lastInsertRowid) });
 });
 // Video drehen und zuschneiden (läuft im Hintergrund, Untertitel bleiben gültig)
+/* Ton entfernen: Tonspur aus dem Video löschen (Bild unverändert), auch für spätere Videos des Kurses; mit an:false wieder erlauben */
+app.post('/api/kurse/:id/ton', auth, red, (req, res) => {
+  const c = q1('SELECT * FROM courses WHERE id=?', +req.params.id); if (!c) return res.status(404).end();
+  if (req.body?.aus === false) { run('UPDATE courses SET stumm=NULL WHERE id=?', c.id); return res.json({ ok: 1 }); }
+  if (!c.video) { run('UPDATE courses SET stumm=1 WHERE id=?', c.id); return res.json({ ok: 1 }); }
+  if (c.vbearb == 'läuft' || ['hochgeladen', 'verarbeitung'].includes(c.status)) return res.status(409).json({ err: 'Das Video wird gerade schon verarbeitet.' });
+  const src = path.join(DATA, 'videos', path.basename(c.video)); if (!fs.existsSync(src)) return res.status(404).json({ err: 'Videodatei fehlt.' });
+  run("UPDATE courses SET stumm=1,vbearb='läuft' WHERE id=?", c.id); res.json({ ok: 1 });
+  const out = `k${c.id}-v${Date.now()}.mp4`;
+  ff(['-i', src, '-map', '0:v:0', '-c:v', 'copy', '-an', '-movflags', '+faststart', path.join(DATA, 'videos', out)])
+    .then(() => { const neu = q1('SELECT video FROM courses WHERE id=?', c.id); run('UPDATE courses SET video=?,vbearb=NULL WHERE id=?', out, c.id); if (neu?.video == c.video && path.basename(c.video).startsWith(`k${c.id}-`) && !q1('SELECT 1 FROM courses WHERE video=? AND id!=?', c.video, c.id)) try { fs.unlinkSync(src); } catch {} log('Ton entfernt', c.id); })
+    .catch(e => { log('Ton entfernen', e.message); run('UPDATE courses SET vbearb=? WHERE id=?', 'fehler', c.id); });
+});
 app.post('/api/kurse/:id/video-bearbeiten', auth, red, (req, res) => {
   const c = q1('SELECT * FROM courses WHERE id=?', +req.params.id); if (!c?.video) return res.status(404).json({ err: 'Kein Video vorhanden.' });
   if (c.vbearb == 'läuft' || ['hochgeladen', 'verarbeitung'].includes(c.status)) return res.status(409).json({ err: 'Das Video wird gerade schon verarbeitet.' });
