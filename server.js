@@ -1005,7 +1005,7 @@ const gmName = x => String(x || '').toLowerCase().normalize('NFC').replace(/[^\p
 function schichtBuchungen(p, s) {
   if (!p || !s) return []; const namen = new Set([gmName(String(p.name || '').split(' ')[0]), gmName(rufnameVon(p)), gmName(p.name)].filter(Boolean));
   return q('SELECT * FROM buchungen WHERE ort=? AND start>=? AND start<?', s.ort, s.start - 30 * 6e4, s.ende).filter(b => J(b.gm, []).some(g => namen.has(gmName(g)) || namen.has(gmName(g).split(' ')[0]))).sort((a, b) => a.start - b.start)
-    .map(b => { const art = J(b.artikel, []); return { start: b.start, ende: b.ende, tn: b.tn, tarif: b.tarif, kurs: kursZuTarif(b.tarif, art) }; });
+    .map(b => { const art = J(b.artikel, []); return { start: b.start, ende: b.ende, tn: b.tn, tarif: b.tarif, kurs: kursZuTarif(b.tarif, art) }; }).filter(b => b.kurs);  /* nur Tarife mit Kurs */
 }
 app.get('/api/tarif-kurs', auth, (req, res) => res.json({ id: kursZuTarif(req.query.name, String(req.query.artikel || '').split('|').filter(Boolean)) }));
 app.get('/api/kurse/:id', auth, red, (req, res) => { const c = course(q1('SELECT * FROM courses WHERE id=?', req.params.id)); if (!c) return res.status(404).end(); res.json({ ...c, platz: warteplatz(c.id), ersetzt: +getS('ersetzt_' + c.id, 0) || null, video: c.video ? '/media/' + c.video : null, vtt: c.vtt ? '/media/' + c.vtt : null }); });

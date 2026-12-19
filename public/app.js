@@ -1,6 +1,6 @@
 {
 // Passen Seitenvorlage und App-Logik nicht zusammen (alter Zwischenspeicher), höchstens einmal je Version neu laden. Die App startet in jedem Fall.
-const CREW_V = '122';
+const CREW_V = '123';
 try { if (document.querySelector('meta[name=crew-v]')?.content !== CREW_V && localStorage.getItem('crew-rl') !== CREW_V) { localStorage.setItem('crew-rl', CREW_V); setTimeout(() => location.reload(), 50); } } catch {}
 const $ = id => document.getElementById(id), app = $('app');
 const e = x => String(x ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -22,7 +22,7 @@ const TABSCHN = [['kurz', 'Kurzbeschreibung', 'p'], ['tdauer', 'Dauer', 'ul'], [
 const istTarif = c => c?.kat == 'tarif';
 /* Unterkategorien der Spiele (Wiki-Umschalter unter „Spiele“). Weitere Unterkategorien hier ergänzen: [Schlüssel, Name, Bedingung] */
 /* Gruppen einer Schicht aus dem Slotplan: Uhrzeit, Personen, Tarif und Knopf „Tarif-Info“ zum passenden Tarif-Kurs */
-const tarifInfo = s => { const l = (s?.buchungen || []); if (!l.length) return ''; const u = t => new Date(t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }); return `<div class="tibl">${l.map(b => { const c = b.kurs && K(b.kurs); return `<div class="tib"><div><b>${u(b.start)} Uhr · ${b.tn} ${b.tn == 1 ? 'Person' : 'Personen'}</b><small>${e(c ? c.titel : b.tarif || 'Tarif unbekannt')}</small></div>${c ? `<button class="btn alt kqb" data-a="kurs" data-x="${c.id}">Tarif-Info</button>` : ''}</div>`; }).join('')}</div>`; };
+const tarifInfo = s => { /* nur Gruppen, deren Tarif einen Kurs hat */ const l = (s?.buchungen || []).filter(b => b.kurs && K(b.kurs)); if (!l.length) return ''; const u = t => new Date(t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }); return `<div class="tibl">${l.map(b => { const c = b.kurs && K(b.kurs); return `<div class="tib"><div><b>${u(b.start)} Uhr · ${b.tn} ${b.tn == 1 ? 'Person' : 'Personen'}</b><small>${e(c ? c.titel : b.tarif || 'Tarif unbekannt')}</small></div>${c ? `<button class="btn alt kqb" data-a="kurs" data-x="${c.id}">Tarif-Info</button>` : ''}</div>`; }).join('')}</div>`; };
 const SPIEL_UK = [['spiel', 'Spiele', c => !c.buzzer], ['buzzer', 'Buzzer Zone', c => !!c.buzzer]];
 /* Tag hinter dem Kurstitel: Buzzer, Spiel oder Tarif */
 const katTag = c => c.buzzer ? '<span class="bztag">Buzzer</span>' : istTarif(c) ? '<span class="bztag tt">Tarif</span>' : (c.kat || 'spiel') == 'spiel' ? '<span class="bztag st">Spiel</span>' : '';
