@@ -459,6 +459,8 @@ const ffP = (args, dauer, cb) => new Promise((res, rej) => { const p = spawn('ff
 const ff = args => new Promise((res, rej) => { const p = spawn('ffmpeg', ['-y', '-hide_banner', '-loglevel', 'error', ...args]); let e = ''; p.stderr.on('data', d => e += d); p.on('close', c => c ? rej(new Error(e || 'ffmpeg ' + c)) : res()); });
 const dauerVon = f => new Promise(res => { const p = spawn('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', f]); let o = ''; p.stdout.on('data', d => o += d); p.on('close', () => res(Math.round(+o || 0))); });
 const queue = []; let busy = false; const warteplatz = id => { const i = queue.indexOf(id); return i < 0 ? 0 : i + 1 + (busy ? 1 : 0); };
+// Tarife mit schon ausgefüllten Abschnitten: Video ist reine Anschauung (oft nur Musik), die KI würde den Text überschreiben
+const nurVideo = c => c && c.kat == 'tarif' && ['kurz', 'tinkl', 'tvorb'].some(k => String((c.t || {})[k] || '').trim());
 function enqueue(id) { queue.push(id); pump(); }
 async function pump() {
   if (busy || !queue.length) return; busy = true; const id = queue.shift();
@@ -474,6 +476,7 @@ async function pump() {
     run("UPDATE courses SET video=?,dauer=?,hinweis='Untertitel, Anleitung und Quiz werden erstellt …' WHERE id=?", out, dauer, id);
     await kursThumb(id, path.join(DATA, 'videos', out), dauer);
     try { fs.unlinkSync(raw); } catch {}
+    if (nurVideo(c)) { const st = getS('vorstatus_' + id, 'pruefen'); run("UPDATE courses SET status=?,hinweis='' WHERE id=?", st, id); setFS(id, null); try { fs.unlinkSync(mp3); } catch {} log('Tarif-Video angehängt', id, st); return; }
     if ((await kiAusVideo(id, mp3)) !== true) return;  // wartet auf Wahl, Fehler oder neuer Versuch später (Warteschlange läuft über finally weiter)
     const coo = q1("SELECT * FROM people WHERE rolle='coo' AND status='aktiv'"); if (coo) notify(coo, null, 'Kurs bereit zur Prüfung', `Dein Video ist verarbeitet. Bitte prüfe Anleitung und Quiz und gib den Kurs frei.`, { mail: false, url: '/#kurs-' + id });
   } catch (e) { log('Videofehler', id, e.message); setFS(id, null); run("UPDATE courses SET status='fehler',hinweis=? WHERE id=?", 'Das Video konnte nicht verarbeitet werden. Bitte als MP4, MOV oder HEVC-Video erneut hochladen. Ein HEIC-Foto ist kein Video.', id); try { fs.unlinkSync(mp3); } catch {} }
@@ -1013,6 +1016,8 @@ app.post('/api/kurse/:id/video', auth, red, (req, res) => {
   bb.on('file', (n, file, info) => { if (!istVideo(info)) { file.resume(); return; } saved = `k${id}-${Date.now()}${path.extname(info.filename || '.mp4').slice(0, 6)}`; file.on('limit', () => zu = true); file.pipe(fs.createWriteStream(path.join(DATA, 'raw', saved))); });
   bb.on('close', () => {
     if (!saved || zu) return res.status(400).json({ err: zu ? 'Das Video ist größer als 2 GB.' : 'Bitte eine Videodatei auswählen.' });
+    /* Tarif mit fertigem Text: das Video wird nur angehängt (keine KI, Text und Status bleiben) */
+    if (nurVideo(course(c))) setS('vorstatus_' + id, c.status == 'hochgeladen' || c.status == 'verarbeitung' ? getS('vorstatus_' + id, 'pruefen') : c.status);
     run("UPDATE courses SET video=?,status='hochgeladen',hinweis='Wartet auf Verarbeitung …',vtt=NULL,transkript=NULL WHERE id=?", saved, id); setFS(id, 'warten'); enqueue(id); res.json({ ok: 1 });
   });
   req.pipe(bb);
