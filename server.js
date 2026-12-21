@@ -1229,7 +1229,7 @@ function ausbildungsweg(M) {
 // ---------- News-Ticker: kurze Meldungen (z. B. von der Telefon-KI) an ausgewählte Crew, mit Push ----------
 // Ziel: 'jetzt' = gerade im Dienst (±30 Min.), 'heute' = heute im Dienst, 'alle' = alle aktiven; optional nur ein Standort
 const ortVonText = t => ORTE.find(o => String(t || '').toLowerCase().includes(o.toLowerCase())) || (/kreuzberg|berlin/i.test(t || '') ? 'Berlin' : null);
-function tickerSenden({ titel, text, ziel, ort, quelle, von, an, meta, push }) {
+function tickerSenden({ titel, text, ziel, ort, quelle, von, an, meta, push, pushTitel }) {
   text = String(text || '').trim().slice(0, 1000); titel = String(titel || '').trim().slice(0, 120); if (!text) throw new Error('Bitte einen Text mitschicken.');
   ziel = ['jetzt', 'heute', 'alle'].includes(ziel) ? ziel : 'heute'; ort = ort ? (ORTE.includes(ort) ? ort : ortVonText(ort)) : null;
   const jetzt = Date.now(), t0 = new Date(); t0.setHours(0, 0, 0, 0);
@@ -1241,7 +1241,7 @@ function tickerSenden({ titel, text, ziel, ort, quelle, von, an, meta, push }) {
   /* COO und die Standortleitung des Standorts bekommen jede Meldung (mit Push und rotem Zähler), auch ohne Schicht */
   ids = [...new Set([...ids, ...q("SELECT id FROM people WHERE status='aktiv' AND COALESCE(demo,0)=0 AND (rolle='coo' OR (rolle='sl'" + (ort ? ' AND ort=?' : '') + '))', ...(ort ? [ort] : [])).map(x => x.id)])];
   const r = run('INSERT INTO ticker(ts,titel,text,quelle,ziel,ort,von,n,meta) VALUES(?,?,?,?,?,?,?,?,?)', jetzt, titel || null, text, quelle || null, Array.isArray(an) && an.length ? 'gm' : ziel, ort, von || null, ids.length, meta ? JSON.stringify(meta) : null), tid = Number(r.lastInsertRowid);
-  for (const pid of ids) { run('INSERT OR IGNORE INTO ticker_an(tid,pid) VALUES(?,?)', tid, pid); const p = q1('SELECT * FROM people WHERE id=?', pid); if (p) notify(p, 'ticker|' + tid, titel || 'Neue Meldung', esc(push || text), { mail: false, url: '/#ticker', force: true }).catch(() => {}); }
+  for (const pid of ids) { run('INSERT OR IGNORE INTO ticker_an(tid,pid) VALUES(?,?)', tid, pid); const p = q1('SELECT * FROM people WHERE id=?', pid); if (p) notify(p, 'ticker|' + tid, pushTitel || titel || 'Neue Meldung', esc(push || text), { mail: false, url: '/#ticker', force: true }).catch(() => {}); }
   return { id: tid, empfaenger: ids.length };
 }
 // Für die Telefon-KI und andere Dienste: Schlüssel TICKER_KEY in /etc/crew.env (Header x-key oder ?key=)
@@ -1293,7 +1293,15 @@ app.post('/api/slack/events', async (req, res) => {
   const body = (titel ? zeilen.slice(1) : zeilen).filter(x => !/^(Rückruf:|Buchung\b)/i.test(x)).map(x => x.replace(/^Anliegen:\s*/i, '')).join('\n') || titel || text;
   const meta = { ref, kunde, uhr, personen, tel, tarif: bu?.tarif || null, gm: gms.map(p => String(p.name).split(' ')[0]) };
   const kurz = [uhr && uhr + ' Uhr', personen && personen + ' Personen', kunde].filter(Boolean).join(' · ');
-  try { const r = tickerSenden({ titel, text: body, ziel: 'jetzt', ort, quelle: kopf ? kopf[1] : 'Slack', an: gms.length ? [...gms.map(p => p.id), ...q("SELECT id FROM people WHERE status='aktiv' AND COALESCE(demo,0)=0 AND (rolle='coo' OR (rolle='sl' AND ort=?))", ort).map(p => p.id)] : null, meta, push: (kurz ? kurz + '\n' : '') + body });
+  /* Vorschau für den Sperrbildschirm: KI fasst das Anliegen in einem Satz zusammen (höchstens 8 Sekunden), sonst der erste Satz */
+  let satz = ''; const roh = anliegen || body;
+  if (ENV.GEMINI_API_KEY && roh.length > 60) try {
+    const r = await Promise.race([gemini([{ text: `Fasse diese Meldung für eine Push-Nachricht an das Team vor Ort in EINEM kurzen deutschen Satz zusammen (höchstens 90 Zeichen), nur das Wichtigste für den Ablauf (z. B. „Kommt ca. 30 Min. später, gegen 17:30 Uhr.“). Keine Namen, keine Telefonnummern. Antworte nur als JSON {"kurz": "…"}.\n\nÜberschrift: ${titel}\nMeldung: ${roh}` }]), new Promise((_, f) => setTimeout(() => f(new Error('Zeit')), 8000))]);
+    satz = String(r?.kurz || '').trim().slice(0, 120);
+  } catch (e) { log('Slack-Kurzfassung', e.message); }
+  if (!satz) satz = (roh.match(/^.{20,}?[.!?](\s|$)/) || [roh])[0].trim().slice(0, 120);
+  meta.kurz = satz;
+  try { const r = tickerSenden({ titel, text: body, ziel: 'jetzt', ort, quelle: kopf ? kopf[1] : 'Slack', an: gms.length ? [...gms.map(p => p.id), ...q("SELECT id FROM people WHERE status='aktiv' AND COALESCE(demo,0)=0 AND (rolle='coo' OR (rolle='sl' AND ort=?))", ort).map(p => p.id)] : null, meta, push: [satz, kurz].filter(Boolean).join('\n'), pushTitel: (ort ? ort + ': ' : '') + (titel || 'Neue Meldung') });
     log('Slack-Meldung', ort || 'alle Standorte', ref || '-', gms.length ? 'an Game Master' : 'an alle im Dienst', r.empfaenger); } catch (e) { log('Slack-Meldung', e.message); }
 });
 // Aus der App (COO und Standortleitung)
