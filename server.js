@@ -283,7 +283,7 @@ try { db.exec('ALTER TABLE eingesprungen ADD COLUMN von TEXT'); } catch {}
 const prefs = p => ({ ...PREF_STD, ...J(p?.prefs ?? q1('SELECT prefs FROM people WHERE id=?', p?.id)?.prefs, {}) });
 const kursMail = p => prefs(p).kursMail !== false || !q1('SELECT 1 FROM push_subs WHERE pid=?', p.id);
 async function notify(p, key, betreff, text, { mail = true, push = true, url = '/', force = false } = {}) {
-  if (key && q1('SELECT 1 FROM mail_log WHERE key=?', key)) return;
+  if (key && q1('SELECT 1 FROM mail_log WHERE key=?', key)) { if (force) log('Push übersprungen (schon gesendet)', p.name, '|', key); return; }
   if (!live() && !force && p.rolle != 'coo') { log('[Testbetrieb, nicht gesendet] an', p.name, '|', betreff); return; }
   let ok = 0;
   if (mail && p.email) {
@@ -1241,7 +1241,7 @@ function tickerSenden({ titel, text, ziel, ort, quelle, von, an, meta, push, pus
   /* COO und die Standortleitung des Standorts bekommen jede Meldung (mit Push und rotem Zähler), auch ohne Schicht */
   ids = [...new Set([...ids, ...q("SELECT id FROM people WHERE status='aktiv' AND COALESCE(demo,0)=0 AND (rolle='coo' OR (rolle='sl'" + (ort ? ' AND ort=?' : '') + '))', ...(ort ? [ort] : [])).map(x => x.id)])];
   const r = run('INSERT INTO ticker(ts,titel,text,quelle,ziel,ort,von,n,meta) VALUES(?,?,?,?,?,?,?,?,?)', jetzt, titel || null, text, quelle || null, Array.isArray(an) && an.length ? 'gm' : ziel, ort, von || null, ids.length, meta ? JSON.stringify(meta) : null), tid = Number(r.lastInsertRowid);
-  for (const pid of ids) { run('INSERT OR IGNORE INTO ticker_an(tid,pid) VALUES(?,?)', tid, pid); const p = q1('SELECT * FROM people WHERE id=?', pid); if (p) notify(p, 'ticker|' + tid, pushTitel || titel || 'Neue Meldung', esc(push || text), { mail: false, url: '/#ticker', force: true }).catch(() => {}); }
+  for (const pid of ids) { run('INSERT OR IGNORE INTO ticker_an(tid,pid) VALUES(?,?)', tid, pid); const p = q1('SELECT * FROM people WHERE id=?', pid); if (p) notify(p, 'ticker|' + tid + '|' + jetzt, pushTitel || titel || 'Neue Meldung', esc(push || text), { mail: false, url: '/#ticker', force: true }).catch(() => {}); }
   return { id: tid, empfaenger: ids.length };
 }
 // Für die Telefon-KI und andere Dienste: Schlüssel TICKER_KEY in /etc/crew.env (Header x-key oder ?key=)
