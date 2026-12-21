@@ -849,7 +849,8 @@ else if (process.argv[2] == 'ordiodiagnose') (async () => {
   process.exit(0);
 })();
 else if (process.argv[2] == 'ordioverf') setTimeout(async () => {   /* nur lesen: node server.js ordioverf <Personalnummer> */
-  const p = q1('SELECT id,name,ordio_id FROM people WHERE id=?', String(process.argv[3] || '')); if (!p?.ordio_id) { console.log('Person oder Ordio-ID nicht gefunden.'); process.exit(1); }
+  const a3 = String(process.argv[3] || ''), p = q1('SELECT id,name,ordio_id FROM people WHERE id=?', a3) || q1("SELECT id,name,ordio_id FROM people WHERE status='aktiv' AND ordio_id IS NOT NULL AND lower(name) LIKE ? ORDER BY id LIMIT 1", '%' + a3.toLowerCase() + '%');
+  if (!p?.ordio_id) { console.log(p ? p.name + ' hat keine Ordio-ID (nicht in Ordio verknüpft).' : 'Person nicht gefunden.', 'Personen mit Ordio-ID, z. B.:'); for (const x of q("SELECT id,name,ort FROM people WHERE status='aktiv' AND ordio_id IS NOT NULL ORDER BY ort,name LIMIT 12")) console.log('  ', x.id, x.name, '(' + x.ort + ')'); process.exit(1); }
   const t = d => new Date(d).toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' });
   try { const r = await ordioVerf(p.ordio_id, t(Date.now() - 7 * 864e5), t(Date.now() + 28 * 864e5)); console.log(p.name, '| Verfügbarkeiten:', r.verf.length, '| Sperrzeiträume:', r.sperren.length); console.log(JSON.stringify(r.verf.slice(0, 8), null, 1)); console.log(JSON.stringify(r.sperren.slice(0, 3), null, 1)); } catch (e) { console.log('FEHLER:', e.message); }
   process.exit(0);
