@@ -1,6 +1,6 @@
 {
 // Passen Seitenvorlage und App-Logik nicht zusammen (alter Zwischenspeicher), höchstens einmal je Version neu laden. Die App startet in jedem Fall.
-const CREW_V = '136';
+const CREW_V = '137';
 try { if (document.querySelector('meta[name=crew-v]')?.content !== CREW_V && localStorage.getItem('crew-rl') !== CREW_V) { localStorage.setItem('crew-rl', CREW_V); setTimeout(() => location.reload(), 50); } } catch {}
 const $ = id => document.getElementById(id), app = $('app');
 const e = x => String(x ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -356,9 +356,10 @@ const SC = {
   /* Verfügbarkeiten aus Ordio (vorerst nur Ansicht) */
   verf() {
     if (!V.vf) { V.vf = { laedt: 1 }; api('/api/verfuegbar' + (V.vfNeu ? '?neu=1' : '')).then(d => { V.vf = d; V.vfNeu = 0; render(); }).catch(err => { V.vf = { err: err.message || 'Ordio ist gerade nicht erreichbar.' }; render(); }); }
-    const d = V.vf, kopf = `<div class="nar"><button class="back" data-a="go" data-x="plaene">‹ Schichten</button><h1>Meine Verfügbarkeit</h1><p class="s" style="margin-top:-4px">So steht es in Ordio. Eintragen kommt bald direkt hier, bis dahin bitte in der Ordio-App.</p>`;
+    const d = V.vf, kopf = `<div class="nar"><button class="back" data-a="go" data-x="plaene">‹ Schichten</button><h1>Meine Verfügbarkeit</h1><p class="s" style="margin-top:-4px">${V.vf?.darf ? 'So steht es in Ordio. Tag antippen, um ihn zu ändern. Gespeichert wird direkt in Ordio.' : 'So steht es in Ordio. Eintragen kommt bald direkt hier, bis dahin bitte in der Ordio-App.'}</p>`;
     if (d.laedt) return kopf + '<p class="s">Wird aus Ordio geladen …</p></div>';
-    if (d.err) return kopf + `<div class="box o">${e(d.err)}</div><button class="btn alt" data-a="verfNeu">Erneut laden</button></div>`;
+    const freiBox = rolle() == 'coo' && !S.vorschau ? `<details class="box" style="margin-top:14px"><summary style="cursor:pointer;font-weight:700">Eintragen freischalten (nur COO)</summary><p class="s">Personalnummern mit Komma, z. B. zum Testen nur eine Person, oder <b>alle</b>. Leer = aus. Eintragen ändert den echten Ordio-Plan.</p><input id="vffrei" value="${e(Array.isArray(d.freigabe) ? d.freigabe.join(', ') : d.freigabe || '')}" placeholder="z. B. 206"><button class="btn alt" data-a="verfFrei" style="margin-top:8px">Speichern</button></details>` : '';
+    if (d.err) return kopf + `<div class="box o">${e(d.err)}</div><button class="btn alt" data-a="verfNeu">Erneut laden</button>${freiBox}</div>`;
     const zeit = v => v ? new Date(v).toLocaleTimeString('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit' }) : '';
     const tagK = v => new Date(v).toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' });
     const beginn = x => x.start_tz || x.start || x.from || (x.day ? x.day + 'T00:00:00' : null), ende = x => x.end_tz || x.end || x.to || null;
@@ -366,10 +367,13 @@ const SC = {
     const nachTag = {}; for (const x of d.verf || []) { const b = beginn(x); if (!b && !x.day) continue; (nachTag[x.day || tagK(b)] ||= []).push(x); }
     const tage = []; for (let i = 0; i < 28; i++) tage.push(tagK(Date.now() + i * 864e5));
     const gesperrt = k => (d.sperren || []).find(f => (f.start || '').slice(0, 10) <= k && k <= (f.end || f.start || '').slice(0, 10));
-    const zeilen = tage.map(k => { const l = nachTag[k] || [], f = gesperrt(k), t = new Date(k + 'T12:00:00');
-      return `<div class="item"><div style="flex:1"><b>${t.toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'numeric' })}</b>${l.length ? l.map(x => { const [n, c] = art(x), b = beginn(x), en = ende(x), ganz = !b || !en || new Date(en) - new Date(b) >= 23.5 * 36e5;   /* Ordio-Tag: 06:00 bis 05:59 */ return `<small><span class="${c}">${e(n)}</span>${ganz ? ' · ganztags' : ` · ${zeit(b)}–${zeit(en)} Uhr`}${x.note ? ' · ' + e(x.note) : ''}${x.working ? ' · <b>eingeplant</b>' : ''}</small>`; }).join('') : '<small style="color:var(--m)">Nichts eingetragen</small>'}${f ? `<small>🔒 Gesperrt${f.name ? ': ' + e(f.name) : ''}</small>` : ''}</div></div>`; }).join('');
+    const zeilen = tage.map(k => { const l = nachTag[k] || [], f = gesperrt(k), t = new Date(k + 'T12:00:00'), kann = d.darf && !f && !l.some(x => x.working), offen = V.vfTag == k;   /* eingeplant oder gesperrt: nicht hier ändern */
+      const ed = offen ? `<div class="vfed"><div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn go" data-a="verfSet" data-x="1">Verfügbar</button><button class="btn alt" data-a="verfSet" data-x="2">Nicht verfügbar</button></div>
+        <div class="row" style="gap:6px;margin-top:8px;align-items:center;flex-wrap:wrap"><span>Teilweise von</span><input id="vfvon" type="time" value="${e(V.vfVon || '16:00')}" style="width:auto"><span>bis</span><input id="vfbis" type="time" value="${e(V.vfBis || '23:00')}" style="width:auto"><button class="btn alt" data-a="verfSet" data-x="3">Teilweise</button></div>
+        <input id="vfnote" placeholder="Notiz (optional)" maxlength="200" style="margin-top:8px">${l.length ? '<button class="back" data-a="verfSet" data-x="0" style="color:var(--r)">Eintrag löschen</button>' : ''}</div>` : '';
+      return `<div class="item"${kann ? ` data-a="verfTag" data-x="${k}" style="cursor:pointer"` : ''}><div style="flex:1"><b>${t.toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'numeric' })}</b>${l.length ? l.map(x => { const [n, c] = art(x), b = beginn(x), en = ende(x), ganz = !b || !en || new Date(en) - new Date(b) >= 23.5 * 36e5;   /* Ordio-Tag: 06:00 bis 05:59 */ return `<small><span class="${c}">${e(n)}</span>${ganz ? ' · ganztags' : ` · ${zeit(b)}–${zeit(en)} Uhr`}${x.note ? ' · ' + e(x.note) : ''}${x.working ? ' · <b>eingeplant</b>' : ''}</small>`; }).join('') : '<small style="display:block;color:var(--m)">Nichts eingetragen</small>'}${f ? `<small>🔒 Gesperrt${f.name ? ': ' + e(f.name) : ''}</small>` : ''}${kann && !offen ? '<small style="display:block;color:var(--o)">Antippen zum Ändern</small>' : ''}</div></div>${ed}`; }).join('');
     return kopf + `${(d.sperren || []).length ? `<div class="box">🔒 ${d.sperren.length} Sperrzeitraum${d.sperren.length == 1 ? '' : 'e'}: Dort kann niemand mehr ändern, weil der Plan schon steht.</div>` : ''}${zeilen}
-      <button class="btn alt" data-a="verfNeu" style="margin-top:12px">Neu laden</button>${d.roh ? `<details class="box" style="margin-top:14px"><summary style="cursor:pointer;font-weight:700">Rohdaten aus Ordio (nur COO)</summary><pre style="white-space:pre-wrap;font-size:12px;max-height:360px;overflow:auto">${e(JSON.stringify(d.roh, null, 1).slice(0, 6000))}</pre></details>` : ''}</div>`;
+      <button class="btn alt" data-a="verfNeu" style="margin-top:12px">Neu laden</button>${freiBox}${d.roh ? `<details class="box" style="margin-top:14px"><summary style="cursor:pointer;font-weight:700">Rohdaten aus Ordio (nur COO)</summary><pre style="white-space:pre-wrap;font-size:12px;max-height:360px;overflow:auto">${e(JSON.stringify(d.roh, null, 1).slice(0, 6000))}</pre></details>` : ''}</div>`;
   },
   getr() {
     const g = V.getr; if (!g) { api('/api/getraenke' + (S.me.rolle == 'coo' && V.getrOrt ? '?ort=' + encodeURIComponent(V.getrOrt) : '')).then(r => { V.getr = r; V.ist = {}; render(); }).catch(fail); return '<p>Wird geladen …</p>'; }
@@ -981,6 +985,12 @@ const A = {
   async utVersatz(x) { lies(); const t = document.querySelector('#edv, video')?.currentTime || 0; const r = await api(`/api/kurse/${ED.id}/untertitel-versatz`, { s: +x }); ED.vtt = r.vtt; render(); const v = document.querySelector('video'); if (v) v.currentTime = t; toast(+x < 0 ? 'Untertitel kommen jetzt 0,5 s früher.' : 'Untertitel kommen jetzt 0,5 s später.'); },
   async redFlag(x, y) { await api(`/api/personen/${x}/redaktion`, { an: y == '1' }); await load(); render(); toast(y == '1' ? 'Hat jetzt zusätzlich die Redaktion.' : 'Redaktion entfernt.'); },
   verfNeu() { V.vf = null; V.vfNeu = 1; render(); },
+  verfTag(x) { if (V.vfTag == x) return; V.vfTag = x; render(); },
+  async verfSet(x) { const day = V.vfTag; if (!day) return; const von = $('vfvon')?.value, bis = $('vfbis')?.value; V.vfVon = von; V.vfBis = bis;
+    if (V.vfBusy) return; V.vfBusy = 1; toast('Wird in Ordio gespeichert …');
+    try { await api('/api/verfuegbar', { day, art: +x, von, bis, note: $('vfnote')?.value || '' }); V.vfTag = null; V.vf = null; V.vfNeu = 1; toast(+x ? 'In Ordio gespeichert.' : 'Eintrag gelöscht.'); }
+    catch (err) { toast(err.message || 'Speichern hat nicht geklappt.'); } V.vfBusy = 0; render(); },
+  async verfFrei() { try { const r = await api('/api/verfuegbar/freigabe', { wert: ($('vffrei')?.value || '').trim() }); toast('Gespeichert: ' + (r.wert === 'alle' ? 'für alle' : r.wert.length ? 'für ' + r.wert.join(', ') : 'aus')); V.vf = null; V.vfNeu = 1; render(); } catch (err) { toast(err.message); } },
   async go(x) { await load(); go(x); }, kurs: x => go('kurs', { id: +x }), kd: x => go('kd', { id: +x }), person: x => go('person', { id: x, von: ['plaene', 'kd', 'home', 'leute'].includes(V.s) ? V.s : null, vonId: V.id }), ort(x) { F = { ort: x }; go('leute'); }, abn1: (x, y) => go('abn1', { id: x, c: +y }),
   async ds() { await api('/api/ds', {}); await load(); if (S.me.vorab) { if (S.vorname) go('mein'); else render(); } else if (!S.willkGelesen && P(S.me.id)?.phase && S.me.rolle != 'coo') go('willk'); else render(); },
   async out() { await api('/api/logout', {}).catch(() => {}); try { navigator.serviceWorker?.controller?.postMessage({ typ: 'leeren' }); } catch {} S = null; render(); },

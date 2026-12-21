@@ -808,12 +808,36 @@ async function ordioVerf(oid, von, bis) {
   return { verf: vl, sperren: f.map(x => ({ id: x.id, name: x.name, start: x.start, end: x.end })), roh: vl };
 }
 const verfCache = new Map();
+/* Eintragen in Ordio: zunächst nur für freigegebene Personen (Einstellung verf_schreiben: [] = aus, Liste von Personalnummern, oder 'alle') */
+const verfDarf = p => { const f = getS('verf_schreiben', []); return f === 'alle' || (Array.isArray(f) && f.map(String).includes(String(p.id))); };
+const berlinIso = (day, hm, plusTage = 0) => { const d = new Date(Date.parse(day + 'T12:00:00Z') + plusTage * 864e5), tag = d.toISOString().slice(0, 10), [h, m] = hm.split(':').map(Number);
+  const probe = new Date(Date.UTC(+tag.slice(0, 4), +tag.slice(5, 7) - 1, +tag.slice(8, 10), h, m)), off = Math.round((new Date(probe.toLocaleString('en-US', { timeZone: 'Europe/Berlin' })) - new Date(probe.toLocaleString('en-US', { timeZone: 'UTC' }))) / 6e4);
+  return `${tag}T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00${off >= 0 ? '+' : '-'}${String(Math.floor(Math.abs(off) / 60)).padStart(2, '0')}:${String(Math.abs(off) % 60).padStart(2, '0')}`; };
+app.post('/api/verfuegbar', auth, async (req, res) => {
+  const p = q1('SELECT id,name,ordio_id FROM people WHERE id=?', req.me.id); if (!p?.ordio_id) return res.status(400).json({ err: 'Für dich ist noch keine Ordio-Verknüpfung hinterlegt.' });
+  if (!verfDarf(p)) return res.status(403).json({ err: 'Eintragen ist noch nicht freigeschaltet.' });
+  const b = req.body || {}, day = String(b.day || ''), art = +b.art, hm = /^([01]\d|2[0-3]):[0-5]\d$/;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day < new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' })) return res.status(400).json({ err: 'Bitte einen Tag ab heute wählen.' });
+  if (![0, 1, 2, 3].includes(art)) return res.status(400).json({ err: 'Unbekannte Auswahl.' });
+  if (art == 3 && !(hm.test(b.von || '') && hm.test(b.bis || '') && b.von < b.bis)) return res.status(400).json({ err: 'Bitte Uhrzeit von und bis angeben.' });
+  try {
+    const kopf = ordioKopf(), basis = `https://api.ordio.com/api/v3/employees/${encodeURIComponent(p.ordio_id)}`;
+    const r0 = await ordioVerf(p.ordio_id, day, day); if (r0.sperren.some(f => String(f.start || '').slice(0, 10) <= day && day <= String(f.end || f.start || '').slice(0, 10))) return res.status(409).json({ err: 'Dieser Tag ist gesperrt, der Plan steht schon.' });
+    const alt = r0.verf.filter(x => x.day == day);
+    const rufe = async (url, method, body) => { const r = await fetch(url, { method, headers: kopf, body: body ? JSON.stringify(body) : undefined }); const t = await r.text(); if (!r.ok) { let j = null; try { j = JSON.parse(t); } catch {} throw new Error(`Ordio antwortet mit ${r.status}: ${String(j?.detail || j?.message || t).slice(0, 200)}`); } return t; };
+    for (const x of alt) await rufe(`${basis}/availabilities/${encodeURIComponent(x.id)}`, 'DELETE');   /* der Tag wird neu gesetzt */
+    if (art) await rufe(`${basis}/availabilities`, 'POST', { start_tz: art == 3 ? berlinIso(day, b.von) : berlinIso(day, '06:00'), end_tz: art == 3 ? berlinIso(day, b.bis) : berlinIso(day, '05:59', 1), type: art, note: String(b.note || '').slice(0, 200) });
+    for (const k of verfCache.keys()) if (k.startsWith(p.ordio_id + '|')) verfCache.delete(k);
+    log('Verfügbarkeit gesetzt', p.name, day, art, alt.length ? 'ersetzt' : 'neu'); res.json({ ok: 1 });
+  } catch (e) { log('Verfügbarkeit setzen', p.name, day, e.message); res.status(502).json({ err: e.message }); }
+});
+app.post('/api/verfuegbar/freigabe', auth, (req, res) => { if (req.me.rolle != 'coo') return res.status(403).end(); const w = req.body?.wert; setS('verf_schreiben', w === 'alle' ? 'alle' : String(w || '').split(/[\s,;]+/).filter(Boolean)); res.json({ ok: 1, wert: getS('verf_schreiben', []) }); });
 app.get('/api/verfuegbar', auth, async (req, res) => {
   const pid = req.me.rolle == 'coo' && req.query.pid ? String(req.query.pid) : req.me.id, p = q1('SELECT id,name,ordio_id FROM people WHERE id=?', pid);
-  if (!p?.ordio_id) return res.status(400).json({ err: 'Für dich ist noch keine Ordio-Verknüpfung hinterlegt.' });
+  if (!p?.ordio_id) return res.status(400).json({ err: 'Für dich ist noch keine Ordio-Verknüpfung hinterlegt.', freigabe: req.me.rolle == 'coo' ? getS('verf_schreiben', []) : undefined });
   const tag = d => new Date(d).toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' }), von = /^\d{4}-\d{2}-\d{2}$/.test(req.query.von || '') ? req.query.von : tag(Date.now()), bis = /^\d{4}-\d{2}-\d{2}$/.test(req.query.bis || '') ? req.query.bis : tag(Date.now() + 27 * 864e5);
-  const k = p.ordio_id + '|' + von + '|' + bis, c = verfCache.get(k); if (c && Date.now() - c.t < 5 * 60e3 && !req.query.neu) return res.json(c.d);
-  try { const r = await ordioVerf(p.ordio_id, von, bis), d = { name: p.name, von, bis, verf: r.verf, sperren: r.sperren, roh: req.me.rolle == 'coo' ? r.roh : undefined }; verfCache.set(k, { t: Date.now(), d }); res.json(d); }
+  const k = p.ordio_id + '|' + von + '|' + bis, c = verfCache.get(k); if (c && Date.now() - c.t < 5 * 60e3 && !req.query.neu) return res.json({ ...c.d, darf: verfDarf(p), freigabe: req.me.rolle == 'coo' ? getS('verf_schreiben', []) : undefined });
+  try { const r = await ordioVerf(p.ordio_id, von, bis), d = { name: p.name, von, bis, verf: r.verf, sperren: r.sperren, roh: req.me.rolle == 'coo' ? r.roh : undefined }; verfCache.set(k, { t: Date.now(), d }); res.json({ ...d, darf: verfDarf(p), freigabe: req.me.rolle == 'coo' ? getS('verf_schreiben', []) : undefined }); }
   catch (e) { log('Ordio-Verfügbarkeit', p.id, e.message); res.status(502).json({ err: e.message }); }
 });
 async function ordioHeaderSuchen() {
