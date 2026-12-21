@@ -1,6 +1,6 @@
 {
 // Passen Seitenvorlage und App-Logik nicht zusammen (alter Zwischenspeicher), höchstens einmal je Version neu laden. Die App startet in jedem Fall.
-const CREW_V = '135';
+const CREW_V = '136';
 try { if (document.querySelector('meta[name=crew-v]')?.content !== CREW_V && localStorage.getItem('crew-rl') !== CREW_V) { localStorage.setItem('crew-rl', CREW_V); setTimeout(() => location.reload(), 50); } } catch {}
 const $ = id => document.getElementById(id), app = $('app');
 const e = x => String(x ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -362,12 +362,12 @@ const SC = {
     const zeit = v => v ? new Date(v).toLocaleTimeString('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit' }) : '';
     const tagK = v => new Date(v).toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' });
     const beginn = x => x.start_tz || x.start || x.from || (x.day ? x.day + 'T00:00:00' : null), ende = x => x.end_tz || x.end || x.to || null;
-    const art = x => { const t = x.type?.value ?? x.type, st = x.status; if (st === false || /un|not|nicht/i.test(String(x.type_name || x.type?.label || ''))) return ['Kann nicht', 'late']; return [x.type?.label || x.type_name || (t != null ? 'Verfügbar (Art ' + t + ')' : 'Verfügbar'), 'ok']; };
-    const nachTag = {}; for (const x of d.verf || []) { const b = beginn(x); if (!b) continue; (nachTag[tagK(b)] ||= []).push(x); }
+    const art = x => { const t = +(x.type?.value ?? x.type); if (t == 2 || x.status === false) return ['Nicht verfügbar', 'late']; if (t == 3) return ['Teilweise verfügbar', 'open']; return ['Verfügbar', 'ok']; };   /* Ordio: 1 verfügbar, 2 nicht verfügbar, 3 mit Zeitfenster */
+    const nachTag = {}; for (const x of d.verf || []) { const b = beginn(x); if (!b && !x.day) continue; (nachTag[x.day || tagK(b)] ||= []).push(x); }
     const tage = []; for (let i = 0; i < 28; i++) tage.push(tagK(Date.now() + i * 864e5));
     const gesperrt = k => (d.sperren || []).find(f => (f.start || '').slice(0, 10) <= k && k <= (f.end || f.start || '').slice(0, 10));
     const zeilen = tage.map(k => { const l = nachTag[k] || [], f = gesperrt(k), t = new Date(k + 'T12:00:00');
-      return `<div class="item"><div style="flex:1"><b>${t.toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'numeric' })}</b>${l.length ? l.map(x => { const [n, c] = art(x), b = beginn(x), en = ende(x), ganz = !b || !en || (zeit(b) == '00:00' && /23:59|00:00/.test(zeit(en))); return `<small><span class="${c}">${e(n)}</span>${ganz ? ' · ganztags' : ` · ${zeit(b)}–${zeit(en)} Uhr`}${x.note ? ' · ' + e(x.note) : ''}</small>`; }).join('') : '<small style="color:var(--m)">Nichts eingetragen</small>'}${f ? `<small>🔒 Gesperrt${f.name ? ': ' + e(f.name) : ''}</small>` : ''}</div></div>`; }).join('');
+      return `<div class="item"><div style="flex:1"><b>${t.toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'numeric' })}</b>${l.length ? l.map(x => { const [n, c] = art(x), b = beginn(x), en = ende(x), ganz = !b || !en || new Date(en) - new Date(b) >= 23.5 * 36e5;   /* Ordio-Tag: 06:00 bis 05:59 */ return `<small><span class="${c}">${e(n)}</span>${ganz ? ' · ganztags' : ` · ${zeit(b)}–${zeit(en)} Uhr`}${x.note ? ' · ' + e(x.note) : ''}${x.working ? ' · <b>eingeplant</b>' : ''}</small>`; }).join('') : '<small style="color:var(--m)">Nichts eingetragen</small>'}${f ? `<small>🔒 Gesperrt${f.name ? ': ' + e(f.name) : ''}</small>` : ''}</div></div>`; }).join('');
     return kopf + `${(d.sperren || []).length ? `<div class="box">🔒 ${d.sperren.length} Sperrzeitraum${d.sperren.length == 1 ? '' : 'e'}: Dort kann niemand mehr ändern, weil der Plan schon steht.</div>` : ''}${zeilen}
       <button class="btn alt" data-a="verfNeu" style="margin-top:12px">Neu laden</button>${d.roh ? `<details class="box" style="margin-top:14px"><summary style="cursor:pointer;font-weight:700">Rohdaten aus Ordio (nur COO)</summary><pre style="white-space:pre-wrap;font-size:12px;max-height:360px;overflow:auto">${e(JSON.stringify(d.roh, null, 1).slice(0, 6000))}</pre></details>` : ''}</div>`;
   },

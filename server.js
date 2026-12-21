@@ -802,7 +802,10 @@ async function ordioVerf(oid, von, bis) {
   const liste = x => Array.isArray(x) ? x : x?.data?.items || x?.items || (Array.isArray(x?.data) ? x.data : []);
   const v = await hole(`https://api.ordio.com/api/v3/employees/${encodeURIComponent(oid)}/availabilities?start=${von}&end=${bis}`);
   let f = []; try { f = liste(await hole(`https://api.ordio.com/api/v3/employees/${encodeURIComponent(oid)}/availability-freezes`)); } catch (e) { log('Ordio-Sperrzeiträume', e.message); }
-  return { verf: liste(v), sperren: f, roh: v };
+  /* Nur die nötigen Felder: Ordio liefert pro Eintrag die ganzen Mitarbeiterdaten mit (E-Mail, Telefon, Stempel-PIN) */
+  const knapp = x => ({ id: x.id, day: x.day, start_tz: x.start_tz || x.startTz, end_tz: x.end_tz || x.endTz, type: x.type, status: x.status, working: x.working, note: x.note || '' });
+  const vl = liste(v).map(knapp);
+  return { verf: vl, sperren: f.map(x => ({ id: x.id, name: x.name, start: x.start, end: x.end })), roh: vl };
 }
 const verfCache = new Map();
 app.get('/api/verfuegbar', auth, async (req, res) => {
