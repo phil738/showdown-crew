@@ -987,6 +987,8 @@ if (!getS('seed_tarife_kg1', 0)) { try {
   }
   kursNummern(); setS('seed_tarife_kg1', 1);
 } catch (e) { log('Tarif-Kurse anlegen', e.message); } }
+// Einmalig (Phil, 21.12.2026): alle bisherigen Meldungen waren Tests, News-Ticker leeren
+if (!getS('ticker_leer1', 0)) { try { run('DELETE FROM ticker_an'); run('DELETE FROM ticker'); setS('ticker_leer1', 1); } catch (e) { log('Ticker leeren', e.message); } }
 // Einmalig (Phil, 19.12.2026): Vor dem Start 1 Woche, Beginner 1 Woche (danach 1 Woche Abschluss → eigene Game Shows nach 3 Wochen)
 if (!getS('phasen_dauer2', 0)) { try { const ph = getS('phasen', []), v = ph.findIndex(x => x.vor), b = ph.findIndex(x => !x.vor); if (v >= 0) ph[v].tage = 7; if (b >= 0) ph[b].tage = 7; if (ph.length) setS('phasen', ph); setS('phasen_dauer2', 1); } catch (e) { log('Phasen-Dauer', e.message); } }
 // Einmalig: Kindergeburtstag Basic → Premium → All-inclusive bauen aufeinander auf; Inklusivleistungen und Vorbereitungen vollständig ausgeschrieben
@@ -1241,7 +1243,7 @@ function tickerSenden({ titel, text, ziel, ort, quelle, von, an, meta, push, pus
   /* COO und die Standortleitung des Standorts bekommen jede Meldung (mit Push und rotem Zähler), auch ohne Schicht */
   ids = [...new Set([...ids, ...q("SELECT id FROM people WHERE status='aktiv' AND COALESCE(demo,0)=0 AND (rolle='coo' OR (rolle='sl'" + (ort ? ' AND ort=?' : '') + '))', ...(ort ? [ort] : [])).map(x => x.id)])];
   const r = run('INSERT INTO ticker(ts,titel,text,quelle,ziel,ort,von,n,meta) VALUES(?,?,?,?,?,?,?,?,?)', jetzt, titel || null, text, quelle || null, Array.isArray(an) && an.length ? 'gm' : ziel, ort, von || null, ids.length, meta ? JSON.stringify(meta) : null), tid = Number(r.lastInsertRowid);
-  for (const pid of ids) { run('INSERT OR IGNORE INTO ticker_an(tid,pid) VALUES(?,?)', tid, pid); const p = q1('SELECT * FROM people WHERE id=?', pid); if (p) notify(p, 'ticker|' + tid + '|' + p.id, pushTitel || titel || 'Neue Meldung', esc(push || text), { mail: false, url: '/#ticker', force: true }).catch(() => {}); }
+  for (const pid of ids) { run('INSERT OR IGNORE INTO ticker_an(tid,pid) VALUES(?,?)', tid, pid); const p = q1('SELECT * FROM people WHERE id=?', pid); if (p) notify(p, 'ticker|' + tid + '|' + p.id, pushTitel || titel || 'Neu im News-Ticker', esc(push || text), { mail: false, url: '/#ticker', force: true }).catch(() => {}); }
   return { id: tid, empfaenger: ids.length };
 }
 // Für die Telefon-KI und andere Dienste: Schlüssel TICKER_KEY in /etc/crew.env (Header x-key oder ?key=)
@@ -1301,7 +1303,7 @@ app.post('/api/slack/events', async (req, res) => {
   } catch (e) { log('Slack-Kurzfassung', e.message); }
   if (!satz) satz = (roh.match(/^.{20,}?[.!?](\s|$)/) || [roh])[0].trim().slice(0, 120);
   meta.kurz = satz;
-  try { const r = tickerSenden({ titel, text: body, ziel: 'jetzt', ort, quelle: kopf ? kopf[1] : 'Slack', an: gms.length ? [...gms.map(p => p.id), ...q("SELECT id FROM people WHERE status='aktiv' AND COALESCE(demo,0)=0 AND (rolle='coo' OR (rolle='sl' AND ort=?))", ort).map(p => p.id)] : null, meta, push: [kurz, satz].filter(Boolean).join('\n'), pushTitel: titel || 'Neue Meldung' });
+  try { const r = tickerSenden({ titel, text: body, ziel: 'jetzt', ort, quelle: kopf ? kopf[1] : 'Slack', an: gms.length ? [...gms.map(p => p.id), ...q("SELECT id FROM people WHERE status='aktiv' AND COALESCE(demo,0)=0 AND (rolle='coo' OR (rolle='sl' AND ort=?))", ort).map(p => p.id)] : null, meta, push: [kurz, satz].filter(Boolean).join('\n'), pushTitel: titel || 'Neu im News-Ticker' });
     log('Slack-Meldung', ort || 'alle Standorte', ref || '-', gms.length ? 'an Game Master' : 'an alle im Dienst', r.empfaenger); } catch (e) { log('Slack-Meldung', e.message); }
 });
 // Aus der App (COO und Standortleitung)
