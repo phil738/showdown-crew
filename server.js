@@ -1293,10 +1293,10 @@ app.post('/api/slack/events', async (req, res) => {
   const body = (titel ? zeilen.slice(1) : zeilen).filter(x => !/^(Rückruf:|Buchung\b)/i.test(x)).map(x => x.replace(/^Anliegen:\s*/i, '')).join('\n') || titel || text;
   const meta = { ref, kunde, uhr, personen, tel, tarif: bu?.tarif || null, gm: gms.map(p => String(p.name).split(' ')[0]) };
   const kurz = [uhr && uhr + ' Uhr', personen && personen + ' Personen', kunde].filter(Boolean).join(' · ');
-  /* Vorschau für den Sperrbildschirm: KI fasst das Anliegen in einem Satz zusammen (höchstens 8 Sekunden), sonst der erste Satz */
+  /* Vorschau für den Sperrbildschirm: KI fasst das Anliegen in einem Satz zusammen (höchstens 10 Sekunden), sonst der erste Satz */
   let satz = ''; const roh = anliegen || body;
   if (ENV.GEMINI_API_KEY && roh.length > 60) try {
-    const r = await Promise.race([gemini([{ text: `Fasse diese Meldung für eine Push-Nachricht an das Team vor Ort in EINEM kurzen deutschen Satz zusammen (höchstens 90 Zeichen), nur das Wichtigste für den Ablauf (z. B. „Kommt ca. 30 Min. später, gegen 17:30 Uhr.“). Keine Namen, keine Telefonnummern. Antworte nur als JSON {"kurz": "…"}.\n\nÜberschrift: ${titel}\nMeldung: ${roh}` }]), new Promise((_, f) => setTimeout(() => f(new Error('Zeit')), 8000))]);
+    const r = await Promise.race([gemini([{ text: `Fasse diese Meldung für eine Push-Nachricht an das Team vor Ort in EINEM kurzen deutschen Satz zusammen (höchstens 90 Zeichen), nur das Wichtigste für den Ablauf (z. B. „Kommt ca. 30 Min. später, gegen 17:30 Uhr.“). Keine Namen, keine Telefonnummern. Antworte nur als JSON {"kurz": "…"}.\n\nÜberschrift: ${titel}\nMeldung: ${roh}` }], ENV.GEMINI_MODEL_KURZ || 'gemini-flash-lite-latest'), new Promise((_, f) => setTimeout(() => f(new Error('Zeit')), 10000))]);   /* schnelles Modell ohne Nachdenken, damit die Push nicht wartet */
     satz = String(r?.kurz || '').trim().slice(0, 120);
   } catch (e) { log('Slack-Kurzfassung', e.message); }
   if (!satz) satz = (roh.match(/^.{20,}?[.!?](\s|$)/) || [roh])[0].trim().slice(0, 120);
