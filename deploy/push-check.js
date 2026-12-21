@@ -17,7 +17,7 @@ console.log('Letzte Meldungen an diese Person:', tk.length ? '' : 'keine'); tk.f
 (async () => {
   for (const s of subs) {
     const ziel = String(s.endpoint).replace(/^https:\/\/([^/]+).*/, '$1');
-    try { const r = await webpush.sendNotification(J(s.sub), JSON.stringify({ title: 'Test-Push Crew-App', body: 'Wenn du das siehst, funktioniert Push auf diesem Gerät.', url: '/#ticker' })); console.log(` Gerät (${ziel}): gesendet, Antwort ${r.statusCode}`); }
+    try { const r = await webpush.sendNotification(J(s.sub), JSON.stringify({ title: 'Test-Push Crew-App', body: 'Wenn du das siehst, funktioniert Push auf diesem Gerät.', url: '/#ticker' }), { TTL: 3600, urgency: 'high' }); console.log(` Gerät (${ziel}): gesendet, Antwort ${r.statusCode}`); }
     catch (e) { console.log(` Gerät (${ziel}): FEHLER ${e.statusCode || ''} ${String(e.body || e.message).slice(0, 200)}`); }
   }
 })();
