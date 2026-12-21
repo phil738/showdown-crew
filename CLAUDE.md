@@ -69,6 +69,8 @@ Ohne `GEMINI_API_KEY` laufen KI-Schritte lokal nicht; das in Antworten an Phil e
   Getränke zählen, Props (anbuzzern mit Emoji-Regen), News-Ticker (`POST /api/ticker` mit `TICKER_KEY`),
   Slack → Meldungen (`POST /api/slack/events`, Slack-Events-API mit `SLACK_SIGNING_SECRET`; Standort aus Kanalname oder Text, Push an alle mit Schicht jetzt),
   Quizfrage der Woche, Punkte/Level, Showdown Wrapped, Präsentationsmodus (COO, Profil ganz unten).
+- Tools: Getränke zählen, RefMaster (Schiedsrichter-Zählhilfe, `public/tools/refmaster/`, eigenständige Seite im iframe gleicher Herkunft,
+  Crew-Design über `crew-theme.css`, Spielstand im Gerät unter `rm.state.shared`; `X-Frame-Options: SAMEORIGIN` nur für `/tools/`).
 
 ## Offene Punkte (Stand Dezember 2026)
 

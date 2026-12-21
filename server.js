@@ -498,7 +498,7 @@ for (const r of q("SELECT id FROM courses WHERE status IN ('hochgeladen','verarb
 const app = express();
 app.set('trust proxy', 'loopback');
 app.disable('x-powered-by');
-app.use((req, res, next) => { res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY' }); next(); });
+app.use((req, res, next) => { res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': req.path.startsWith('/tools/') ? 'SAMEORIGIN' : 'DENY' }); next(); });  /* Tools (z. B. RefMaster) laufen im iframe der Crew-App */
 app.use(express.json({ limit: '1mb', verify: (req, res, buf) => { if (req.originalUrl.startsWith('/api/slack')) req.rawBody = buf; } }));  /* Slack prüft die Signatur über den Rohtext */
 const cookie = req => Object.fromEntries((req.headers.cookie || '').split(';').map(s => s.trim().split('=')).filter(x => x[1]));
 function who(req) { const t = cookie(req).crew; if (!t) return null; const s = q1('SELECT * FROM sessions WHERE token=? AND expires>?', t, Date.now()); if (!s) return null; const p = q1("SELECT * FROM people WHERE id=? AND status!='ausgetreten'", s.pid); return p; }
@@ -1252,7 +1252,7 @@ async function slackKanal(id) {
   try { const r = await fetch('https://slack.com/api/conversations.info?channel=' + encodeURIComponent(id), { headers: { authorization: 'Bearer ' + ENV.SLACK_BOT_TOKEN } }).then(r => r.json()); slackKanalName.set(id, r?.channel?.name || ''); } catch { slackKanalName.set(id, ''); }
   return slackKanalName.get(id);
 }
-const slackText = t => String(t || '').replace(/<(https?:[^|>]+)\|([^>]+)>/g, '$2').replace(/<(https?:[^>]+)>/g, '$1').replace(/<[@#!][^>|]*\|?([^>]*)>/g, '$1').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/[*_~]/g, '').trim();
+const slackText = t => String(t || '').replace(/:[a-z0-9_+'-]+:/gi, '').replace(/<(https?:[^|>]+)\|([^>]+)>/g, '$2').replace(/<(https?:[^>]+)>/g, '$1').replace(/<[@#!][^>|]*\|?([^>]*)>/g, '$1').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/[*_~]/g, '').trim();
 app.post('/api/slack/events', async (req, res) => {
   const sec = ENV.SLACK_SIGNING_SECRET, ts = req.get('x-slack-request-timestamp') || '', sig = req.get('x-slack-signature') || '';
   if (!sec || !req.rawBody || Math.abs(Date.now() / 1000 - +ts) > 300) return res.status(401).end();
@@ -1266,9 +1266,12 @@ app.post('/api/slack/events', async (req, res) => {
   const erlaubt = String(ENV.SLACK_KANAELE || '').split(',').map(x => x.trim()).filter(Boolean); if (erlaubt.length && !erlaubt.includes(ev.channel)) return;
   if (getS('slack_ev|' + (b.event_id || ev.ts), 0)) return; setS('slack_ev|' + (b.event_id || ev.ts), Date.now());
   const text = slackText(ev.text || (ev.attachments || []).map(a => a.text || a.fallback).join('\n')); if (!text) return;
-  const zeilen = text.split('\n').map(x => x.trim()).filter(Boolean), titel = zeilen.length > 1 && zeilen[0].length <= 100 ? zeilen[0] : '';
-  const ort = ortVonText(await slackKanal(ev.channel)) || ortVonText(text);
-  try { const r = tickerSenden({ titel, text: titel ? zeilen.slice(1).join('\n') : text, ziel: 'jetzt', ort, quelle: 'Slack' }); log('Slack-Meldung', ort || 'alle Standorte', r.empfaenger); } catch (e) { log('Slack-Meldung', e.message); }
+  const zeilen = text.split('\n').map(x => x.trim()).filter(x => x && !/^https?:\/\/\S+$/.test(x));   /* reine Links (z. B. ins Buchungstool) weglassen */
+  /* Format der Telefon-KI: „Maya (Telefon) — Eventtag Düsseldorf: Gruppe verspätet sich“ */
+  const kopf = /^(.+?)\s+[—–-]\s+Eventtag\s+([^:]+):\s*(.+)$/.exec(zeilen[0] || '');
+  const titel = kopf ? kopf[3] : zeilen.length > 1 && zeilen[0].length <= 100 ? zeilen[0] : '';
+  const ort = (kopf && ortVonText(kopf[2])) || ortVonText(await slackKanal(ev.channel)) || ortVonText(zeilen[0]) || ortVonText(text);
+  try { const r = tickerSenden({ titel, text: titel ? zeilen.slice(1).join('\n') || titel : zeilen.join('\n'), ziel: 'jetzt', ort, quelle: kopf ? kopf[1] : 'Slack' }); log('Slack-Meldung', ort || 'alle Standorte', r.empfaenger); } catch (e) { log('Slack-Meldung', e.message); }
 });
 // Aus der App (COO und Standortleitung)
 app.post('/api/ticker', auth, (req, res) => {

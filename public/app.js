@@ -1,6 +1,6 @@
 {
 // Passen Seitenvorlage und App-Logik nicht zusammen (alter Zwischenspeicher), höchstens einmal je Version neu laden. Die App startet in jedem Fall.
-const CREW_V = '130';
+const CREW_V = '131';
 try { if (document.querySelector('meta[name=crew-v]')?.content !== CREW_V && localStorage.getItem('crew-rl') !== CREW_V) { localStorage.setItem('crew-rl', CREW_V); setTimeout(() => location.reload(), 50); } } catch {}
 const $ = id => document.getElementById(id), app = $('app');
 const e = x => String(x ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -94,7 +94,7 @@ const I = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
 const BUZZ = '<path d="M3 20h18"/><path d="M5 20v-2.5h14V20"/><path d="M6.5 17.5a5.5 5.5 0 0 1 11 0"/><path d="M12 15.6l-1.7-1.6a1.05 1.05 0 0 1 1.7-1.25 1.05 1.05 0 0 1 1.7 1.25z" fill="currentColor"/><path d="M12 3.5v2.2M6.6 5.6l1.4 1.6M17.4 5.6l-1.4 1.6"/>';
 const ICON = { tools: I('<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/>'), lernen: I('<path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11v5c3 2.5 9 2.5 12 0v-5"/><path d="M22 9v6"/>'), wiki: I('<path d="M4 4h6a3 3 0 0 1 3 3v13a2 2 0 0 0-2-2H4z"/><path d="M20 4h-6a3 3 0 0 0-3 3v13a2 2 0 0 1 2-2h7z"/>'), plaene: I('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M7 14h4M7 17h7"/>'), standort: I('<path d="M12 22s7-6.2 7-12a7 7 0 0 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/>'), profil: I('<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>'), such: I('<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>'), ki: I('<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2 2.2.8-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>') };
 const TABS = [['lernen', 'Lernen'], ['wiki', 'Wiki'], ['plaene', 'Schichten'], ['tools', 'Tools'], ['standort', 'Standort'], ['profil', 'Profil']];
-const SEK = { ticker: '', tools: 'tools', getr: 'tools', willk: 'lernen', wiki: 'wiki', wikia: 'wiki', wikie: 'wiki', plaene: 'plaene', plan: 'plaene', standort: 'standort', standorte: 'standort', profil: 'profil', post: 'profil', einst: 'profil', suche: '' };
+const SEK = { ticker: '', tools: 'tools', getr: 'tools', refm: 'tools', willk: 'lernen', wiki: 'wiki', wikia: 'wiki', wikie: 'wiki', plaene: 'plaene', plan: 'plaene', standort: 'standort', standorte: 'standort', profil: 'profil', post: 'profil', einst: 'profil', suche: '' };
 const sek = () => SEK[V.s] ?? 'lernen';
 const go = (s, x = {}) => { clearInterval(poll); V = { s, ...x }; location.hash = ['kurs', 'person', 'wikia', 'plan'].includes(s) ? s + '-' + x.id : s; render(); scrollTo(0, 0); };
 const root = () => ({ willk: isAdm() ? 'onb' : 'mein', kurs: isAdm() ? 'kurse' : 'mein', person: isAdm() ? 'leute' : 'home', edit: 'kurse', kd: isAdm() ? 'kurse' : 'upd', abn1: isAdm() ? 'home' : 'abn', quiz: 'mein' }[V.s] || V.s);
@@ -136,6 +136,9 @@ function neuStandort(l) {
   const neu = S.kurse.filter(c => !c.phase && l.some(p => p.k[c.id])).sort((a, b) => b.tag - a.tag).slice(0, 12); if (!neu.length) return '';
   return `<h2>Fortschritt je Neuerung</h2><div class="scroll"><table class="heat"><thead><tr><th>Kurs</th><th class="n">Erledigt</th></tr></thead><tbody>${neu.map(c => { const x = l.filter(p => p.k[c.id]), n = x.length ? Math.round(100 * x.filter(p => p.k[c.id].st == 'ok').length / x.length) : null; return `<tr data-a="kd" data-x="${c.id}" tabindex="0"><td>${e(c.titel)}</td><td class="n" style="background:color-mix(in srgb,var(--o) ${Math.round((n || 0) * .55)}%,#1c1c1e)">${n == null ? '–' : n + ' %'}</td></tr>`; }).join('')}</tbody></table></div>`;
 }
+/* RefMaster-iframe: füllt den sichtbaren Bereich unter dem Kopf bis über die schwebende Leiste, damit Wertungsknöpfe ohne Scrollen sichtbar sind */
+function refmHoehe() { const f = document.getElementById('refm'); if (!f) return; const unten = document.querySelector('.tabs')?.getBoundingClientRect(); const top = f.getBoundingClientRect().top + scrollY; f.style.height = Math.max(420, (unten && unten.top > 0 ? unten.top - 8 : innerHeight) - top + scrollY) + 'px'; }
+addEventListener('resize', () => refmHoehe());
 const SC = {
   home() {
     const l = leute().filter(p => !p.paus && !p.vorab), abn = abnListe();
@@ -343,7 +346,9 @@ const SC = {
     ${T.liste.length ? T.liste.map(karte).join('') : '<p class="s">Noch keine Meldungen.</p>'}
     ${kann && T.gesendet?.length ? `<h2>Zuletzt gesendet</h2>${T.gesendet.map(x => `<div class="item"><div><b>${e(x.titel || x.text.slice(0, 60))}</b><small>${zeit(x.ts)} · an ${zielN[x.ziel] || x.ziel}${x.ort ? ' in ' + e(x.ort) : ''} · ${x.n} ${x.n == 1 ? 'Person' : 'Personen'}${' · ' + e(x.quelle || '')}${x.von ? ' · ' + e(x.von) : ''}</small></div></div>`).join('')}` : ''}</div>`;
   },
-  tools() { return `<div class="nar"><h1>Tools</h1><button class="item" data-a="go" data-x="getr" style="width:100%;text-align:left"><div><b>🥤 Getränke zählen</b><small>Kühlschrank zählen und sehen, was fehlt</small></div><span>›</span></button><p class="s" style="margin-top:14px">Weitere Tools folgen.</p></div>`; },
+  tools() { return `<div class="nar"><h1>Tools</h1><button class="item" data-a="go" data-x="getr" style="width:100%;text-align:left"><div><b>🥤 Getränke zählen</b><small>Kühlschrank zählen und sehen, was fehlt</small></div><span>›</span></button><button class="item" data-a="go" data-x="refm" style="width:100%;text-align:left"><div><b>🏆 RefMaster</b><small>Schiedsrichter-Helfer: Spielpunkte, Stationen und Wertung</small></div><span>›</span></button><p class="s" style="margin-top:14px">Weitere Tools folgen.</p></div>`; },
+  /* RefMaster (Schiedsrichter-Zählhilfe) im iframe gleicher Herkunft: eigene Datei public/tools/refmaster/, Spielstand im Gerät (rm.state.shared) */
+  refm() { setTimeout(refmHoehe, 0); return `<div class="nar refm"><button class="back" data-a="go" data-x="tools">‹ Tools</button><h1>RefMaster</h1><iframe id="refm" src="/tools/refmaster/index.html" title="RefMaster: Schiedsrichter-Helfer" loading="eager"></iframe></div>`; },
   getr() {
     const g = V.getr; if (!g) { api('/api/getraenke' + (S.me.rolle == 'coo' && V.getrOrt ? '?ort=' + encodeURIComponent(V.getrOrt) : '')).then(r => { V.getr = r; V.ist = {}; render(); }).catch(fail); return '<p>Wird geladen …</p>'; }
     const F = g.fridges, wahl = V.kid || F[0].id, alle = wahl == 'alle', zeit = t => new Date(t).toLocaleString('de-DE', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });

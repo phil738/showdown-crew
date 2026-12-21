@@ -1,5 +1,5 @@
 // Showdown Crew – Service Worker: Push und Offline-Modus (zuletzt geladene Daten, Ablauf-/Slotpläne, Wiki, Fotos)
-const C = 'crew-offline-1';
+const C = 'crew-offline-2';
 self.addEventListener('install', e => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil((async () => { for (const k of await caches.keys()) if (k != C) await caches.delete(k); await self.clients.claim(); })()));
 const statisch = p => p == '/' || /\.(js|css|png|jpg|svg|woff2|webmanifest)$/.test(p) || p.startsWith('/fonts/');
@@ -10,7 +10,8 @@ async function netzZuerst(req, key) {
 }
 self.addEventListener('fetch', e => {
   const req = e.request; if (req.method != 'GET') return; const u = new URL(req.url); if (u.origin != location.origin) return;
-  if (req.mode === 'navigate') return e.respondWith(netzZuerst(req, '/').catch(() => new Response('<meta name=viewport content="width=device-width"><body style="font-family:sans-serif;background:#000;color:#fff;padding:40px">Keine Internetverbindung. Bitte später erneut öffnen.', { headers: { 'content-type': 'text/html; charset=utf-8' } })));
+  if (u.pathname.startsWith('/tools/')) return e.respondWith(netzZuerst(req).catch(() => new Response('Keine Internetverbindung.', { status: 504, headers: { 'content-type': 'text/plain; charset=utf-8' } })));   // Tools (iframe): eigene Datei, nie als App-Startseite ablegen; offline aus dem Speicher
+  if (req.mode === 'navigate' && req.destination !== 'iframe') return e.respondWith(netzZuerst(req, '/').catch(() => new Response('<meta name=viewport content="width=device-width"><body style="font-family:sans-serif;background:#000;color:#fff;padding:40px">Keine Internetverbindung. Bitte später erneut öffnen.', { headers: { 'content-type': 'text/html; charset=utf-8' } })));
   if (u.pathname == '/api/state') return e.respondWith(netzZuerst(req, '/api/state' + u.search).catch(() => new Response('{"err":"offline"}', { status: 503, headers: { 'content-type': 'application/json' } })));
   if (u.pathname.startsWith('/plan/') || u.pathname.startsWith('/api/foto/') || statisch(u.pathname)) e.respondWith(netzZuerst(req).catch(() => new Response('', { status: 504 })));
 });
