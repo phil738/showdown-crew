@@ -291,7 +291,7 @@ async function notify(p, key, betreff, text, { mail = true, push = true, url = '
     else log('[Mail nicht konfiguriert] an', p.email, '|', betreff, '|', text.replace(/<[^>]+>/g, ''));
   }
   if (push) for (const s of q('SELECT * FROM push_subs WHERE pid=?', p.id)) {
-    webpush.sendNotification(J(s.sub), JSON.stringify({ title: betreff, body: text.replace(/<[^>]+>/g, ''), url }), { TTL: 12 * 3600, urgency: force ? 'high' : 'normal' })   /* hohe Dringlichkeit: Handy stellt sofort zu, auch im Ruhemodus bei geschlossener App */.catch(e => { if (e.statusCode == 404 || e.statusCode == 410) run('DELETE FROM push_subs WHERE endpoint=?', s.endpoint); });
+    webpush.sendNotification(J(s.sub), JSON.stringify({ title: betreff, body: text.replace(/<[^>]+>/g, ''), url }), { TTL: 12 * 3600, urgency: force ? 'high' : 'normal' })   /* hohe Dringlichkeit: Handy stellt sofort zu, auch im Ruhemodus bei geschlossener App */.then(r => { if (force) log('Push gesendet', p.name, '|', betreff, '|', r.statusCode); }).catch(e => { log('Push-Fehler', p.name, '|', betreff, '|', e.statusCode || '', String(e.body || e.message).slice(0, 160)); if (e.statusCode == 404 || e.statusCode == 410) run('DELETE FROM push_subs WHERE endpoint=?', s.endpoint); });
   }
   run('INSERT OR REPLACE INTO mail_log(key,an,betreff,tag,ok) VALUES(?,?,?,?,?)', key || crypto.randomUUID(), p.name, betreff, today(), ok);
 }
