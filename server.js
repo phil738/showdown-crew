@@ -1153,6 +1153,11 @@ app.post('/api/willkommen/gelesen', auth, (req, res) => { run('UPDATE people SET
 const TF_DIR = path.join(DATA, 'teamfotos'); try { fs.mkdirSync(TF_DIR, { recursive: true }); } catch {}
 const tfInfo = () => getS('teamfotos', {}) || {};
 const teamfoto = (ort, jahr) => { const l = (tfInfo()[ort] || []).filter(x => !jahr || x.jahr <= jahr).sort((a, b) => b.jahr - a.jahr || b.v.localeCompare(a.v))[0]; return l ? { ort, jahr: l.jahr, url: `/api/teamfoto/${encodeURIComponent(ort)}/${l.jahr}?v=${l.v}`, datum: l.datum } : null; };
+// Einmalig (Phil, 21.12.2026): das unter München hinterlegte Teamfoto ist die Berliner Truppe → nach Berlin verschieben
+if (!getS('teamfoto_muc_ber1', 0)) { try { const t = tfInfo(), m = t['München'] || [];
+  for (const x of m) { const von = path.join(TF_DIR, slug('München') + '-' + x.jahr + '.jpg'), nach = path.join(TF_DIR, slug('Berlin') + '-' + x.jahr + '.jpg'); if (fs.existsSync(von)) fs.renameSync(von, nach); t['Berlin'] = (t['Berlin'] || []).filter(y => y.jahr != x.jahr).concat({ ...x, v: Date.now().toString(36) }); }
+  if (m.length) { delete t['München']; setS('teamfotos', t); log('Teamfoto München → Berlin', m.length); } setS('teamfoto_muc_ber1', 1);
+} catch (e) { log('Teamfoto verschieben', e.message); } }
 app.post('/api/teamfoto', auth, (req, res) => {
   const ort = istRed(req.me) && req.query.ort ? String(req.query.ort || '') : req.me.ort, jahr = +req.query.jahr || new Date().getFullYear();
   if (!(istRed(req.me) || req.me.rolle == 'sl') || !ORTE.includes(ort)) return res.status(403).json({ err: 'Keine Berechtigung.' });
