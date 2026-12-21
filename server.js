@@ -499,7 +499,7 @@ const app = express();
 app.set('trust proxy', 'loopback');
 app.disable('x-powered-by');
 app.use((req, res, next) => { res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY' }); next(); });
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '1mb', verify: (req, res, buf) => { if (req.originalUrl.startsWith('/api/slack')) req.rawBody = buf; } }));  /* Slack prüft die Signatur über den Rohtext */
 const cookie = req => Object.fromEntries((req.headers.cookie || '').split(';').map(s => s.trim().split('=')).filter(x => x[1]));
 function who(req) { const t = cookie(req).crew; if (!t) return null; const s = q1('SELECT * FROM sessions WHERE token=? AND expires>?', t, Date.now()); if (!s) return null; const p = q1("SELECT * FROM people WHERE id=? AND status!='ausgetreten'", s.pid); return p; }
 const auth = (req, res, next) => { const p = who(req); if (!p) return res.status(401).json({ err: 'Bitte neu anmelden.' }); req.me = p; next(); };
@@ -1242,6 +1242,34 @@ function tickerSenden({ titel, text, ziel, ort, quelle, von }) {
 }
 // Für die Telefon-KI und andere Dienste: Schlüssel TICKER_KEY in /etc/crew.env (Header x-key oder ?key=)
 app.post('/api/ticker', (req, res, next) => { const k = req.get('x-key') || req.query.key; if (!ENV.TICKER_KEY || k !== ENV.TICKER_KEY) return next(); try { res.json({ ok: 1, ...tickerSenden({ ...req.body, quelle: req.body?.quelle || 'Telefon-KI' }) }); } catch (e) { res.status(400).json({ err: e.message }); } });
+// Slack → Meldungen: Nachrichten aus dem Slack-Kanal werden Meldungen (oben in der App) und gehen als Push an alle,
+// die gerade am Standort arbeiten (Schicht jetzt, ±30 Min.). Standort aus dem Kanalnamen (z. B. #crew-hamburg) oder dem Text,
+// sonst an alle, die gerade irgendwo arbeiten. In /etc/crew.env: SLACK_SIGNING_SECRET (Pflicht), SLACK_KANAELE (Kanal-IDs,
+// mit Komma, optional), SLACK_BOT_TOKEN (optional, nur um den Kanalnamen zu lesen). Ereignis-Adresse in Slack: https://crew.yourshowdown.com/api/slack/events
+const slackKanalName = new Map();
+async function slackKanal(id) {
+  if (slackKanalName.has(id) || !ENV.SLACK_BOT_TOKEN) return slackKanalName.get(id) || '';
+  try { const r = await fetch('https://slack.com/api/conversations.info?channel=' + encodeURIComponent(id), { headers: { authorization: 'Bearer ' + ENV.SLACK_BOT_TOKEN } }).then(r => r.json()); slackKanalName.set(id, r?.channel?.name || ''); } catch { slackKanalName.set(id, ''); }
+  return slackKanalName.get(id);
+}
+const slackText = t => String(t || '').replace(/<(https?:[^|>]+)\|([^>]+)>/g, '$2').replace(/<(https?:[^>]+)>/g, '$1').replace(/<[@#!][^>|]*\|?([^>]*)>/g, '$1').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/[*_~]/g, '').trim();
+app.post('/api/slack/events', async (req, res) => {
+  const sec = ENV.SLACK_SIGNING_SECRET, ts = req.get('x-slack-request-timestamp') || '', sig = req.get('x-slack-signature') || '';
+  if (!sec || !req.rawBody || Math.abs(Date.now() / 1000 - +ts) > 300) return res.status(401).end();
+  const soll = 'v0=' + crypto.createHmac('sha256', sec).update(`v0:${ts}:${req.rawBody}`).digest('hex');
+  if (soll.length != sig.length || !crypto.timingSafeEqual(Buffer.from(soll), Buffer.from(sig))) return res.status(401).end();
+  const b = req.body || {};
+  if (b.type == 'url_verification') return res.json({ challenge: b.challenge });
+  res.json({ ok: 1 });   /* Slack sofort antworten, sonst wiederholt es */
+  const ev = b.event || {};
+  if (b.type != 'event_callback' || ev.type != 'message' || (ev.subtype && ev.subtype != 'bot_message') || (ev.thread_ts && ev.thread_ts != ev.ts)) return;
+  const erlaubt = String(ENV.SLACK_KANAELE || '').split(',').map(x => x.trim()).filter(Boolean); if (erlaubt.length && !erlaubt.includes(ev.channel)) return;
+  if (getS('slack_ev|' + (b.event_id || ev.ts), 0)) return; setS('slack_ev|' + (b.event_id || ev.ts), Date.now());
+  const text = slackText(ev.text || (ev.attachments || []).map(a => a.text || a.fallback).join('\n')); if (!text) return;
+  const zeilen = text.split('\n').map(x => x.trim()).filter(Boolean), titel = zeilen.length > 1 && zeilen[0].length <= 100 ? zeilen[0] : '';
+  const ort = ortVonText(await slackKanal(ev.channel)) || ortVonText(text);
+  try { const r = tickerSenden({ titel, text: titel ? zeilen.slice(1).join('\n') : text, ziel: 'jetzt', ort, quelle: 'Slack' }); log('Slack-Meldung', ort || 'alle Standorte', r.empfaenger); } catch (e) { log('Slack-Meldung', e.message); }
+});
 // Aus der App (COO und Standortleitung)
 app.post('/api/ticker', auth, (req, res) => {
   const me = req.me; if (!['coo', 'sl'].includes(me.rolle)) return res.status(403).json({ err: 'Nur COO und Standortleitung.' });

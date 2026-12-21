@@ -67,6 +67,7 @@ Ohne `GEMINI_API_KEY` laufen KI-Schritte lokal nicht; das in Antworten an Phil e
 - Onboarding-Phasen „Vor dem Start“, Beginner, Advanced, Expert; Bestand mit Stichtag; Praxisabnahmen.
 - Schichten aus Ordio (Kalender, Tausch, offene Schichten), Checklisten über das Feedback-Tool,
   Getränke zählen, Props (anbuzzern mit Emoji-Regen), News-Ticker (`POST /api/ticker` mit `TICKER_KEY`),
+  Slack → Meldungen (`POST /api/slack/events`, Slack-Events-API mit `SLACK_SIGNING_SECRET`; Standort aus Kanalname oder Text, Push an alle mit Schicht jetzt),
   Quizfrage der Woche, Punkte/Level, Showdown Wrapped, Präsentationsmodus (COO, Profil ganz unten).
 
 ## Offene Punkte (Stand Dezember 2026)
