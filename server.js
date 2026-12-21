@@ -795,6 +795,24 @@ app.post('/api/ordio-push', express.text({ type: '*/*', limit: '20mb' }), (req, 
   res.json(r);
 });
 app.post('/api/ordio-sync', auth, coo, async (req, res) => { try { res.json(await ordioSync()); } catch (e) { res.status(502).json({ err: e.message }); } });
+// ---------- Ordio-Verfügbarkeiten (vorerst nur lesen; Schreiben erst nach Freigabe durch Phil) ----------
+async function ordioVerf(oid, von, bis) {
+  if (!ENV.ORDIO_API_KEY) throw new Error('Kein ORDIO_API_KEY eingetragen.');
+  const hole = async url => { const r = await fetch(url, { headers: ordioKopf() }); const t = await r.text(); let j = null; try { j = JSON.parse(t); } catch {} if (!r.ok) throw new Error(`Ordio antwortet mit ${r.status}: ${String(j?.message || t).slice(0, 160)}`); return j; };
+  const liste = x => Array.isArray(x) ? x : x?.data?.items || x?.items || (Array.isArray(x?.data) ? x.data : []);
+  const v = await hole(`https://api.ordio.com/api/v3/employees/${encodeURIComponent(oid)}/availabilities?start=${von}&end=${bis}`);
+  let f = []; try { f = liste(await hole(`https://api.ordio.com/api/v3/employees/${encodeURIComponent(oid)}/availability-freezes`)); } catch (e) { log('Ordio-Sperrzeiträume', e.message); }
+  return { verf: liste(v), sperren: f, roh: v };
+}
+const verfCache = new Map();
+app.get('/api/verfuegbar', auth, async (req, res) => {
+  const pid = req.me.rolle == 'coo' && req.query.pid ? String(req.query.pid) : req.me.id, p = q1('SELECT id,name,ordio_id FROM people WHERE id=?', pid);
+  if (!p?.ordio_id) return res.status(400).json({ err: 'Für dich ist noch keine Ordio-Verknüpfung hinterlegt.' });
+  const tag = d => new Date(d).toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' }), von = /^\d{4}-\d{2}-\d{2}$/.test(req.query.von || '') ? req.query.von : tag(Date.now()), bis = /^\d{4}-\d{2}-\d{2}$/.test(req.query.bis || '') ? req.query.bis : tag(Date.now() + 27 * 864e5);
+  const k = p.ordio_id + '|' + von + '|' + bis, c = verfCache.get(k); if (c && Date.now() - c.t < 5 * 60e3 && !req.query.neu) return res.json(c.d);
+  try { const r = await ordioVerf(p.ordio_id, von, bis), d = { name: p.name, von, bis, verf: r.verf, sperren: r.sperren, roh: req.me.rolle == 'coo' ? r.roh : undefined }; verfCache.set(k, { t: Date.now(), d }); res.json(d); }
+  catch (e) { log('Ordio-Verfügbarkeit', p.id, e.message); res.status(502).json({ err: e.message }); }
+});
 async function ordioHeaderSuchen() {
   const varianten = [['Authorization', 'Bearer '], ['Authorization', ''], ['X-API-KEY', ''], ['x-api-key', ''], ['Api-Key', ''], ['Authorization', 'Token ']];
   for (const [h, p] of varianten) {
@@ -830,6 +848,12 @@ else if (process.argv[2] == 'ordiodiagnose') (async () => {
   }
   process.exit(0);
 })();
+else if (process.argv[2] == 'ordioverf') setTimeout(async () => {   /* nur lesen: node server.js ordioverf <Personalnummer> */
+  const p = q1('SELECT id,name,ordio_id FROM people WHERE id=?', String(process.argv[3] || '')); if (!p?.ordio_id) { console.log('Person oder Ordio-ID nicht gefunden.'); process.exit(1); }
+  const t = d => new Date(d).toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' });
+  try { const r = await ordioVerf(p.ordio_id, t(Date.now() - 7 * 864e5), t(Date.now() + 28 * 864e5)); console.log(p.name, '| Verfügbarkeiten:', r.verf.length, '| Sperrzeiträume:', r.sperren.length); console.log(JSON.stringify(r.verf.slice(0, 8), null, 1)); console.log(JSON.stringify(r.sperren.slice(0, 3), null, 1)); } catch (e) { console.log('FEHLER:', e.message); }
+  process.exit(0);
+}, 500);
 else if (process.argv[2] == 'ordiotest' && ENV.ORDIO_API_KEY && !ENV.ORDIO_AUTH_HEADER) ordioHeaderSuchen().then(t => { if (!t) { console.log('\nKeine Variante hat funktioniert. Stimmt der Schlüssel?'); process.exit(1); } console.log(`\nFunktioniert! Bitte in /etc/crew.env ergänzen:\nORDIO_AUTH_HEADER=${t[0]}\nORDIO_AUTH_PREFIX=${t[1]}\nDanach: systemctl restart crew`); process.exit(0); });
 else if (process.argv[2] == 'ordiotest') ordioSync().then(r => { console.log(JSON.stringify(r, null, 1)); process.exit(0); }, e => { console.log('FEHLER:', e.message); process.exit(1); });
 
