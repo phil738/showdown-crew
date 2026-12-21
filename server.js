@@ -1592,7 +1592,7 @@ app.post('/api/hr-sync', async (req, res) => {
   }
   const fehlt = rows.length ? q("SELECT id,name FROM people WHERE status!='ausgetreten' AND vorab IS NULL AND COALESCE(demo,0)=0").filter(p => !ids.has(p.id)) : [];
   if (fehlt.length) bericht.fehler.push(`Nicht mehr im Sheet (nicht gesperrt): ${fehlt.map(p => p.name).join(', ')}`);
-  if (bericht.fehler.length) { const c = q1("SELECT * FROM people WHERE rolle='coo' AND status='aktiv'"); if (c) notify(c, 'hr|' + today() + '|' + crypto.createHash('md5').update(bericht.fehler.join()).digest('hex'), 'HR-Abgleich: bitte prüfen', bericht.fehler.map(esc).join('<br>'), { push: false }); }
+  if (bericht.fehler.length) { const c = q1("SELECT * FROM people WHERE rolle='coo' AND status='aktiv'"); if (c) notify(c, 'hr|' + c.id + '|' + today() + '|' + crypto.createHash('md5').update(bericht.fehler.join()).digest('hex'), 'HR-Abgleich: bitte prüfen', bericht.fehler.map(esc).join('<br>'), { push: false }); }
   setS('hr_last', { tag: today(), zeit: new Date().toLocaleString('de-DE'), ...bericht });
   res.json(bericht);
 });
@@ -1731,9 +1731,9 @@ app.post('/api/start', auth, coo, async (req, res) => {
 app.post('/api/update', auth, coo, (req, res) => { if (!updateInfo().verfuegbar) return res.status(400).json({ err: 'Kein Update verfügbar.' }); fs.writeFileSync(UF('update-requested'), new Date().toISOString()); res.json({ ok: 1 }); });
 function updatePruefen() {
   const u = updateInfo(), c = q1("SELECT * FROM people WHERE rolle='coo' AND status='aktiv'"); if (!c) return;
-  if (u.verfuegbar) notify(c, 'upd|' + u.verfuegbar.commit, 'Update verfügbar', `${esc(u.verfuegbar.text)}<br>Einspielen kannst du es in der Übersicht.`, { mail: false, url: '/home' });
-  if (u.status?.startsWith('ok')) notify(c, 'upd-ok|' + u.version, 'Showdown Crew wurde aktualisiert', 'Die neue Version ist jetzt live.', { mail: false });
-  if (u.status?.startsWith('fehler')) notify(c, 'upd-err|' + u.status, 'Update fehlgeschlagen', 'Die vorige Version läuft weiter. Details in der Übersicht.', { mail: false });
+  if (u.verfuegbar) notify(c, 'upd|' + u.verfuegbar.commit + '|' + c.id, 'Update verfügbar', `${esc(u.verfuegbar.text)}<br>Einspielen kannst du es in der Übersicht.`, { mail: false, url: '/home' });
+  if (u.status?.startsWith('ok')) notify(c, 'upd-ok|' + u.version + '|' + c.id, 'Showdown Crew wurde aktualisiert', 'Die neue Version ist jetzt live.', { mail: false });
+  if (u.status?.startsWith('fehler')) notify(c, 'upd-err|' + u.status + '|' + c.id, 'Update fehlgeschlagen', 'Die vorige Version läuft weiter. Details in der Übersicht.', { mail: false });
 }
 setInterval(updatePruefen, 5 * 60e3); setTimeout(updatePruefen, 30e3);
 
