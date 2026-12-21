@@ -1301,7 +1301,7 @@ app.post('/api/slack/events', async (req, res) => {
   } catch (e) { log('Slack-Kurzfassung', e.message); }
   if (!satz) satz = (roh.match(/^.{20,}?[.!?](\s|$)/) || [roh])[0].trim().slice(0, 120);
   meta.kurz = satz;
-  try { const r = tickerSenden({ titel, text: body, ziel: 'jetzt', ort, quelle: kopf ? kopf[1] : 'Slack', an: gms.length ? [...gms.map(p => p.id), ...q("SELECT id FROM people WHERE status='aktiv' AND COALESCE(demo,0)=0 AND (rolle='coo' OR (rolle='sl' AND ort=?))", ort).map(p => p.id)] : null, meta, push: [satz, kurz].filter(Boolean).join('\n'), pushTitel: titel || 'Neue Meldung' });
+  try { const r = tickerSenden({ titel, text: body, ziel: 'jetzt', ort, quelle: kopf ? kopf[1] : 'Slack', an: gms.length ? [...gms.map(p => p.id), ...q("SELECT id FROM people WHERE status='aktiv' AND COALESCE(demo,0)=0 AND (rolle='coo' OR (rolle='sl' AND ort=?))", ort).map(p => p.id)] : null, meta, push: [kurz, satz].filter(Boolean).join('\n'), pushTitel: titel || 'Neue Meldung' });
     log('Slack-Meldung', ort || 'alle Standorte', ref || '-', gms.length ? 'an Game Master' : 'an alle im Dienst', r.empfaenger); } catch (e) { log('Slack-Meldung', e.message); }
 });
 // Aus der App (COO und Standortleitung)
