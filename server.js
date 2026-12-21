@@ -2250,4 +2250,4 @@ if (cmd == 'coo') {
   const pin = newPin(); run('UPDATE people SET pin_hash=? WHERE id=?', hash(pin), nr); console.log(`\nCOO-Zugang angelegt.\nPersonalnummer: ${nr}\nPIN: ${pin}\n`); process.exit(0);
 } else if (cmd == 'demo') {
   require('./demo')({ q, q1, run, today, hash, ORTE }); console.log('Beispieldaten angelegt (PIN aller Beispielpersonen: 123456).'); process.exit(0);
-} else if (!['mailtest', 'ordiotest', 'ordiodiagnose', 'ordiomails', 'fbcheck', 'ordioapi'].includes(cmd)) app.listen(PORT, '127.0.0.1', () => log(`Showdown Crew läuft auf Port ${PORT} (${BASE_URL}). Mail: ${mailer ? 'an' : 'aus'}, KI: ${ENV.GEMINI_API_KEY ? 'an' : 'aus'}`));
+} else if (!['mailtest', 'ordiotest', 'ordiodiagnose', 'ordiomails', 'fbcheck', 'ordioapi', 'ordioverf', 'feedbackfotos'].includes(cmd)) app.listen(PORT, '127.0.0.1', () => log(`Showdown Crew läuft auf Port ${PORT} (${BASE_URL}). Mail: ${mailer ? 'an' : 'aus'}, KI: ${ENV.GEMINI_API_KEY ? 'an' : 'aus'}`));
