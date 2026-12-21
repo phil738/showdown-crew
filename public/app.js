@@ -1,6 +1,6 @@
 {
 // Passen Seitenvorlage und App-Logik nicht zusammen (alter Zwischenspeicher), höchstens einmal je Version neu laden. Die App startet in jedem Fall.
-const CREW_V = '131';
+const CREW_V = '132';
 try { if (document.querySelector('meta[name=crew-v]')?.content !== CREW_V && localStorage.getItem('crew-rl') !== CREW_V) { localStorage.setItem('crew-rl', CREW_V); setTimeout(() => location.reload(), 50); } } catch {}
 const $ = id => document.getElementById(id), app = $('app');
 const e = x => String(x ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -334,10 +334,14 @@ const SC = {
   plan() { const p = S.plaene.find(x => x.id == V.id); if (!p) return '<p>Diesen Plan gibt es nicht mehr.</p>'; const u = '/plan/' + p.id; return `<button class="back" data-a="go" data-x="plaene">‹ Schichten</button><div class="row sp"><h1>${e(p.titel)}</h1><a class="btn alt" href="${u}" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center">Groß öffnen</a></div><p>${p.art == 'slot' ? 'Slotplan' : 'Ablaufplan'}, ${e(p.ort)}, ${fd(p.datum)}</p>${p.mime == 'application/pdf' ? `<iframe src="${u}" title="${e(p.titel)}" style="width:100%;height:75vh;border:1px solid var(--l);border-radius:12px"></iframe>` : `<img src="${u}" alt="${e(p.titel)}" style="width:100%;border-radius:12px;border:1px solid var(--l)">`}${darfO(p.ort) ? `<button class="back" data-a="pdel" data-x="${p.id}" style="color:var(--r);margin-top:14px">Plan löschen</button>` : ''}`; },
   inhalte() { return `<div class="nar"><h1>Medien & Downloads</h1>${dlHtml() || ''}<h2>Teamfotos</h2>${S.orte.map(o => tfPflege(o, (S.teamfotos || {})[o])).join('')}<h2>Wrapped</h2>${musikBox()}</div>`; },
   ticker() {
+    /* Eckdaten einer Meldung (aus der Telefon-KI über Slack): Kunde, Uhrzeit, Personen, Rückruf zum Antippen */
+    const tkMeta = x => { let m = {}; try { m = JSON.parse(x.meta || '{}') || {}; } catch {} const tn = String(m.tel || '').replace(/[^\d+]/g, ''), telS = tn.replace(/^(\+49|0049)/, '0').replace(/^(\d{4})(\d{3})(\d+)/, '$1 $2 $3');
+      const z = [m.kunde && `<span>👤 ${e(m.kunde)}</span>`, m.uhr && `<span>🕒 ${e(m.uhr)} Uhr</span>`, m.personen && `<span>👥 ${e(m.personen)} Personen</span>`, m.tarif && `<span>🎟️ ${e(m.tarif)}</span>`, m.gm?.length && `<span>🎮 ${e(m.gm.join(', '))}</span>`].filter(Boolean);
+      return (z.length ? `<div class="tkm">${z.join('')}</div>` : '') + (tn.length >= 6 ? `<a class="tktel" href="tel:${e(tn)}">📞 ${e(telS)} <small>Zurückrufen</small></a>` : ''); };
     const T = S.ticker || { liste: [] }, kann = ['coo', 'sl'].includes(S.me.rolle) && !S.vorschau;
     if (T.neu) setTimeout(() => api('/api/ticker/gelesen', {}).then(() => { T.liste.forEach(x => x.gelesen = x.gelesen || Date.now()); T.neu = 0; document.querySelector('.tkz')?.remove(); }).catch(() => {}), 1500);
     const zeit = ts => { const d = new Date(ts), h = new Date(); return (d.toDateString() == h.toDateString() ? 'Heute' : d.toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'numeric' })) + ', ' + d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }); };
-    const karte = x => `<div class="tkk${x.gelesen ? '' : ' neu'}"><div class="row sp"><span class="tkq ${/telefon/i.test(x.quelle || '') ? 'tel' : ''}">${/telefon/i.test(x.quelle || '') ? '📞 ' : ''}${e(x.quelle || 'Meldung')}${x.von ? ' · ' + e(x.von) : ''}</span>${x.gelesen ? '' : '<span class="tkn">Neu</span>'}</div><small>${zeit(x.ts)}${x.ort && !(x.quelle || '').includes(x.ort) ? ' · ' + e(x.ort) : ''}</small>${x.titel ? `<b>${e(x.titel)}</b>` : ''}<p>${e(x.text)}</p></div>`;
+    const karte = x => `<div class="tkk${x.gelesen ? '' : ' neu'}"><div class="row sp"><span class="tkq ${/telefon/i.test(x.quelle || '') ? 'tel' : ''}">${/telefon/i.test(x.quelle || '') ? '📞 ' : ''}${e(x.quelle || 'Meldung')}${x.von ? ' · ' + e(x.von) : ''}</span>${x.gelesen ? '' : '<span class="tkn">Neu</span>'}</div><small>${zeit(x.ts)}${x.ort && !(x.quelle || '').includes(x.ort) ? ' · ' + e(x.ort) : ''}</small>${x.titel ? `<b>${e(x.titel)}</b>` : ''}${tkMeta(x)}<p>${e(x.text)}</p></div>`;
     const zielN = { jetzt: 'gerade im Dienst', heute: 'heute im Dienst', alle: 'alle' };
     return `<div class="nar"><h1>Meldungen</h1><p class="s" style="margin-top:-6px">Kurze Infos aus dem Betrieb, z. B. vom Telefon-Team.</p>
     ${kann ? `<details class="box tks"${V.tkOffen ? ' open' : ''}><summary style="cursor:pointer;font-weight:700;min-height:32px">Meldung senden</summary><label for="tkt">Titel (optional)</label><input id="tkt" maxlength="120" placeholder="z. B. Gruppe Müller kommt später"><label for="tkx">Text</label><textarea id="tkx" rows="3" maxlength="1000"></textarea>

@@ -111,6 +111,7 @@ const log = (...a) => console.log(new Date().toISOString(), ...a);
 // ---------- Profilfotos: 1. selbst hochgeladen, 2. aus dem Feedback-Tool ----------
 db.exec('CREATE TABLE IF NOT EXISTS ticker(id INTEGER PRIMARY KEY AUTOINCREMENT,ts INTEGER,titel TEXT,text TEXT,quelle TEXT,ziel TEXT,ort TEXT,von TEXT,n INTEGER)');
 db.exec('CREATE TABLE IF NOT EXISTS ticker_an(tid INTEGER,pid TEXT,gelesen INTEGER,PRIMARY KEY(tid,pid))');
+try { db.exec('ALTER TABLE ticker ADD COLUMN meta TEXT'); } catch {}  /* Kunde, Uhrzeit, Personen, Rückruf, Buchungsnummer */
 db.exec('CREATE TABLE IF NOT EXISTS props(id INTEGER PRIMARY KEY AUTOINCREMENT,von TEXT,an TEXT,ts INTEGER,text TEXT,gesehen INTEGER)');
 try { db.exec('ALTER TABLE props ADD COLUMN emoji TEXT'); } catch {}
 db.exec('CREATE TABLE IF NOT EXISTS einsatz_hist(pid TEXT PRIMARY KEY,n INTEGER,min INTEGER,erster INTEGER,letzter INTEGER,jahre TEXT,orte TEXT)');
@@ -1228,18 +1229,19 @@ function ausbildungsweg(M) {
 // ---------- News-Ticker: kurze Meldungen (z. B. von der Telefon-KI) an ausgewählte Crew, mit Push ----------
 // Ziel: 'jetzt' = gerade im Dienst (±30 Min.), 'heute' = heute im Dienst, 'alle' = alle aktiven; optional nur ein Standort
 const ortVonText = t => ORTE.find(o => String(t || '').toLowerCase().includes(o.toLowerCase())) || (/kreuzberg|berlin/i.test(t || '') ? 'Berlin' : null);
-function tickerSenden({ titel, text, ziel, ort, quelle, von }) {
+function tickerSenden({ titel, text, ziel, ort, quelle, von, an, meta, push }) {
   text = String(text || '').trim().slice(0, 1000); titel = String(titel || '').trim().slice(0, 120); if (!text) throw new Error('Bitte einen Text mitschicken.');
   ziel = ['jetzt', 'heute', 'alle'].includes(ziel) ? ziel : 'heute'; ort = ort ? (ORTE.includes(ort) ? ort : ortVonText(ort)) : null;
   const jetzt = Date.now(), t0 = new Date(); t0.setHours(0, 0, 0, 0);
   let ids;
-  if (ziel == 'alle') ids = q("SELECT id FROM people WHERE status='aktiv' AND vorab IS NULL AND COALESCE(demo,0)=0 AND rolle IN ('gm','tl','sl','coo')" + (ort ? ' AND (ort=? OR rolle=\'coo\')' : ''), ...(ort ? [ort] : [])).map(x => x.id);
+  if (Array.isArray(an) && an.length) ids = [...new Set(an.map(String))];   /* gezielt, z. B. der eingeteilte Game Master einer Buchung */
+  else if (ziel == 'alle') ids = q("SELECT id FROM people WHERE status='aktiv' AND vorab IS NULL AND COALESCE(demo,0)=0 AND rolle IN ('gm','tl','sl','coo')" + (ort ? ' AND (ort=? OR rolle=\'coo\')' : ''), ...(ort ? [ort] : [])).map(x => x.id);
   else { const [a, b] = ziel == 'jetzt' ? [jetzt + 30 * 60e3, jetzt - 30 * 60e3] : [t0.getTime() + 864e5, t0.getTime()];
     ids = [...new Set(q('SELECT pid FROM schichten WHERE pid IS NOT NULL AND start<? AND ende>?' + (ort ? ' AND ort=?' : ''), a, b, ...(ort ? [ort] : [])).map(x => x.pid))]; }
   /* COO und die Standortleitung des Standorts bekommen jede Meldung (mit Push und rotem Zähler), auch ohne Schicht */
   ids = [...new Set([...ids, ...q("SELECT id FROM people WHERE status='aktiv' AND COALESCE(demo,0)=0 AND (rolle='coo' OR (rolle='sl'" + (ort ? ' AND ort=?' : '') + '))', ...(ort ? [ort] : [])).map(x => x.id)])];
-  const r = run('INSERT INTO ticker(ts,titel,text,quelle,ziel,ort,von,n) VALUES(?,?,?,?,?,?,?,?)', jetzt, titel || null, text, quelle || null, ziel, ort, von || null, ids.length), tid = Number(r.lastInsertRowid);
-  for (const pid of ids) { run('INSERT OR IGNORE INTO ticker_an(tid,pid) VALUES(?,?)', tid, pid); const p = q1('SELECT * FROM people WHERE id=?', pid); if (p) notify(p, 'ticker|' + tid, titel || 'Neue Meldung', esc(text), { mail: false, url: '/#ticker', force: true }).catch(() => {}); }
+  const r = run('INSERT INTO ticker(ts,titel,text,quelle,ziel,ort,von,n,meta) VALUES(?,?,?,?,?,?,?,?,?)', jetzt, titel || null, text, quelle || null, Array.isArray(an) && an.length ? 'gm' : ziel, ort, von || null, ids.length, meta ? JSON.stringify(meta) : null), tid = Number(r.lastInsertRowid);
+  for (const pid of ids) { run('INSERT OR IGNORE INTO ticker_an(tid,pid) VALUES(?,?)', tid, pid); const p = q1('SELECT * FROM people WHERE id=?', pid); if (p) notify(p, 'ticker|' + tid, titel || 'Neue Meldung', esc(push || text), { mail: false, url: '/#ticker', force: true }).catch(() => {}); }
   return { id: tid, empfaenger: ids.length };
 }
 // Für die Telefon-KI und andere Dienste: Schlüssel TICKER_KEY in /etc/crew.env (Header x-key oder ?key=)
@@ -1269,11 +1271,30 @@ app.post('/api/slack/events', async (req, res) => {
   if (getS('slack_ev|' + (b.event_id || ev.ts), 0)) return; setS('slack_ev|' + (b.event_id || ev.ts), Date.now());
   const text = slackText(ev.text || (ev.attachments || []).map(a => a.text || a.fallback).join('\n')); if (!text) return;
   const zeilen = text.split('\n').map(x => x.trim()).filter(x => x && !/^https?:\/\/\S+$/.test(x));   /* reine Links (z. B. ins Buchungstool) weglassen */
-  /* Format der Telefon-KI: „Maya (Telefon) — Eventtag Düsseldorf: Gruppe verspätet sich“ */
+  /* Format der Telefon-KI: „Maya (Telefon) — Eventtag Düsseldorf: Gruppe verspätet sich“, dann „Buchung SD-… · Start 17:00 Uhr · 12 Personen“, „Rückruf: +49…“, „Anliegen: …“ */
   const kopf = /^(.+?)\s+[—–-]\s+Eventtag\s+([^:]+):\s*(.+)$/.exec(zeilen[0] || '');
   const titel = kopf ? kopf[3] : zeilen.length > 1 && zeilen[0].length <= 100 ? zeilen[0] : '';
-  const ort = (kopf && ortVonText(kopf[2])) || ortVonText(await slackKanal(ev.channel)) || ortVonText(zeilen[0]) || ortVonText(text);
-  try { const r = tickerSenden({ titel, text: titel ? zeilen.slice(1).join('\n') || titel : zeilen.join('\n'), ziel: 'jetzt', ort, quelle: kopf ? kopf[1] : 'Slack' }); log('Slack-Meldung', ort || 'alle Standorte', r.empfaenger); } catch (e) { log('Slack-Meldung', e.message); }
+  const zeile = re => zeilen.find(x => re.test(x)) || '';
+  const ref = (/\b(SD-\d{8}-[A-Z0-9]{4,})\b/.exec(text) || [])[1] || null, bu = ref ? q1('SELECT * FROM buchungen WHERE ref=?', ref) : null;
+  const tel = ((/Rückruf:\s*(\+?[\d][\d\s\/()-]{5,}\d)/i.exec(text) || [])[1] || '').replace(/[^\d+]/g, '') || null;
+  const anliegen = zeile(/^Anliegen:/i).replace(/^Anliegen:\s*/i, '');
+  const kunde = (/^(?:(?:Person|Herr|Frau|Kunde|Kundin)\s+(?:namens\s+)?)?([A-ZÄÖÜ][a-zäöüß]+(?:[ -][A-ZÄÖÜ][a-zäöüß]+)?)\s+(?:ruft|bittet|meldet|fragt|hat|möchte|teilt|sagt|kann|will|kommt|wartet|steht)\b/.exec(anliegen) || [])[1] || null;
+  const uhr = bu ? new Date(bu.start).toLocaleTimeString('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit' }) : (/Start\s+(\d{1,2}[:.]\d{2})/i.exec(text) || [])[1]?.replace('.', ':') || null;
+  const personen = bu?.tn || +((/(\d+)\s+Personen/i.exec(text) || [])[1] || 0) || null;
+  const ort = (bu && ORTE.includes(bu.ort) && bu.ort) || (kopf && ortVonText(kopf[2])) || ortVonText(await slackKanal(ev.channel)) || ortVonText(zeilen[0]) || ortVonText(text);
+  /* Eingeteilte Game Master der Buchung: per Ordio-ID, sonst per Vor- oder Rufname am Standort */
+  let gms = [];
+  if (bu) {
+    const go = J(bu.gm_ordio, []), mitId = go.filter(x => x.ordio_id).map(x => String(x.ordio_id));
+    gms = mitId.length ? q(`SELECT id,name FROM people WHERE status='aktiv' AND ordio_id IN (${mitId.map(() => '?').join(',')})`, ...mitId) : [];
+    const namen = (go.length ? go.filter(x => !x.ordio_id).map(x => x.name) : J(bu.gm, [])).map(gmName).filter(Boolean);
+    if (namen.length) gms.push(...q("SELECT id,name,ort FROM people WHERE status='aktiv' AND rolle IN ('gm','tl','sl') AND ort=?", ort).filter(p => namen.some(n => n == gmName(p.name) || n == gmName(String(p.name).split(' ')[0]) || n.split(' ')[0] == gmName(String(p.name).split(' ')[0]))));
+  }
+  const body = (titel ? zeilen.slice(1) : zeilen).filter(x => !/^(Rückruf:|Buchung\b)/i.test(x)).map(x => x.replace(/^Anliegen:\s*/i, '')).join('\n') || titel || text;
+  const meta = { ref, kunde, uhr, personen, tel, tarif: bu?.tarif || null, gm: gms.map(p => String(p.name).split(' ')[0]) };
+  const kurz = [uhr && uhr + ' Uhr', personen && personen + ' Personen', kunde].filter(Boolean).join(' · ');
+  try { const r = tickerSenden({ titel, text: body, ziel: 'jetzt', ort, quelle: kopf ? kopf[1] : 'Slack', an: gms.length ? [...gms.map(p => p.id), ...q("SELECT id FROM people WHERE status='aktiv' AND COALESCE(demo,0)=0 AND (rolle='coo' OR (rolle='sl' AND ort=?))", ort).map(p => p.id)] : null, meta, push: (kurz ? kurz + '\n' : '') + body });
+    log('Slack-Meldung', ort || 'alle Standorte', ref || '-', gms.length ? 'an Game Master' : 'an alle im Dienst', r.empfaenger); } catch (e) { log('Slack-Meldung', e.message); }
 });
 // Aus der App (COO und Standortleitung)
 app.post('/api/ticker', auth, (req, res) => {
@@ -1297,7 +1318,7 @@ function tickerDemo(me) {
   return L.map(([vor, titel, text, quelle, von, ort], i) => ({ id: -(i + 1), ts: t0 - vor, titel, text, quelle, von: von || null, ort, gelesen: t0 - vor <= gl || i > 2 ? 1 : null }));
 }
 function tickerState(me, demo) {
-  let liste = q('SELECT t.id,t.ts,t.titel,t.text,t.quelle,t.von,t.ort,a.gelesen FROM ticker_an a JOIN ticker t ON t.id=a.tid WHERE a.pid=? ORDER BY t.ts DESC LIMIT 60', me.id);
+  let liste = q('SELECT t.id,t.ts,t.titel,t.text,t.quelle,t.von,t.ort,t.meta,a.gelesen FROM ticker_an a JOIN ticker t ON t.id=a.tid WHERE a.pid=? ORDER BY t.ts DESC LIMIT 60', me.id);
   if (demo) liste = [...liste, ...tickerDemo(me)].sort((a, b) => b.ts - a.ts);
   return { neu: liste.filter(x => !x.gelesen).length, liste, gesendet: ['coo', 'sl'].includes(me.rolle) ? q('SELECT id,ts,titel,text,quelle,ziel,ort,von,n FROM ticker' + (me.rolle == 'sl' ? ' WHERE ort=?' : '') + ' ORDER BY ts DESC LIMIT 30', ...(me.rolle == 'sl' ? [me.ort] : [])) : null };
 }
