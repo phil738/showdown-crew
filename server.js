@@ -1236,6 +1236,8 @@ function tickerSenden({ titel, text, ziel, ort, quelle, von }) {
   if (ziel == 'alle') ids = q("SELECT id FROM people WHERE status='aktiv' AND vorab IS NULL AND COALESCE(demo,0)=0 AND rolle IN ('gm','tl','sl','coo')" + (ort ? ' AND (ort=? OR rolle=\'coo\')' : ''), ...(ort ? [ort] : [])).map(x => x.id);
   else { const [a, b] = ziel == 'jetzt' ? [jetzt + 30 * 60e3, jetzt - 30 * 60e3] : [t0.getTime() + 864e5, t0.getTime()];
     ids = [...new Set(q('SELECT pid FROM schichten WHERE pid IS NOT NULL AND start<? AND ende>?' + (ort ? ' AND ort=?' : ''), a, b, ...(ort ? [ort] : [])).map(x => x.pid))]; }
+  /* COO und die Standortleitung des Standorts bekommen jede Meldung (mit Push und rotem Zähler), auch ohne Schicht */
+  ids = [...new Set([...ids, ...q("SELECT id FROM people WHERE status='aktiv' AND COALESCE(demo,0)=0 AND (rolle='coo' OR (rolle='sl'" + (ort ? ' AND ort=?' : '') + '))', ...(ort ? [ort] : [])).map(x => x.id)])];
   const r = run('INSERT INTO ticker(ts,titel,text,quelle,ziel,ort,von,n) VALUES(?,?,?,?,?,?,?,?)', jetzt, titel || null, text, quelle || null, ziel, ort, von || null, ids.length), tid = Number(r.lastInsertRowid);
   for (const pid of ids) { run('INSERT OR IGNORE INTO ticker_an(tid,pid) VALUES(?,?)', tid, pid); const p = q1('SELECT * FROM people WHERE id=?', pid); if (p) notify(p, 'ticker|' + tid, titel || 'Neue Meldung', esc(text), { mail: false, url: '/#ticker', force: true }).catch(() => {}); }
   return { id: tid, empfaenger: ids.length };
