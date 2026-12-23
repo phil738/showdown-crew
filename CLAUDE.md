@@ -71,6 +71,9 @@ Ohne `GEMINI_API_KEY` laufen KI-Schritte lokal nicht; das in Antworten an Phil e
   Quizfrage der Woche, Punkte/Level, Showdown Wrapped, Präsentationsmodus (COO, Profil ganz unten).
 - Tools: Getränke zählen, RefMaster (Schiedsrichter-Zählhilfe, `public/tools/refmaster/`, eigenständige Seite im iframe gleicher Herkunft,
   Crew-Design über `crew-theme.css`, Spielstand im Gerät unter `rm.state.shared`; `X-Frame-Options: SAMEORIGIN` nur für `/tools/`).
+- Tür (DoorBird, zuerst Hamburg): Türbrücke auf einem Raspberry Pi am Standort (`public/tools/tuer/bruecke.py`, `install.sh`, Zugangsdaten nur in
+  `/etc/crew-tuer.env` auf dem Pi) hört über `monitor.cgi` aufs Klingeln und holt Öffnungen per Langabfrage `/api/tuer/warten` ab (`TUER_KEY`).
+  Öffnen nur 3 Min. nach dem Klingeln und nur mit Schicht am Standort, SL oder COO; Protokoll `tuer_log`. `tuer_frei` leer = Testbetrieb (nur COO).
 
 ## Offene Punkte (Stand Dezember 2026)
 

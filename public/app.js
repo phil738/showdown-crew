@@ -1,6 +1,6 @@
 {
 // Passen Seitenvorlage und App-Logik nicht zusammen (alter Zwischenspeicher), höchstens einmal je Version neu laden. Die App startet in jedem Fall.
-const CREW_V = '137';
+const CREW_V = '138';
 try { if (document.querySelector('meta[name=crew-v]')?.content !== CREW_V && localStorage.getItem('crew-rl') !== CREW_V) { localStorage.setItem('crew-rl', CREW_V); setTimeout(() => location.reload(), 50); } } catch {}
 const $ = id => document.getElementById(id), app = $('app');
 const e = x => String(x ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -94,7 +94,7 @@ const I = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
 const BUZZ = '<path d="M3 20h18"/><path d="M5 20v-2.5h14V20"/><path d="M6.5 17.5a5.5 5.5 0 0 1 11 0"/><path d="M12 15.6l-1.7-1.6a1.05 1.05 0 0 1 1.7-1.25 1.05 1.05 0 0 1 1.7 1.25z" fill="currentColor"/><path d="M12 3.5v2.2M6.6 5.6l1.4 1.6M17.4 5.6l-1.4 1.6"/>';
 const ICON = { tools: I('<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/>'), lernen: I('<path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11v5c3 2.5 9 2.5 12 0v-5"/><path d="M22 9v6"/>'), wiki: I('<path d="M4 4h6a3 3 0 0 1 3 3v13a2 2 0 0 0-2-2H4z"/><path d="M20 4h-6a3 3 0 0 0-3 3v13a2 2 0 0 1 2-2h7z"/>'), plaene: I('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M7 14h4M7 17h7"/>'), standort: I('<path d="M12 22s7-6.2 7-12a7 7 0 0 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/>'), profil: I('<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>'), such: I('<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>'), ki: I('<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2 2.2.8-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>') };
 const TABS = [['lernen', 'Lernen'], ['wiki', 'Wiki'], ['plaene', 'Schichten'], ['tools', 'Tools'], ['standort', 'Standort'], ['profil', 'Profil']];
-const SEK = { ticker: '', tools: 'tools', getr: 'tools', refm: 'tools', verf: 'plaene', willk: 'lernen', wiki: 'wiki', wikia: 'wiki', wikie: 'wiki', plaene: 'plaene', plan: 'plaene', standort: 'standort', standorte: 'standort', profil: 'profil', post: 'profil', einst: 'profil', suche: '' };
+const SEK = { ticker: '', tools: 'tools', getr: 'tools', refm: 'tools', tuer: 'tools', verf: 'plaene', willk: 'lernen', wiki: 'wiki', wikia: 'wiki', wikie: 'wiki', plaene: 'plaene', plan: 'plaene', standort: 'standort', standorte: 'standort', profil: 'profil', post: 'profil', einst: 'profil', suche: '' };
 const sek = () => SEK[V.s] ?? 'lernen';
 const go = (s, x = {}) => { clearInterval(poll); V = { s, ...x }; location.hash = ['kurs', 'person', 'wikia', 'plan'].includes(s) ? s + '-' + x.id : s; render(); scrollTo(0, 0); };
 const root = () => ({ willk: isAdm() ? 'onb' : 'mein', kurs: isAdm() ? 'kurse' : 'mein', person: isAdm() ? 'leute' : 'home', edit: 'kurse', kd: isAdm() ? 'kurse' : 'upd', abn1: isAdm() ? 'home' : 'abn', quiz: 'mein' }[V.s] || V.s);
@@ -139,6 +139,18 @@ function neuStandort(l) {
 }
 /* RefMaster-iframe: füllt den sichtbaren Bereich unter dem Kopf bis über die schwebende Leiste, damit Wertungsknöpfe ohne Scrollen sichtbar sind */
 /* RefMaster läuft im Vollbild (siehe CSS body.voll) */
+async function tuerLaden() {
+  if (V.s != 'tuer' || document.visibilityState != 'visible' || V.tuerBusy) return; let d; try { d = await api('/api/tuer'); } catch (err) { const b = $('tuerb'); if (b && !V.tuerH) b.innerHTML = `<div class="box o">${e(err.message)}</div>`; return; }
+  const uhr = t => new Date(t).toLocaleTimeString('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit' }), wann = t => new Date(t).toLocaleDateString('de-DE', { timeZone: 'Europe/Berlin', day: 'numeric', month: 'numeric' }) + ', ' + uhr(t);
+  const h = d.orte.map(o => { const an = o.rest > 0, auf = an && o.log.find(x => x.art == 'oeffnen' && x.ok && x.ts >= o.klingel);
+    return `<section class="box" style="margin-bottom:14px"><div class="row sp"><b>${e(o.ort)}</b><span class="tag ${o.da ? 'ok' : 'late'}">${o.da ? 'Verbunden' : 'Nicht verbunden'}</span></div>
+      ${an ? `<h2 style="margin:12px 0 4px">🔔 Es klingelt</h2><p class="s">Seit ${uhr(o.klingel)} Uhr${auf ? ` · geöffnet von ${e(auf.name || '')}` : ''}</p>${o.bild ? `<img src="/api/tuer/bild/${encodeURIComponent(o.ort)}?t=${o.klingel}" alt="Kamerabild vom Eingang" style="width:100%;border-radius:12px;margin:8px 0">` : ''}
+        ${o.darf ? `<button class="btn go" data-a="tuerAuf" data-x="${e(o.ort)}" style="width:100%;min-height:64px;font-size:20px;margin-top:8px">${auf ? 'Noch einmal öffnen' : 'Tür öffnen'}</button>` : '<p class="s">Öffnen geht nur während deiner Schicht an diesem Standort.</p>'}` : '<p class="s" style="margin-top:10px">Gerade klingelt niemand. Der Knopf zum Öffnen erscheint hier, sobald es klingelt, und gilt 3 Minuten.</p>'}
+      ${!o.da ? '<p class="late" style="margin-top:8px">Das Gerät am Standort ist offline. Bitte von Hand öffnen.</p>' : ''}
+      ${rolle() == 'coo' && !S.vorschau ? `<div style="border-top:1px solid var(--l);margin-top:14px;padding-top:12px"><p class="s">${o.frei ? 'Freigeschaltet für alle mit Schicht und die Standortleitung.' : 'Testbetrieb: Nur du bekommst die Push und kannst öffnen.'}</p><button class="btn alt" data-a="tuerFrei" data-x="${e(o.ort)}" data-y="${o.frei ? '' : 1}">${o.frei ? 'Zurück in den Testbetrieb' : 'Für Game Master freischalten'}</button></div>` : ''}</section>
+      ${o.log.length && !an ? `<details style="margin-bottom:18px"><summary style="cursor:pointer;font-weight:700;min-height:44px">Protokoll ${e(o.ort)}</summary>${o.log.map(x => `<div class="item"><div><b>${x.art == 'klingel' ? '🔔 Geklingelt' : x.ok ? '🚪 Geöffnet' : '⚠️ Nicht geöffnet'}</b><small>${wann(x.ts)} Uhr${x.name ? ' · ' + e(x.name) : ''}${x.info ? ' · ' + e(x.info) : ''}</small></div></div>`).join('')}</details>` : ''}`; }).join('') || '<p class="s">Für dich ist gerade keine Tür freigeschaltet.</p>';
+  const b = $('tuerb'); if (b && V.s == 'tuer' && V.tuerH !== h) { const offen = b.querySelector('details')?.open; V.tuerH = h; b.innerHTML = h; if (offen && b.querySelector('details')) b.querySelector('details').open = true; }
+}
 const SC = {
   home() {
     const l = leute().filter(p => !p.paus && !p.vorab), abn = abnListe();
@@ -350,9 +362,11 @@ const SC = {
     ${T.liste.length ? T.liste.map(karte).join('') : '<p class="s">Noch keine News.</p>'}
     ${kann && T.gesendet?.length ? `<h2>Zuletzt gesendet</h2>${T.gesendet.map(x => `<div class="item"><div><b>${e(x.titel || x.text.slice(0, 60))}</b><small>${zeit(x.ts)} · an ${zielN[x.ziel] || x.ziel}${x.ort ? ' in ' + e(x.ort) : ''} · ${x.n} ${x.n == 1 ? 'Person' : 'Personen'}${' · ' + e(x.quelle || '')}${x.von ? ' · ' + e(x.von) : ''}</small></div></div>`).join('')}` : ''}</div>`;
   },
-  tools() { return `<div class="nar"><h1>Tools</h1><button class="item" data-a="go" data-x="getr" style="width:100%;text-align:left"><div><b>🥤 Getränke zählen</b><small>Kühlschrank zählen und sehen, was fehlt</small></div><span>›</span></button><button class="item" data-a="go" data-x="refm" style="width:100%;text-align:left"><div><b>🏆 RefMaster</b><small>Schiedsrichter-Helfer: Spielpunkte, Stationen und Wertung</small></div><span>›</span></button><p class="s" style="margin-top:14px">Weitere Tools folgen.</p></div>`; },
+  tools() { return `<div class="nar"><h1>Tools</h1><button class="item" data-a="go" data-x="getr" style="width:100%;text-align:left"><div><b>🥤 Getränke zählen</b><small>Kühlschrank zählen und sehen, was fehlt</small></div><span>›</span></button><button class="item" data-a="go" data-x="refm" style="width:100%;text-align:left"><div><b>🏆 RefMaster</b><small>Schiedsrichter-Helfer: Spielpunkte, Stationen und Wertung</small></div><span>›</span></button>${S.tuer ? '<button class="item" data-a="go" data-x="tuer" style="width:100%;text-align:left"><div><b>🚪 Tür öffnen</b><small>Wenn es klingelt: sehen, wer da ist, und öffnen</small></div><span>›</span></button>' : ''}<p class="s" style="margin-top:14px">Weitere Tools folgen.</p></div>`; },
   /* RefMaster (Schiedsrichter-Zählhilfe) im iframe gleicher Herkunft: eigene Datei public/tools/refmaster/, Spielstand im Gerät (rm.state.shared) */
   refm() { return `<div class="refmv"><div class="refmk"><button class="back" data-a="go" data-x="tools">‹ Tools</button><b>RefMaster</b></div><iframe id="refm" src="/tools/refmaster/index.html" title="RefMaster: Schiedsrichter-Helfer" loading="eager"></iframe></div>`; },   /* Vollbild: Kopf und Leiste der Crew-App ausgeblendet */
+  /* Tür (DoorBird): wird alle 2 Sekunden aktualisiert, solange der Bildschirm offen ist */
+  tuer() { clearInterval(poll); poll = setInterval(tuerLaden, 2000); setTimeout(tuerLaden, 0); return `<div class="nar"><button class="back" data-a="go" data-x="tools">‹ Tools</button><h1>Tür</h1><div id="tuerb">${V.tuerH || '<p class="s">Wird geladen …</p>'}</div></div>`; },
   /* Verfügbarkeiten aus Ordio (vorerst nur Ansicht) */
   verf() {
     if (!V.vf) { V.vf = { laedt: 1 }; api('/api/verfuegbar' + (V.vfNeu ? '?neu=1' : '')).then(d => { V.vf = d; V.vfNeu = 0; render(); }).catch(err => { V.vf = { err: err.message || 'Ordio ist gerade nicht erreichbar.' }; render(); }); }
@@ -984,6 +998,9 @@ const A = {
   async auchGm(x) { const ort = $('agm_' + x)?.value; await api(`/api/personen/${x}/auchgm`, { ort }); await load(); render(); toast('Ist jetzt Game Master in ' + ort + ' und Redaktion.'); },
   async utVersatz(x) { lies(); const t = document.querySelector('#edv, video')?.currentTime || 0; const r = await api(`/api/kurse/${ED.id}/untertitel-versatz`, { s: +x }); ED.vtt = r.vtt; render(); const v = document.querySelector('video'); if (v) v.currentTime = t; toast(+x < 0 ? 'Untertitel kommen jetzt 0,5 s früher.' : 'Untertitel kommen jetzt 0,5 s später.'); },
   async redFlag(x, y) { await api(`/api/personen/${x}/redaktion`, { an: y == '1' }); await load(); render(); toast(y == '1' ? 'Hat jetzt zusätzlich die Redaktion.' : 'Redaktion entfernt.'); },
+  async tuerAuf(x) { if (V.tuerBusy) return; V.tuerBusy = 1; const k = document.querySelector('[data-a=tuerAuf]'); if (k) { k.disabled = true; k.textContent = 'Wird geöffnet …'; }
+    try { await api('/api/tuer/oeffnen', { ort: x }); toast('Tür ist offen.'); } catch (err) { toast(err.message); } V.tuerBusy = 0; V.tuerH = ''; tuerLaden(); },
+  async tuerFrei(x, y) { try { await api('/api/tuer/freigabe', { ort: x, an: !!y }); toast(y ? 'Für Game Master freigeschaltet.' : 'Testbetrieb: nur du.'); } catch (err) { toast(err.message); } V.tuerH = ''; tuerLaden(); },
   verfNeu() { V.vf = null; V.vfNeu = 1; render(); },
   verfTag(x) { if (V.vfTag == x) return; V.vfTag = x; render(); },
   async verfSet(x) { const day = V.vfTag; if (!day) return; const von = $('vfvon')?.value, bis = $('vfbis')?.value; V.vfVon = von; V.vfBis = bis;

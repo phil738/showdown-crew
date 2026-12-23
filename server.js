@@ -282,7 +282,7 @@ db.exec('CREATE TABLE IF NOT EXISTS eingesprungen(pid TEXT,ts INTEGER,art TEXT,s
 try { db.exec('ALTER TABLE eingesprungen ADD COLUMN von TEXT'); } catch {}
 const prefs = p => ({ ...PREF_STD, ...J(p?.prefs ?? q1('SELECT prefs FROM people WHERE id=?', p?.id)?.prefs, {}) });
 const kursMail = p => prefs(p).kursMail !== false || !q1('SELECT 1 FROM push_subs WHERE pid=?', p.id);
-async function notify(p, key, betreff, text, { mail = true, push = true, url = '/', force = false } = {}) {
+async function notify(p, key, betreff, text, { mail = true, push = true, url = '/', force = false, ttl = 12 * 3600 } = {}) {
   if (key && q1('SELECT 1 FROM mail_log WHERE key=?', key)) { if (force) log('Push übersprungen (schon gesendet)', p.name, '|', key); return; }
   if (!live() && !force && p.rolle != 'coo') { log('[Testbetrieb, nicht gesendet] an', p.name, '|', betreff); return; }
   let ok = 0;
@@ -291,7 +291,7 @@ async function notify(p, key, betreff, text, { mail = true, push = true, url = '
     else log('[Mail nicht konfiguriert] an', p.email, '|', betreff, '|', text.replace(/<[^>]+>/g, ''));
   }
   if (push) for (const s of q('SELECT * FROM push_subs WHERE pid=?', p.id)) {
-    webpush.sendNotification(J(s.sub), JSON.stringify({ title: betreff, body: text.replace(/<[^>]+>/g, ''), url }), { TTL: 12 * 3600, urgency: force ? 'high' : 'normal' })   /* hohe Dringlichkeit: Handy stellt sofort zu, auch im Ruhemodus bei geschlossener App */.then(r => { if (force) log('Push gesendet', p.name, '|', betreff, '|', r.statusCode); }).catch(e => { log('Push-Fehler', p.name, '|', betreff, '|', e.statusCode || '', String(e.body || e.message).slice(0, 160)); if (e.statusCode == 404 || e.statusCode == 410) run('DELETE FROM push_subs WHERE endpoint=?', s.endpoint); });
+    webpush.sendNotification(J(s.sub), JSON.stringify({ title: betreff, body: text.replace(/<[^>]+>/g, ''), url }), { TTL: ttl, urgency: force ? 'high' : 'normal' })   /* hohe Dringlichkeit: Handy stellt sofort zu, auch im Ruhemodus bei geschlossener App */.then(r => { if (force) log('Push gesendet', p.name, '|', betreff, '|', r.statusCode); }).catch(e => { log('Push-Fehler', p.name, '|', betreff, '|', e.statusCode || '', String(e.body || e.message).slice(0, 160)); if (e.statusCode == 404 || e.statusCode == 410) run('DELETE FROM push_subs WHERE endpoint=?', s.endpoint); });
   }
   run('INSERT OR REPLACE INTO mail_log(key,an,betreff,tag,ok) VALUES(?,?,?,?,?)', key || crypto.randomUUID(), p.name, betreff, today(), ok);
 }
@@ -582,7 +582,7 @@ app.get('/api/state', auth, (req, res) => {
   const checkHeute = RANG[me.rolle] >= 1 ? q("SELECT s.pid,s.ort,s.tag,s.position,s.start,s.ende,COALESCE(p.name,s.name) name FROM schichten s LEFT JOIN people p ON p.id=s.pid WHERE s.start<? AND s.ende>? ORDER BY s.ort,s.start", clG.bis, clG.von).flatMap(x => clArten(x).map(tag => ({ ...x, tag }))).filter(x => me.rolle == 'coo' || x.ort == me.ort).map(x => ({ ...x, erledigt: !!(x.pid && q1('SELECT 1 FROM checkl WHERE pid=? AND tag=? AND art=?', x.pid, clG.T, x.tag)) })) : [];
   /* Präsentationsmodus: feste Werte für den Game-Master-Balken je Standort (nach Standortleitung): Lena Wienhold 96 %, Svenja 97 % */
   const demoGm = praesentation(req) && req.me.rolle == 'coo' ? Object.fromEntries([[/lena|wienhold/i, 96], [/svenja|halamek/i, 97]].map(([re, v]) => [M.leute.find(p => p.rolle == 'sl' && re.test(p.name || ''))?.ort, v]).filter(([o]) => o)) : undefined;
-  const out = { demoGm, stichtag: req.me.rolle == 'coo' ? { tag: M.stichtag, vorher: M.leute.filter(p => M.bestand(p)).length, ohneDatum: M.leute.filter(p => p.rolle != 'coo' && !p.vorab && !p.eintritt && p.status == 'aktiv').length } : undefined, checkl, checkHeute, clCfg: req.me.rolle == 'coo' ? clCfg() : undefined, level: mP && me.rolle != 'coo' && !me.vorab ? levelVon(punkte(M, mP)) : null, pokal: me.vorab ? null : pokal(M, monat0), wochenfrage: mP && !me.vorab ? wochenfrageFuer(M, mP) : null, wqCfg: req.me.rolle == 'coo' ? wqCfg() : undefined, wrapped: !me.vorab && me.rolle != 'coo' ? wrappedJahr() : (req.me.rolle == 'coo' ? wrappedJahr(true) : null), vorschau: alsP ? { als: 'person', ort: me.ort, name: alsP.name, rolle: alsP.vorab ? 'vorab' : alsP.rolle } : als ? { als, ort: me.ort } : null, echt: req.me.rolle, ersatzGesucht, ordioSchreiben: !!ENV.ORDIO_API_KEY, offene: offeneS, ordioUrl: ENV.ORDIO_APP_URL || 'https://app.ordio.com', gebKarten, tagHeute: today(), wfRichtig: q1('SELECT count(*) n FROM wochenfrage WHERE pid=? AND richtig=1', me.id).n, kalender: me.vorab ? [] : kalender, eingesprungen: me.vorab || me.rolle == 'coo' ? null : { gesamt: q1('SELECT count(*) n FROM eingesprungen WHERE pid=?', me.id).n, jahr: q1('SELECT count(*) n FROM eingesprungen WHERE pid=? AND ts>=?', me.id, Date.UTC(new Date().getFullYear(), 0, 1) - 3600e3).n }, qk: me.rolle == 'sl' ? { link: QK_LINK, erledigt: q1('SELECT ts,name FROM qk WHERE ort=? AND monat=?', me.ort, monatB()) || null } : me.rolle == 'coo' ? { link: QK_LINK, orte: Object.fromEntries(ORTE.map(o => [o, q1('SELECT ts,name FROM qk WHERE ort=? AND monat=?', o, monatB()) || null])) } : undefined, downloads: me.vorab || ['coo', 'red'].includes(me.rolle) ? dlListe() : [],  // Trailer & Co. nur für das Vorab-Onboarding (Pflege: COO, Redaktion)
+  const out = { demoGm, tuer: tuerOrte(me).length > 0, stichtag: req.me.rolle == 'coo' ? { tag: M.stichtag, vorher: M.leute.filter(p => M.bestand(p)).length, ohneDatum: M.leute.filter(p => p.rolle != 'coo' && !p.vorab && !p.eintritt && p.status == 'aktiv').length } : undefined, checkl, checkHeute, clCfg: req.me.rolle == 'coo' ? clCfg() : undefined, level: mP && me.rolle != 'coo' && !me.vorab ? levelVon(punkte(M, mP)) : null, pokal: me.vorab ? null : pokal(M, monat0), wochenfrage: mP && !me.vorab ? wochenfrageFuer(M, mP) : null, wqCfg: req.me.rolle == 'coo' ? wqCfg() : undefined, wrapped: !me.vorab && me.rolle != 'coo' ? wrappedJahr() : (req.me.rolle == 'coo' ? wrappedJahr(true) : null), vorschau: alsP ? { als: 'person', ort: me.ort, name: alsP.name, rolle: alsP.vorab ? 'vorab' : alsP.rolle } : als ? { als, ort: me.ort } : null, echt: req.me.rolle, ersatzGesucht, ordioSchreiben: !!ENV.ORDIO_API_KEY, offene: offeneS, ordioUrl: ENV.ORDIO_APP_URL || 'https://app.ordio.com', gebKarten, tagHeute: today(), wfRichtig: q1('SELECT count(*) n FROM wochenfrage WHERE pid=? AND richtig=1', me.id).n, kalender: me.vorab ? [] : kalender, eingesprungen: me.vorab || me.rolle == 'coo' ? null : { gesamt: q1('SELECT count(*) n FROM eingesprungen WHERE pid=?', me.id).n, jahr: q1('SELECT count(*) n FROM eingesprungen WHERE pid=? AND ts>=?', me.id, Date.UTC(new Date().getFullYear(), 0, 1) - 3600e3).n }, qk: me.rolle == 'sl' ? { link: QK_LINK, erledigt: q1('SELECT ts,name FROM qk WHERE ort=? AND monat=?', me.ort, monatB()) || null } : me.rolle == 'coo' ? { link: QK_LINK, orte: Object.fromEntries(ORTE.map(o => [o, q1('SELECT ts,name FROM qk WHERE ort=? AND monat=?', o, monatB()) || null])) } : undefined, downloads: me.vorab || ['coo', 'red'].includes(me.rolle) ? dlListe() : [],  // Trailer & Co. nur für das Vorab-Onboarding (Pflege: COO, Redaktion)
     clNoshow: me.vorab ? null : { url: clMit(clLink(me.ort, 'noshow'), me, 'noshow'), wahl: /docs\.google\.com/.test(clForm(me.ort)) ? CL_WAHL.noshow : null }, clFormulare: me.rolle == 'coo' ? clFormulare() : undefined, vorname: q1('SELECT rufname FROM people WHERE id=?', me.id)?.rufname || null, willkVideo: (wv => wv && fs.existsSync(WV) ? { url: '/api/willkommen-video?v=' + wv.v, datum: wv.datum, vtt: fs.existsSync(WV + '.vtt') ? '/api/willkommen-video.vtt?v=' + wv.v : null, ut: wv.ut } : null)(getS('willk_video', null)), wrappedMusik: ['coo', 'red'].includes(me.rolle) ? getS('wrapped_musik', null) : undefined, teamfoto: me.ort && me.ort != 'alle' ? teamfoto(me.ort) : null, teamfotos: ['coo', 'red'].includes(me.rolle) ? Object.fromEntries(ORTE.map(o => [o, teamfoto(o)])) : undefined, vorabTage: me.rolle == 'coo' ? vorabTage() : undefined, verkn: RANG[me.rolle] >= 2 ? q('SELECT * FROM verkn').map(x => ({ v: q1('SELECT id,name,email,ort FROM people WHERE id=?', x.vid), h: q1('SELECT id,name,email,ort FROM people WHERE id=?', x.hid) })).filter(x => x.v && x.h && (me.rolle == 'coo' || (x.h.ort == me.ort && sieht(me, x.v)))) : [], einsaetze: me.vorab || me.rolle == 'coo' ? null : einsaetze(me.id), gebHeute: [...gebIds].filter(i => i == me.id || RANG[me.rolle] >= 1 || M.leute.find(p => p.id == i)?.ort == me.ort), sperre: sperrIds, sperreCfg: me.rolle == 'coo' ? sperreCfg() : undefined, letzteSchicht, serie, willkommen: willkT, willkGelesen: !!q1('SELECT willk FROM people WHERE id=?', me.id)?.willk, willkRoh: me.rolle == 'coo' ? (getS('willkommen', null) || WILLK_STD) : undefined, pushAn: !!q1('SELECT 1 FROM push_subs WHERE pid=?', me.id), prefs: prefs(q1('SELECT id,prefs FROM people WHERE id=?', me.id)), ki: !!ENV.GEMINI_API_KEY, post, gesendet, schicht, meineSchichten, dienst, wiki, plaene, standorte, darf: ['coo', 'red'].includes(me.rolle) ? ['alle', ...ORTE] : me.rolle == 'sl' ? [me.ort] : [], T: M.T, me: P[me.id], orte: ORTE, kurse, P, werte, aend, phasen: M.phasen, vapid: vapid.publicKey, rolle: ROLLE };
   if (istRed(me)) { out.tarifnamen = tarifNamen(); out.tarifbelegt = tarifBelegt(); }
   if (me.rolle == 'coo') {
@@ -1039,6 +1039,58 @@ if (!getS('seed_tarife_kg1', 0)) { try {
   }
   kursNummern(); setS('seed_tarife_kg1', 1);
 } catch (e) { log('Tarif-Kurse anlegen', e.message); } }
+// ---------- Tür (DoorBird über die Türbrücke, public/tools/tuer/) ----------
+// Ein kleines Gerät am Standort meldet das Klingeln und holt Öffnungen hier ab (Schlüssel TUER_KEY in /etc/crew.env).
+// Öffnen nur kurz nach dem Klingeln, nur mit Schicht am Standort (±30 Min.), Standortleitung oder COO; jede Öffnung wird protokolliert.
+// Einstellung tuer_frei: Standorte, an denen Game Master freigeschaltet sind. Sonst Testbetrieb: Push und Öffnen nur für den COO.
+db.exec('CREATE TABLE IF NOT EXISTS tuer_log(id INTEGER PRIMARY KEY AUTOINCREMENT,ts INTEGER,ort TEXT,art TEXT,pid TEXT,ok INTEGER,info TEXT)');
+const TUER_MS = 3 * 60e3, tuer = {}, tuerO = o => tuer[o] ||= { gesehen: 0, klingel: 0, bild: null, befehl: null, wartet: null };
+const tuerFrei = o => getS('tuer_frei', []).includes(o), tuerDa = o => Date.now() - (tuer[o]?.gesehen || 0) < 45e3 || !!tuer[o]?.wartet;
+const imDienst = (pid, o) => !!q1('SELECT 1 FROM schichten WHERE pid=? AND ort=? AND start<? AND ende>?', String(pid), o, Date.now() + 30 * 60e3, Date.now() - 30 * 60e3);
+const tuerDarf = (p, o) => p.rolle == 'coo' || (tuerFrei(o) && ((p.rolle == 'sl' && p.ort == o) || imDienst(p.id, o)));
+const tuerOrte = p => ORTE.filter(o => (tuer[o]?.gesehen || q1('SELECT 1 FROM tuer_log WHERE ort=? LIMIT 1', o)) && (p.rolle == 'coo' || (tuerFrei(o) && ['gm', 'tl', 'sl'].includes(p.rolle) && (p.ort == o || imDienst(p.id, o)))));
+const tuerKey = (req, res, next) => {
+  const a = Buffer.from(String(req.get('x-key') || '')), b = Buffer.from(String(ENV.TUER_KEY || ''));
+  if (b.length < 16 || a.length != b.length || !crypto.timingSafeEqual(a, b)) return res.status(403).json({ err: 'Falscher Schlüssel' });
+  let o = ''; try { o = decodeURIComponent(req.get('x-ort') || ''); } catch {} if (!ORTE.includes(o)) return res.status(400).json({ err: 'Unbekannter Standort' });
+  req.tort = o; tuerO(o).gesehen = Date.now(); next();
+};
+app.post('/api/tuer/hallo', tuerKey, (req, res) => res.json({ ok: 1 }));
+app.post('/api/tuer/klingel', tuerKey, (req, res) => {
+  res.json({ ok: 1 }); const o = req.tort, t = tuerO(o), jetzt = Date.now(), neu = jetzt - t.klingel > 20e3; t.klingel = jetzt; if (!neu) return; t.bild = null;
+  run('INSERT INTO tuer_log(ts,ort,art) VALUES(?,?,?)', jetzt, o, 'klingel');
+  let ids = tuerFrei(o) ? [...new Set(q('SELECT pid FROM schichten WHERE pid IS NOT NULL AND ort=? AND start<? AND ende>?', o, jetzt + 30 * 60e3, jetzt - 30 * 60e3).map(x => x.pid))] : q("SELECT id FROM people WHERE status='aktiv' AND rolle='coo' AND COALESCE(demo,0)=0").map(x => x.id);
+  if (!ids.length) ids = q("SELECT id FROM people WHERE status='aktiv' AND rolle='sl' AND ort=? AND COALESCE(demo,0)=0", o).map(x => x.id);   /* niemand im Dienst: Standortleitung */
+  for (const id of ids) { const p = q1("SELECT * FROM people WHERE id=? AND status='aktiv'", id); if (p) notify(p, 'tuer|' + jetzt + '|' + p.id, '🔔 Es klingelt', esc(o + ': Antippen, um die Tür zu öffnen.'), { mail: false, url: '/#tuer', force: true, ttl: 180 }).catch(() => {}); }
+  log('Tür: Klingeln', o, ids.length, 'benachrichtigt');
+});
+app.post('/api/tuer/bild', tuerKey, express.raw({ type: 'image/jpeg', limit: '1mb' }), (req, res) => {   /* nur im Arbeitsspeicher, nach 3 Minuten weg */
+  const t = tuerO(req.tort), b = req.body; if (Buffer.isBuffer(b) && b[0] == 0xff && b[1] == 0xd8) { t.bild = b; setTimeout(() => { if (t.bild === b) t.bild = null; }, TUER_MS).unref(); } res.json({ ok: 1 });
+});
+app.get('/api/tuer/warten', tuerKey, (req, res) => {
+  const t = tuerO(req.tort); if (t.wartet) t.wartet({}); let zu = false;
+  const ab = d => { if (zu) return; zu = true; clearTimeout(uhr); if (t.wartet === ab) t.wartet = null; t.gesehen = Date.now(); res.json(d); }, uhr = setTimeout(() => ab({}), 25e3);
+  res.on('close', () => { if (!zu) { zu = true; clearTimeout(uhr); if (t.wartet === ab) t.wartet = null; } }); t.wartet = ab;
+});
+app.post('/api/tuer/ergebnis', tuerKey, (req, res) => { const t = tuerO(req.tort); if (t.befehl && t.befehl.id === req.body?.id) t.befehl.fertig(!!req.body.ok, String(req.body.info || '').slice(0, 160)); res.json({ ok: 1 }); });
+app.post('/api/tuer/oeffnen', auth, async (req, res) => {
+  const o = String(req.body?.ort || ''), p = req.me; if (!ORTE.includes(o)) return res.status(400).json({ err: 'Unbekannter Standort' });
+  if (!tuerDarf(p, o)) return res.status(403).json({ err: 'Öffnen geht nur, wenn du gerade an diesem Standort Schicht hast.' });
+  const t = tuerO(o); if (Date.now() - t.klingel > TUER_MS) return res.status(409).json({ err: 'Das Klingeln ist zu lange her. Bitte noch einmal klingeln lassen.' });
+  if (t.befehl) return res.status(409).json({ err: 'Die Tür wird gerade schon geöffnet.' });
+  for (let i = 0; i < 30 && !t.wartet; i++) await new Promise(f => setTimeout(f, 100));   /* kurze Lücke zwischen zwei Abfragen der Brücke */
+  if (t.befehl) return res.status(409).json({ err: 'Die Tür wird gerade schon geöffnet.' });
+  if (!t.wartet) return res.status(503).json({ err: 'Das Gerät am Standort ist nicht erreichbar. Bitte von Hand öffnen.' });
+  const id = crypto.randomUUID(), r = await new Promise(f => { const uhr = setTimeout(() => f([false, 'Keine Bestätigung vom Standort. Bitte an der Tür nachsehen.']), 10e3); t.befehl = { id, fertig: (ok, info) => { clearTimeout(uhr); f([ok, info]); } }; t.wartet({ id }); });
+  t.befehl = null; run('INSERT INTO tuer_log(ts,ort,art,pid,ok,info) VALUES(?,?,?,?,?,?)', Date.now(), o, 'oeffnen', p.id, r[0] ? 1 : 0, r[1] || null); log('Tür: Öffnen', o, p.name, r[0] ? 'ok' : r[1]);
+  r[0] ? res.json({ ok: 1 }) : res.status(502).json({ err: r[1] || 'Öffnen hat nicht geklappt.' });
+});
+app.get('/api/tuer', auth, (req, res) => res.set('cache-control', 'no-store').json({ orte: tuerOrte(req.me).map(o => { const t = tuerO(o), sieht = req.me.rolle == 'coo' || (req.me.rolle == 'sl' && req.me.ort == o), rest = Math.max(0, t.klingel + TUER_MS - Date.now());
+  return { ort: o, da: tuerDa(o), rest, klingel: t.klingel || null, bild: !!t.bild && rest > 0 && tuerDarf(req.me, o), darf: tuerDarf(req.me, o), frei: tuerFrei(o),
+    log: sieht || rest > 0 ? q('SELECT l.ts,l.art,l.ok,l.info,p.name FROM tuer_log l LEFT JOIN people p ON p.id=l.pid WHERE l.ort=?' + (sieht ? '' : ' AND l.ts>' + (t.klingel - 1)) + ' ORDER BY l.id DESC LIMIT 20', o) : [] }; }) }));
+app.get('/api/tuer/bild/:ort', auth, (req, res) => { const o = req.params.ort, t = tuer[o]; if (!t?.bild || !tuerDarf(req.me, o) || Date.now() - t.klingel > TUER_MS) return res.status(404).end(); res.set({ 'content-type': 'image/jpeg', 'cache-control': 'no-store' }).send(t.bild); });
+app.post('/api/tuer/freigabe', auth, (req, res) => { if (req.me.rolle != 'coo') return res.status(403).end(); const o = String(req.body?.ort || ''); if (!ORTE.includes(o)) return res.status(400).end(); setS('tuer_frei', getS('tuer_frei', []).filter(x => x != o).concat(req.body.an ? [o] : [])); res.json({ ok: 1 }); });
+setInterval(() => run('DELETE FROM tuer_log WHERE ts<?', Date.now() - 90 * 864e5), 24 * 36e5).unref();   /* Protokoll: 90 Tage */
 // Einmalig (Phil, 21.12.2026): alle bisherigen Meldungen waren Tests, News-Ticker leeren
 if (!getS('ticker_leer1', 0)) { try { run('DELETE FROM ticker_an'); run('DELETE FROM ticker'); setS('ticker_leer1', 1); } catch (e) { log('Ticker leeren', e.message); } }
 // Einmalig (Phil, 19.12.2026): Vor dem Start 1 Woche, Beginner 1 Woche (danach 1 Woche Abschluss → eigene Game Shows nach 3 Wochen)
