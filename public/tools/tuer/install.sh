@@ -3,7 +3,8 @@
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "Bitte mit sudo starten."; exit 1; }
 CREW_URL="${CREW_URL:-https://crew.yourshowdown.com}"
-command -v python3 >/dev/null || { apt-get update && apt-get install -y python3; }
+# Es wird nichts nachinstalliert, damit andere Programme auf dem Gerät unverändert bleiben
+command -v python3 >/dev/null || { echo "Python 3 fehlt auf diesem Gerät. Abbruch, es wurde nichts verändert."; exit 1; }
 mkdir -p /opt/crew-tuer
 curl -fsSL "$CREW_URL/tools/tuer/bruecke.py" -o /opt/crew-tuer/bruecke.py
 chmod 755 /opt/crew-tuer; chmod 644 /opt/crew-tuer/bruecke.py
@@ -39,6 +40,12 @@ ExecStart=/usr/bin/python3 /opt/crew-tuer/bruecke.py
 Restart=always
 RestartSec=5
 DynamicUser=yes
+# Vorrang für andere Programme auf dem Gerät (z. B. Game-Show-Programm)
+Nice=15
+CPUWeight=10
+CPUQuota=20%
+MemoryMax=100M
+IOSchedulingClass=idle
 ProtectHome=yes
 NoNewPrivileges=yes
 [Install]
