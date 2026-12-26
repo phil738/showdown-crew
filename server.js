@@ -719,17 +719,21 @@ app.put('/api/safe/:ort', auth, async (req, res) => {
   if (!/^[0-9A-Za-z]{3,12}$/.test(code) || (zusatz && !/^[0-9A-Za-z]{3,12}$/.test(zusatz))) return res.status(400).json({ err: 'Bitte nur Ziffern oder Buchstaben, 3 bis 12 Zeichen.' });
   if (req.me.rolle == 'coo' && [3, 4, 6].includes(+req.body.monate)) setS('safe_monate', +req.body.monate);
   const alt = q1('SELECT * FROM safe WHERE ort=?', ort), geaendert = alt?.code && (alt.code != code || (alt.zusatz || '') != zusatz);
-  let faellig = /^\d{4}-\d{2}-\d{2}$/.test(req.body.faellig || '') ? Math.floor(Date.parse(req.body.faellig + 'T00:00:00Z') / 864e5) : alt?.faellig ?? SAFE_START;
-  if (geaendert && !req.body.faelligFest) faellig = plusMonate(today(), safeMonate());   /* neuer Code: nächster Wechsel automatisch in X Monaten */
+  if (alt?.code && code == alt.code && (alt.zusatz || '') == zusatz && req.me.rolle != 'coo') return res.status(400).json({ err: 'Der neue Code darf nicht der alte sein.' });
+  if (alt?.code && code != alt.code && code == (alt.zusatz || '')) return res.status(400).json({ err: 'Der neue Code darf nicht der alte Zusatzcode sein.' });
+  if (alt?.zusatz && zusatz && zusatz != alt.zusatz && zusatz == alt.code) return res.status(400).json({ err: 'Der neue Zusatzcode darf nicht der alte Code sein.' });
+  let faellig = (req.me.rolle == 'coo' || !alt?.code) && /^\d{4}-\d{2}-\d{2}$/.test(req.body.faellig || '') ? Math.floor(Date.parse(req.body.faellig + 'T00:00:00Z') / 864e5) : alt?.faellig ?? SAFE_START;
+  if (geaendert && alt.code != code && !req.body.faelligFest) faellig = plusMonate(today(), safeMonate());   /* neuer Code: nächster Wechsel automatisch in X Monaten */
   run('INSERT INTO safe(ort,code,zusatz,faellig,upd,von) VALUES(?,?,?,?,?,?) ON CONFLICT(ort) DO UPDATE SET code=excluded.code,zusatz=excluded.zusatz,faellig=excluded.faellig,upd=excluded.upd,von=excluded.von', ort, code, zusatz, faellig, today(), req.me.name);
-  if (geaendert && req.me.rolle != 'coo') { const co = q1("SELECT * FROM people WHERE rolle='coo' AND status='aktiv'"); if (co) notify(co, null, `Schlüsselsafe ${ort}: Code geändert`, `${esc(req.me.name)} hat den Code des Schlüsselsafes in ${esc(ort)} geändert. Nächster Wechsel: ${fd(faellig)}.`, { mail: false, url: '/#standort' }); }
+  if (geaendert) { const nurZ = alt.code == code, an = q("SELECT * FROM people WHERE status='aktiv' AND (vorab IS NULL OR vorab=0) AND ((ort=?" + (nurZ ? " AND rolle IN ('sl','tl')" : '') + ") OR rolle='coo')", ort);   /* nur Zusatzcode geändert: nur SL/TL */   /* Push an alle am Standort (und COO), ohne Code; im Testbetrieb nur COO */
+    for (const p of an) if (p.id != req.me.id) notify(p, null, `Schlüsselsafe ${ort}: neuer ${nurZ ? 'Zusatzcode' : 'Code'}`, `Der ${nurZ ? 'Zusatzcode' : 'Code'} des Schlüsselsafes in ${ort} wurde geändert. Den neuen Code findest du in der App unter Standort.`, { mail: false, url: '/#standort' }); }
   res.json({ ok: 1, faellig });
 });
-async function safeErinnerung() {   /* 14 Tage vorher, am Tag und ab 7 Tagen drüber an die Standortleitung; ab 7 Tagen drüber auch an COO. Codes nie in der Nachricht. */
+async function safeErinnerung() {   /* 14 Tage vorher einmal, ab dem Stichtag jeden Tag an die Standortleitung, bis der Code geändert ist; ab 7 Tagen drüber einmal an COO. Codes nie in der Nachricht. */
   for (const o of ORTE) { const r = q1('SELECT * FROM safe WHERE ort=?', o); if (!r?.code) continue; const rest = r.faellig - today(); if (rest > 14) continue;
     const stufe = rest > 0 ? 'vor' : rest > -7 ? 'heute' : 'ueber';
     const an = q("SELECT * FROM people WHERE status='aktiv' AND ((rolle='sl' AND ort=?)" + (stufe == 'ueber' ? " OR rolle='coo'" : '') + ')', o);
-    for (const p of an) await notify(p, `safe|${o}|${r.faellig}|${stufe}|${p.id}`, stufe == 'vor' ? `Schlüsselsafe ${o}: Code bis ${fd(r.faellig)} ändern` : `Schlüsselsafe ${o}: Code jetzt ändern`,
+    for (const p of an) await notify(p, `safe|${o}|${r.faellig}|${stufe == 'vor' ? 'vor' : p.rolle == 'coo' ? 'ueber' : today()}|${p.id}`, stufe == 'vor' ? `Schlüsselsafe ${o}: Code bis ${fd(r.faellig)} ändern` : `Schlüsselsafe ${o}: Code jetzt ändern`,
       `Der Code des Schlüsselsafes in ${esc(o)} muss ${stufe == 'vor' ? 'bis zum <b>' + fd(r.faellig) + '</b>' : 'seit dem <b>' + fd(r.faellig) + '</b>'} geändert werden. In der App unter <b>Standort → Schlüsselsafe</b> findest du die Anleitung und trägst den neuen Code ein.`, { url: '/#standort' });
   }
 }
