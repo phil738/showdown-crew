@@ -54,6 +54,7 @@ db.exec('CREATE TABLE IF NOT EXISTS invites(token TEXT PRIMARY KEY,pid TEXT,expi
 db.exec(`CREATE TABLE IF NOT EXISTS wiki(id INTEGER PRIMARY KEY AUTOINCREMENT,titel TEXT,kat TEXT,ort TEXT,text TEXT,upd INTEGER,von TEXT);
 CREATE TABLE IF NOT EXISTS plaene(id INTEGER PRIMARY KEY AUTOINCREMENT,ort TEXT,datum INTEGER,art TEXT,titel TEXT,datei TEXT,mime TEXT,upd INTEGER,von TEXT);
 CREATE TABLE IF NOT EXISTS standorte(ort TEXT PRIMARY KEY,data TEXT,upd INTEGER,von TEXT);
+CREATE TABLE IF NOT EXISTS safe(ort TEXT PRIMARY KEY,code TEXT,zusatz TEXT,faellig INTEGER,upd INTEGER,von TEXT);
 CREATE TABLE IF NOT EXISTS schichten(id INTEGER PRIMARY KEY AUTOINCREMENT,pid TEXT,ort TEXT,start INTEGER,ende INTEGER,position TEXT);
 CREATE INDEX IF NOT EXISTS schichten_start ON schichten(start);
 CREATE TABLE IF NOT EXISTS nachrichten(id INTEGER PRIMARY KEY AUTOINCREMENT,von TEXT,von_name TEXT,titel TEXT,text TEXT,ziel TEXT,an TEXT,zeit INTEGER);
@@ -612,7 +613,8 @@ app.get('/api/state', auth, (req, res) => {
   if (RANG[me.rolle] >= 1) out.fotos = leute.filter(p => p.photo && !p.photo_ok).map(p => p.id);
   if (!me.vorab && ['gm', 'tl', 'sl', 'coo', 'red'].includes(me.rolle)) { const ich = als || alsP ? req.me : me; out.props = propsState(ich); out.buzzKoll = buzzKoll(ich); }  // in der Vorschau buzzert man als man selbst
   if (me.demo) demoState(out, M, me);
-  if (als) out.me = { ...out.me, k: Object.fromEntries(Object.entries(out.me.k || {}).map(([i, k]) => [i, { ...k, due: Math.max(k.due || 0, M.T + 7), pdue: Math.max(k.pdue || 0, M.T + 14) }])), ds: true, rolle: me.rolle, ort: me.ort, vorab: !!me.vorab, phase: als == 'vorab' ? 1 : 0 }; if (!me.vorab && !redModus && req.me.rolle != 'red') out.ticker = tickerState(req.me, praesentation(req)); /* auch in der Vorschau sichtbar (Meldungen des COO) */ if (istRed(req.me)) out.naechsteNr = naechsteNr(); out.buzzerUrl = getS('buzzer_url', '') || null; if (me.rolle == 'coo' && !als && !alsP) out.ausbildung = ausbildungsweg(M); if (req.me.rolle == 'coo') out.praesAn = !!getS('praesentation', false); out.pm = praesentation(req) ? 1 : 0; if (redModus) { if (!als && !alsP) out.me = { ...out.me, rolle: 'red', ort: 'alle' }; out.echt = 'red'; } out.kannRed = !!req.me.redaktion && !['coo', 'red'].includes(req.me.rolle); out.redModus = redModus; res.json(out);
+  if (als) out.me = { ...out.me, k: Object.fromEntries(Object.entries(out.me.k || {}).map(([i, k]) => [i, { ...k, due: Math.max(k.due || 0, M.T + 7), pdue: Math.max(k.pdue || 0, M.T + 14) }])), ds: true, rolle: me.rolle, ort: me.ort, vorab: !!me.vorab, phase: als == 'vorab' ? 1 : 0 }; if (!me.vorab && !redModus && req.me.rolle != 'red') out.ticker = tickerState(req.me, praesentation(req)); /* auch in der Vorschau sichtbar (Meldungen des COO) */ if (istRed(req.me)) out.naechsteNr = naechsteNr(); out.buzzerUrl = getS('buzzer_url', '') || null; if (!me.vorab) out.safe = safeState(me);   /* Schlüsselsafe: nicht für Vorab-Zugänge */
+  if (me.rolle == 'coo' && !als && !alsP) out.ausbildung = ausbildungsweg(M); if (req.me.rolle == 'coo') out.praesAn = !!getS('praesentation', false); out.pm = praesentation(req) ? 1 : 0; if (redModus) { if (!als && !alsP) out.me = { ...out.me, rolle: 'red', ort: 'alle' }; out.echt = 'red'; } out.kannRed = !!req.me.redaktion && !['coo', 'red'].includes(req.me.rolle); out.redModus = redModus; res.json(out);
 });
 
 // Datenschutz, Fotos
@@ -701,6 +703,36 @@ app.post('/api/plaene', auth, (req, res) => {
 });
 app.delete('/api/plaene/:id', auth, (req, res) => { const p = q1('SELECT * FROM plaene WHERE id=?', +req.params.id); if (!p || !darfOrt(req.me, p.ort)) return res.status(403).end(); try { fs.unlinkSync(path.join(DATA, 'plaene', p.datei)); } catch {} run('DELETE FROM plaene WHERE id=?', p.id); res.json({ ok: 1 }); });
 app.get('/plan/:id', auth, (req, res) => { const p = q1('SELECT * FROM plaene WHERE id=?', +req.params.id); if (!p || (req.me.rolle != 'coo' && p.ort != req.me.ort)) return res.status(404).end(); res.set('Cache-Control', 'private, max-age=600').type(p.mime); res.sendFile(path.join(DATA, 'plaene', p.datei)); });
+// ---------- Schlüsselsafe: Code sehen alle (ohne Vorab), Zusatzcode nur SL/TL des Standorts und COO; ändern SL des Standorts und COO ----------
+const SAFE_START = Math.floor(Date.UTC(2027, 2, 1) / 864e5);   /* erster Wechsel 01.03.2027 */
+const safeMonate = () => +getS('safe_monate', 3) || 3;
+const plusMonate = (tag, m) => { const d = new Date(tag * 864e5); d.setUTCMonth(d.getUTCMonth() + m); return Math.floor(d / 864e5); };
+const safeDarf = (me, ort) => me.rolle == 'coo' || (me.rolle == 'sl' && me.ort == ort);
+const safeLeit = (me, ort) => me.rolle == 'coo' || (['sl', 'tl'].includes(me.rolle) && me.ort == ort);
+function safeState(me) {
+  return Object.fromEntries((me.rolle == 'coo' ? ORTE : [me.ort]).map(o => { const r = q1('SELECT * FROM safe WHERE ort=?', o) || {}, leit = safeLeit(me, o);
+    return [o, { code: r.code || '', zusatz: leit ? r.zusatz || '' : undefined, faellig: r.faellig ?? SAFE_START, upd: leit ? r.upd : undefined, von: leit ? r.von : undefined, darf: safeDarf(me, o), monate: safeMonate() }]; }));
+}
+app.put('/api/safe/:ort', auth, async (req, res) => {
+  const ort = req.params.ort; if (!ORTE.includes(ort) || !safeDarf(req.me, ort)) return res.status(403).json({ err: 'Den Code ändern Standortleitung und COO.' });
+  const code = String(req.body.code || '').trim(), zusatz = String(req.body.zusatz || '').trim();
+  if (!/^[0-9A-Za-z]{3,12}$/.test(code) || (zusatz && !/^[0-9A-Za-z]{3,12}$/.test(zusatz))) return res.status(400).json({ err: 'Bitte nur Ziffern oder Buchstaben, 3 bis 12 Zeichen.' });
+  if (req.me.rolle == 'coo' && [3, 4, 6].includes(+req.body.monate)) setS('safe_monate', +req.body.monate);
+  const alt = q1('SELECT * FROM safe WHERE ort=?', ort), geaendert = alt?.code && (alt.code != code || (alt.zusatz || '') != zusatz);
+  let faellig = /^\d{4}-\d{2}-\d{2}$/.test(req.body.faellig || '') ? Math.floor(Date.parse(req.body.faellig + 'T00:00:00Z') / 864e5) : alt?.faellig ?? SAFE_START;
+  if (geaendert && !req.body.faelligFest) faellig = plusMonate(today(), safeMonate());   /* neuer Code: nächster Wechsel automatisch in X Monaten */
+  run('INSERT INTO safe(ort,code,zusatz,faellig,upd,von) VALUES(?,?,?,?,?,?) ON CONFLICT(ort) DO UPDATE SET code=excluded.code,zusatz=excluded.zusatz,faellig=excluded.faellig,upd=excluded.upd,von=excluded.von', ort, code, zusatz, faellig, today(), req.me.name);
+  if (geaendert && req.me.rolle != 'coo') { const co = q1("SELECT * FROM people WHERE rolle='coo' AND status='aktiv'"); if (co) notify(co, null, `Schlüsselsafe ${ort}: Code geändert`, `${esc(req.me.name)} hat den Code des Schlüsselsafes in ${esc(ort)} geändert. Nächster Wechsel: ${fd(faellig)}.`, { mail: false, url: '/#standort' }); }
+  res.json({ ok: 1, faellig });
+});
+async function safeErinnerung() {   /* 14 Tage vorher, am Tag und ab 7 Tagen drüber an die Standortleitung; ab 7 Tagen drüber auch an COO. Codes nie in der Nachricht. */
+  for (const o of ORTE) { const r = q1('SELECT * FROM safe WHERE ort=?', o); if (!r?.code) continue; const rest = r.faellig - today(); if (rest > 14) continue;
+    const stufe = rest > 0 ? 'vor' : rest > -7 ? 'heute' : 'ueber';
+    const an = q("SELECT * FROM people WHERE status='aktiv' AND ((rolle='sl' AND ort=?)" + (stufe == 'ueber' ? " OR rolle='coo'" : '') + ')', o);
+    for (const p of an) await notify(p, `safe|${o}|${r.faellig}|${stufe}|${p.id}`, stufe == 'vor' ? `Schlüsselsafe ${o}: Code bis ${fd(r.faellig)} ändern` : `Schlüsselsafe ${o}: Code jetzt ändern`,
+      `Der Code des Schlüsselsafes in ${esc(o)} muss ${stufe == 'vor' ? 'bis zum <b>' + fd(r.faellig) + '</b>' : 'seit dem <b>' + fd(r.faellig) + '</b>'} geändert werden. In der App unter <b>Standort → Schlüsselsafe</b> findest du die Anleitung und trägst den neuen Code ein.`, { url: '/#standort' });
+  }
+}
 app.put('/api/standort/:ort', auth, (req, res) => {
   const ort = req.params.ort; if (!ORTE.includes(ort) || !darfOrt(req.me, ort)) return res.status(403).json({ err: 'Das darfst du nicht bearbeiten.' });
   const d = Object.fromEntries(['adresse', 'zeiten', 'kontakte', 'notfall', 'technik', 'sonstiges'].map(k => [k, String(req.body[k] || '').slice(0, 10000)]));
@@ -2278,6 +2310,7 @@ async function stuendlich() {
     await sperreLauf(M).catch(e => log('Sperre', e.message));
     await wochenquizLauf(M, bh, berlinJetzt().tag).catch(e => log('Wochenquiz', e.message));
     await levelLauf(M).catch(e => log('Level', e.message));
+    if (bh >= 9) await safeErinnerung().catch(e => log('Schlüsselsafe', e.message));
     // Geburtstagsgruß um 9 Uhr (Berliner Zeit); am 28.2. auch für 29.2.-Kinder, wenn kein Schaltjahr
     { const d = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Berlin' })), j = d.getFullYear();
       if (bh >= 10 && d.getMonth() >= 1) for (const sl of q("SELECT * FROM people WHERE rolle='sl' AND status='aktiv'")) { const tf = teamfoto(sl.ort); if (!tf || tf.jahr < j) await notify(sl, 'teamfoto|' + sl.ort + '|' + j + '|' + d.getMonth(), 'Neues Teamfoto für ' + sl.ort, `Für ${j} gibt es noch kein Teamfoto von ${esc(sl.ort)}. Lad es in der App auf der Startseite hoch, dann sehen es alle Game Master und es kommt ins Showdown Wrapped.`, { mail: false, url: '/' }); } }
